@@ -13,6 +13,9 @@ REQUIRED = [
     "App/RJLove.entitlements",
     "WidgetExtension/Info.plist",
     "WidgetExtension/RJLoveWidgets.entitlements",
+    "ShareExtension/Info.plist",
+    "ShareExtension/RJLoveShare.entitlements",
+    "NotificationExtension/RJLoveNotifications.entitlements",
     "Backend/rj_love_server.py",
     "App/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json",
 ]
@@ -32,6 +35,8 @@ for relative in [
     "App/RJLove.entitlements",
     "WidgetExtension/Info.plist",
     "WidgetExtension/RJLoveWidgets.entitlements",
+    "ShareExtension/Info.plist",
+    "ShareExtension/RJLoveShare.entitlements",
     "App/Resources/PrivacyInfo.xcprivacy",
 ]:
     try:
@@ -47,7 +52,7 @@ except Exception as exc:
 
 project = (ROOT / "project.yml").read_text()
 workflow = (ROOT / ".github/workflows/build-ios.yml").read_text()
-for expected in ["de.rj.love", "de.rj.love.widgets", 'iOS: "26.1"', "RJLoveWidgets"]:
+for expected in ["de.rj.love", "de.rj.love.widgets", "de.rj.love.share", 'iOS: "26.1"', "RJLoveWidgets"]:
     if expected not in project:
         fail(f"project.yml missing {expected}")
 for expected in ["workflow_dispatch", "CODE_SIGNING_ALLOWED=NO", "RJ-Love-unsigned.ipa", "RJ-Love-build.log"]:
@@ -92,7 +97,7 @@ if "buildPhase: resources" not in project:
     fail("App resources must be an explicit source with resource build phase")
 with (ROOT / "App/Info.plist").open("rb") as handle:
     info = plistlib.load(handle)
-    for key in ("NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription", "NSCameraUsageDescription"):
+    for key in ("NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription", "NSCameraUsageDescription", "NSAppleMusicUsageDescription"):
         if not info.get(key): fail(key + " purpose missing")
 
 print("RJ Love project validation passed.")

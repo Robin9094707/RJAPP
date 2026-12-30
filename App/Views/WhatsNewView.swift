@@ -13,16 +13,16 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "notes", symbol: "paintbrush.pointed.fill", tint: LovePalette.pink, title: "Malt füreinander",
-                        detail: "Zeichnungen, Fotos und kleine Zeichen erscheinen als Widget auf dem anderen Home-Bildschirm. Zeichen gehen auch ohne offene App."),
-        WhatsNewFeature(id: "timeline", symbol: "point.bottomleft.forward.to.point.topright.scurvepath.fill", tint: LovePalette.cyan, title: "Unsere Wege",
-                        detail: "Ihr seht gegenseitig besuchte Orte und Fahrten und bekommt eine Mitteilung, wenn jemand mit dem Auto losfährt oder ankommt. Jeder kann das in der Zeitachse ausschalten und eigene Wege löschen."),
-        WhatsNewFeature(id: "profile", symbol: "iphone.gen3.radiowaves.left.and.right", tint: LovePalette.violet, title: "Zwei iPhones, ein Herz",
-                        detail: "Akku, Stromsparmodus, WLAN oder 5G und Fokus nebeneinander. „Live aktualisieren“ fragt das andere iPhone sofort."),
-        WhatsNewFeature(id: "radio", symbol: "antenna.radiowaves.left.and.right", tint: LovePalette.coral, title: "Funk mit mehr Gefühl",
-                        detail: "Lustige Töne, eigene Pupse, Funkpause bis zu 8 Stunden und automatisch laut genug. Funken aus der iOS-Anzeige läuft stabiler."),
-        WhatsNewFeature(id: "important", symbol: "exclamationmark.bubble.fill", tint: LovePalette.blue, title: "Wichtig kommt durch",
-                        detail: "Als wichtig markierte Nachrichten kommen auch bei Ruhe an. Viele Herzen hintereinander werden zu einer Mitteilung.")
+        WhatsNewFeature(id: "chat", symbol: "bubble.left.and.bubble.right.fill", tint: LovePalette.blue, title: "Schreiben, wie ihr es mögt",
+                        detail: "Reaktionen, Antworten, Sticker, GIFs und Sprachnachrichten. Eigene Nachrichten könnt ihr eine Stunde lang bearbeiten oder für beide löschen."),
+        WhatsNewFeature(id: "effects", symbol: "sparkles", tint: LovePalette.pink, title: "Effekte mit Gefühl",
+                        detail: "Senden gedrückt halten: Geheimtinte, Konfetti, Feuerwerk, Küsse und mehr. Farben und Hintergrund ändern sich sofort bei euch beiden."),
+        WhatsNewFeature(id: "share", symbol: "square.and.arrow.up.fill", tint: LovePalette.violet, title: "Alles teilen",
+                        detail: "Mehrere Fotos, Videos, Dateien und Orte auf einmal, auch direkt aus anderen Apps über „Teilen“. Abgebrochene Uploads laufen weiter."),
+        WhatsNewFeature(id: "audio", symbol: "airpods.pro", tint: LovePalette.cyan, title: "Was hörst du gerade?",
+                        detail: "Seht, ob der andere AirPods oder ein Bluetooth-Gerät nutzt und wie laut. Funk kommt darüber höchstens mit 40 Prozent an. Das könnt ihr ändern."),
+        WhatsNewFeature(id: "home", symbol: "square.grid.2x2.fill", tint: LovePalette.coral, title: "Passt zu eurem Bildschirm",
+                        detail: "Icon und Widgets sehen jetzt auch transparent, dunkel und eingefärbt sauber aus.")
     ]
 
     var body: some View {
@@ -48,7 +48,7 @@ struct WhatsNewView: View {
     private var hero: some View {
         VStack(spacing: 16) {
             Image("LaunchMark").shadow(color: .black.opacity(0.18), radius: 16, y: 8).accessibilityHidden(true)
-            Text("Zwei iPhones,\nein Herz.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
+            Text("Unser neuer\nMessenger.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
             Text("RJ Love \(RJVersion.app) bringt euch noch näher zusammen.").font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -80,7 +80,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Benötigt Server 11.0.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Alle neuen Funktionen brauchen Server 12.0.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

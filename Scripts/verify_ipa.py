@@ -33,6 +33,9 @@ with zipfile.ZipFile(root/'RJ-Love-unsigned.ipa') as archive:
     assert 'push-to-talk' in info.get('UIBackgroundModes', []), 'Push-to-Talk background mode missing'
     notifications=plistlib.loads(archive.read(app+'PlugIns/RJLoveNotifications.appex/Info.plist'))
     assert notifications['CFBundleIdentifier']=='de.rj.love.notifications' and notifications['CFBundleVersion']==build
+    share=plistlib.loads(archive.read(app+'PlugIns/RJLoveShare.appex/Info.plist'))
+    assert share['CFBundleIdentifier']=='de.rj.love.share' and share['CFBundleVersion']==build
+    assert info.get('NSAppleMusicUsageDescription'), 'Apple Music purpose missing'
     assert app+'rj-alarm.caf' in names, 'Alarm tone missing'
     # 3.0 removed the whole-app Face ID lock; since 9.0 Face ID may only guard private diary pages (opt-in).
     assert 'NSFaceIDUsageDescription' not in info or 'Tagebuch' in info['NSFaceIDUsageDescription'], 'In-app Face ID lock still declared'

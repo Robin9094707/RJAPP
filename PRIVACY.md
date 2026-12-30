@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 11.0.0)
+# RJ Love – Datenschutz und Datenflüsse (App 12.0.0)
+
+**Neu in 12.0.0:** Der Chat speichert Reaktionen, Anheftungen, Zustell- und Lesezeit, Tippanzeige (nur im Arbeitsspeicher) und das gemeinsame Design auf eurem Server. Gelöschte Nachrichten verlieren dort Text und Anhänge; es bleibt nur der Hinweis „Nachricht wurde gelöscht“. Sicherungen von vorher können sie weiter enthalten. Für „Teilen“ aus anderen Apps liegt die Anmeldung im gemeinsamen Schlüsselbund von App und Erweiterung auf diesem iPhone. Linkvorschauen lädt das iPhone direkt von der verlinkten Seite. Kopfhörerart, Gerätename und Lautstärke werden geteilt, solange „Kopfhörer und Lautstärke“ eingeschaltet ist. Das Lied aus Apple Music wird nur nach eigener Freigabe geteilt.
 
 **Neu in 10.2.0:** Beim Öffnen und bei Standortmeldungen sendet die App eine kurze Diagnose an euren Server: Standortfreigabe, Hintergrundfreigaben, Mitteilungen, Mikrofon, Funkstatus, letzter Start durch iOS, letzter Empfang einer Mitteilung und ob die App beendet wurde. Nur das verbundene Gegenüber sieht sie.
 

@@ -4,9 +4,10 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 
 ## Aufbau
 - `project.yml` (XcodeGen) erzeugt `RJLove.xcodeproj`; das Projekt selbst wird nicht eingecheckt. Swift-5-Modus, mindestens iOS 26.1.
-- `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild.
+- `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps.
+- `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server110`). `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server120`). `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -26,3 +27,4 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Aus der App-Übersicht weggewischte Apps bekommen keine stillen Pushes; sichtbare Mitteilungen und Funk schon.
 - Widget-Häkchen erscheinen im Simulator verspätet, obwohl die Daten stimmen.
 - `installTap` und ähnliche Audioaufrufe werfen Objective-C-Ausnahmen; dafür gibt es `App/ObjC/RJTry`.
+- Die App kann vor dem Server aktualisiert werden. Ohne `messenger_enabled` läuft der Chat im Altmodus und schaltet nach dem Serverupdate von selbst um. Neue Serverfunktionen immer so prüfen.

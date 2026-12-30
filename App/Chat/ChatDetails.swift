@@ -4,36 +4,30 @@ import SwiftUI
 /// Everything the two sent each other, sorted by kind.
 struct ChatDetailsView: View {
     var start = Tab.media
-    enum Tab: String, CaseIterable, Identifiable { case media = "Fotos & Videos", links = "Links", files = "Dateien", audio = "Stimmen", places = "Orte", pinned = "Angeheftet"; var id: String { rawValue }
-        var key: String { switch self { case .media: "media"; case .links: "links"; case .files: "files"; case .audio: "audio"; case .places: "places"; case .pinned: "pinned" } }
-        var symbol: String { switch self { case .media: "photo.fill"; case .links: "link"; case .files: "doc.fill"; case .audio: "waveform"; case .places: "mappin"; case .pinned: "pin.fill" } } }
+    enum Tab: String, CaseIterable, Identifiable { case media = "Fotos & Videos", links = "Links", files = "Dateien", audio = "Stimmen", places = "Orte", pinned = "Angeheftet", tags = "Themen"; var id: String { rawValue }
+        var key: String { switch self { case .media: "media"; case .links: "links"; case .files: "files"; case .audio: "audio"; case .places: "places"; case .pinned: "pinned"; case .tags: "tag" } }
+        var symbol: String { switch self { case .media: "photo.fill"; case .links: "link"; case .files: "doc.fill"; case .audio: "waveform"; case .places: "mappin"; case .pinned: "pin.fill"; case .tags: "tag.fill" } } }
     @Environment(AppState.self) private var app
     @State private var chosen: Tab?
     @State private var found: [ChatMessage] = []
     @State private var more = false
     @State private var loading = false
-    @State private var viewing: ChatViewerItem?
     @State private var document: ChatDocument?
     private var tab: Tab { chosen ?? start }
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(Tab.allCases) { item in Button { chosen = item } label: { Label(item.rawValue, systemImage: item.symbol).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 9).foregroundStyle(tab == item ? .white : .primary).background(tab == item ? AnyShapeStyle(LovePalette.pink) : AnyShapeStyle(LoveSurface.card), in: Capsule()) }.buttonStyle(.lovePress).accessibilityAddTraits(tab == item ? .isSelected : []) } }.padding(.horizontal, 18) }.scrollIndicators(.hidden).padding(.horizontal, -18)
-                shared
+                ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(Tab.allCases.filter { $0 != .tags || app.features?.tagsEnabled == true || tab == .tags }) { item in Button { chosen = item } label: { Label(item.rawValue, systemImage: item.symbol).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 9).foregroundStyle(tab == item ? .white : .primary).background(tab == item ? AnyShapeStyle(LovePalette.pink) : AnyShapeStyle(LoveSurface.card), in: Capsule()) }.buttonStyle(.lovePress).accessibilityAddTraits(tab == item ? .isSelected : []) } }.padding(.horizontal, 18) }.scrollIndicators(.hidden).padding(.horizontal, -18)
+                if tab == .media { ChatMediaTimeline() } else if tab == .tags { ChatTopicBrowser() } else { shared }
             }.padding(18).frame(maxWidth: 720).frame(maxWidth: .infinity)
         }.background(LoveBackground()).chatReturn().navigationTitle("Geteilt").navigationBarTitleDisplayMode(.inline)
-            .task(id: tab) { await load(fresh: true) }
-            .fullScreenCover(item: $viewing) { item in ChatViewer(items: pictures, selection: item.id) }
+            .task(id: tab) { if tab != .media, tab != .tags { await load(fresh: true) } }
             .sheet(item: $document) { ChatDocumentView(url: $0.url).ignoresSafeArea() }
     }
-    private var pictures: [ChatViewerItem] { found.flatMap { message in message.payload.items.indices.filter { message.payload.items[$0].visual }.map { ChatViewerItem(message: message, index: $0) } } }
     @ViewBuilder private var shared: some View {
         if found.isEmpty { if loading { ProgressView().frame(maxWidth: .infinity).padding(40) } else { ContentUnavailableView("Hier ist noch nichts", systemImage: tab.symbol, description: Text("Was ihr euch schickt, sammelt sich hier von selbst.")) } }
-        else if tab == .media {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) { ForEach(pictures) { item in Button { viewing = item } label: { ChatThumb(item: item.attachment, message: item.message).aspectRatio(1, contentMode: .fill).overlay(alignment: .bottomTrailing) { if item.attachment.kind == .video { Image(systemName: "play.fill").font(.caption).foregroundStyle(.white).shadow(radius: 2).padding(7) } }.contentShape(Rectangle()) }.buttonStyle(.plain) } }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            moreButton
-        } else {
+        else {
             LazyVStack(spacing: 0) { ForEach(found) { message in
                 Button { if tab == .files, let item = message.payload.items.first(where: { $0.kind == .file }) { Task { do { document = ChatDocument(url: try await ChatMedia.shared.named(item, api: app.api)) } catch { app.alert = AppAlert(title: "Datei", message: error.localizedDescription) } } } else { app.openOriginal("chat", message.id) } } label: { ChatResultRow(message: message, name: name) }.buttonStyle(.plain)
                 if message.id != found.last?.id { Divider().padding(.leading, 52) }
@@ -63,6 +57,8 @@ struct ChatResultRow: View {
 struct ChatLookView: View {
     @Environment(AppState.self) private var app
     @State private var draft = ChatStore.shared.theme
+    @AppStorage(ChatHeader.overlapKey) private var nameInFront = false
+    @AppStorage(SkyHalo.key) private var sky = true
     @State private var first = Color.blue
     @State private var second = Color.purple
     @State private var choosing = false
@@ -72,7 +68,9 @@ struct ChatLookView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 ZStack { ChatBackdrop(theme: draft); VStack(spacing: 7) { sample("Na, wie gefällt dir das?", false); sample("Sieht richtig schön aus 💗", true); sample("Bleibt so!", false) }.padding(18) }.frame(height: 232).clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous)).overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.primary.opacity(0.08)) }
-                Label("Gilt sofort für euch beide.", systemImage: "heart.fill").font(.footnote).foregroundStyle(.secondary)
+                Toggle(isOn: $sky) { VStack(alignment: .leading, spacing: 2) { Text("Himmel am Profilbild"); Text("Sonne, Wolken, Mond und Sterne passend zur Uhrzeit. Gilt nur für dich.").font(.footnote).foregroundStyle(.secondary) } }.tint(.green).loveCard().accessibilityIdentifier("look-sky")
+                Toggle(isOn: $nameInFront) { VStack(alignment: .leading, spacing: 2) { Text("Name vor dem Profilbild"); Text("Die frühere Ansicht oben im Chat. Gilt nur für dich.").font(.footnote).foregroundStyle(.secondary) } }.tint(.green).loveCard().accessibilityIdentifier("look-name-in-front")
+                Label("Alles Weitere gilt sofort für euch beide.", systemImage: "heart.fill").font(.footnote).foregroundStyle(.secondary)
                 LoveSectionTitle("Farbe der Blasen")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 74))], spacing: 14) {
                     ForEach(ChatTheme.presets) { preset in choice(preset.name, draft.theme == preset.id) { Circle().fill(LinearGradient(colors: preset.colors.map(Color.init(chatRGB:)), startPoint: .top, endPoint: .bottom)) } act: { draft.theme = preset.id; draft.bubble = nil; draft.bubble2 = nil; apply() } }

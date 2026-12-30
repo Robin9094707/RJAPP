@@ -29,7 +29,7 @@ extension AppState {
     /// Opens a page above what is there, or goes back to it when it is already open.
     func open(_ action: HomeQuickAction) {
         switch action {
-        case .recordFart: openFartRecorder(quick: true)
+        case .recordFart: openFartRecorder()
         case .status: showingStatus = true
         case .messenger: openChat()
         case .wake: dismissEverything(); showingWake = true
@@ -135,6 +135,9 @@ struct MainView: View {
         .onChange(of: cinema.mediaID) { _, _ in cinema.miniPlayerHidden = false }
         .overlay(alignment: .top) { TVConnectionBanner() }
         .overlay(alignment: .top) { WalkieNowPlayingPill() }
+        #if DEBUG
+        .task { AvatarStore.shared.preview(); PerfMeter.shared.start(appState) }
+        #endif
         .task { CinemaCoordinator.shared.configure(app: appState); appState.acceptQuickCaptureRequest() }
         .task(id: appState.quickCaptureAttempt) { if appState.pendingQuickCapture != nil { await appState.presentQuickCapture() } }
         .onChange(of: journey.presented) { _, shown in if !shown { appState.acceptQuickCaptureRequest() } }

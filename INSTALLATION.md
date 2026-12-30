@@ -1,6 +1,6 @@
 # RJ Love installieren und aktualisieren
 
-**Aktuell:** App **12.1.0 (Build 1210)** mit Python-Server **12.1.0** und Protokoll **5**. Ab 10.0.0 nur `rj_love_server.py` ersetzen: [RELEASE-12.0.0.md](RELEASE-12.0.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
+**Aktuell:** App **13.0.1 (Build 1301)** mit Python-Server **13.0.1** und Protokoll **5**. Ab 10.0.0 nur `rj_love_server.py` ersetzen: [RELEASE-13.0.1.md](RELEASE-13.0.1.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
 
 ## Bestehende Installation aktualisieren
 

@@ -45,23 +45,54 @@ struct ChatHeader: View {
     let online: Bool
     let open: () -> Void
     @Environment(AppState.self) private var app
+    static let overlapKey = "rjlove.header-overlap"
+    /// The look until 13.0.0: the name lies in front of the picture.
+    @AppStorage(ChatHeader.overlapKey) private var nameInFront = false
     private var presence: PresencePayload? { app.partner?.presence }
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         Button(action: open) {
             VStack(spacing: 5) {
-                PartnerAvatar(name: name, size: 54)
+                PartnerAvatar(name: name, size: nameInFront ? 54 : 52).zIndex(nameInFront ? 0 : 1)
+                    .overlay(alignment: .topTrailing) { ChatStatusBubble(words: presence?.ownWords) }
                 VStack(spacing: 0) {
                     HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) }
                     PartnerSeenLine(typing: typing).font(.caption.weight(.medium))
-                }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: Capsule()).padding(.top, -11)
+                }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.top, nameInFront ? 6 : 13).padding(.bottom, nameInFront ? 6 : 5).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 25, style: .continuous)).padding(.top, nameInFront ? -11 : -16)
                 if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date) } }
                 else { Label("Keine Verbindung", systemImage: "wifi.slash").font(.caption2.weight(.semibold)).foregroundStyle(.orange).padding(.vertical, 2).transition(.opacity) }
             }
+            .background(alignment: .top) { SkyHalo(size: 52, crowded: presence?.ownWords != nil).offset(y: -26) }
         }.buttonStyle(.plain)
         .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
         .animation(.easeOut(duration: 0.25), value: online)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Öffnet das Profil mit allem, was ihr teilt").accessibilityIdentifier("chat-header")
+    }
+}
+
+/// The status of the other person, coming out of the picture like something said. It pops up softly each time the chat opens.
+struct ChatStatusBubble: View {
+    let words: String?
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var shown = false
+    private static let room: CGFloat = 104
+    var body: some View {
+        // Lies beside the picture and takes no space of its own.
+        Color.clear.frame(width: 1, height: 1).overlay(alignment: .bottomLeading) {
+            if let words, shown {
+                Text(words).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading).minimumScaleFactor(0.9).foregroundStyle(.primary)
+                    .padding(.horizontal, 11).padding(.vertical, 7).frame(maxWidth: Self.room, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(alignment: .bottomLeading) { ZStack { Circle().frame(width: 9, height: 9).offset(x: 0, y: 2); Circle().frame(width: 4.5, height: 4.5).offset(x: -6, y: 7) }.foregroundStyle(.thickMaterial) }
+                    .frame(width: Self.room, alignment: .leading).offset(x: 4, y: 45)  // beside the picture, clear of the Dynamic Island
+                    .transition(calm ? .opacity : .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)).id(words)
+            }
+        }
+        .animation(.spring(duration: 0.5, bounce: 0.32), value: shown).animation(.spring(duration: 0.5, bounce: 0.32), value: words)
+        .task(id: phase) { if phase == .active { try? await Task.sleep(for: .milliseconds(550)); if !Task.isCancelled { shown = true } } else if phase == .background { shown = false } }
+        .onDisappear { shown = false }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge).accessibilityLabel(words.map { "Status: " + $0 } ?? "")
     }
 }
 
@@ -125,7 +156,7 @@ struct AudioDeviceCard: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 16) {
                 ZStack {
-                    if audio.playing == true, !calm { TimelineView(.animation(minimumInterval: 1 / 30)) { line in let t = line.date.timeIntervalSinceReferenceDate; ZStack { ForEach(0..<3, id: \.self) { ring in let q = (t / 2.4 + Double(ring) / 3).truncatingRemainder(dividingBy: 1); Circle().strokeBorder(.white.opacity(0.4 * (1 - q)), lineWidth: 1.5).scaleEffect(1 + 0.45 * q) } } } }
+                    if audio.playing == true, !calm { SpreadingRings() }
                     Circle().fill(.white.opacity(0.16)); Circle().strokeBorder(.white.opacity(0.28), lineWidth: 0.8)
                     Image(systemName: audio.symbol).font(.system(size: 34, weight: .medium)).symbolRenderingMode(.hierarchical).foregroundStyle(.white)
                 }.frame(width: 76, height: 76)

@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.0.0"
+APP_VERSION = "13.0.1"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -190,7 +190,7 @@ def default_actions():
 def default_tabs():
     return [{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"rjlove/tab/"+action)),"action":action,"title":title} for action,title in [("home","Wir"),("together","Für uns"),("experience","Erleben"),("map","Karte")]]
 
-BACKUP_KEYS = {"rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden", "rjlove.banner-in-app","rjlove.voice-skip-text","rjlove.radio-bluetooth-limit","rjlove.radio-bluetooth-limit-on","rjlove.share-audio","rjlove.share-music","rjlove.cache-auto","rjlove.cache-limit-mb","rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
+BACKUP_KEYS = {"rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden", "rjlove.banner-in-app","rjlove.voice-skip-text","rjlove.voice-haptic","rjlove.header-overlap","rjlove.header-sky","rjlove.radio-bluetooth-limit","rjlove.radio-bluetooth-limit-on","rjlove.share-audio","rjlove.share-music","rjlove.cache-auto","rjlove.cache-limit-mb","rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
 
 
 def record_payload_wire(kind,payload):
@@ -435,6 +435,9 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS chat_delivered (record_id TEXT NOT NULL, user_id TEXT NOT NULL, delivered_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
                 "CREATE TABLE IF NOT EXISTS chat_theme (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS speech_settings (id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS chat_tags (record_id TEXT NOT NULL, tag TEXT NOT NULL, user_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(record_id,tag))",
+                "CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, image BLOB NOT NULL, stamp TEXT NOT NULL, updated_at TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS avatar_suggestions (target_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, image BLOB NOT NULL, stamp TEXT NOT NULL, created_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS speech_usage (day TEXT PRIMARY KEY, requests INTEGER NOT NULL)",
                 "CREATE INDEX IF NOT EXISTS record_timeline ON records(kind,created_at,id)",
                 "CREATE TABLE IF NOT EXISTS chat_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner_id TEXT NOT NULL, refs TEXT NOT NULL, count INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, seq INTEGER NOT NULL)",
@@ -1060,13 +1063,16 @@ class NotificationHub:
         legacy = self.app.config.get("ntfy", {})
         default = {"provider": "bark", "bark_device_key": "", "ntfy_server_url": legacy.get("server_url", "https://ntfy.sh"),
                    "ntfy_topic": legacy.get("topics", {}).get(user_id) or "rjlove_" + secrets.token_urlsafe(24),
-                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True, "quiet_wakes_screen": True, "message_alert": "sound", "break_focus": False,
+                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True, "quiet_wakes_screen": True, "message_alert": "sound", "break_focus": True,
                    "sound": "alarm", "volume": 10, "repeat_limit_minutes": 0, "quiet_schedules": [], "integration_secret": secrets.token_urlsafe(24)}
         # Serialize creation so a generated private ntfy topic remains stable.
         with self.lock, self.app.database.connect() as db:
             row = db.execute("SELECT payload FROM notification_settings WHERE user_id=?", (user_id,)).fetchone()
             if row:
-                default.update(json.loads(row[0]))
+                stored = json.loads(row[0])
+                # Until 13.0.0 "off" was only the default nobody had chosen. Since then ordinary messages ring like important ones, unless somebody switches it off.
+                if not stored.get("focus_chosen"): stored.pop("break_focus", None)
+                default.update(stored)
             else:
                 db.execute("INSERT INTO notification_settings VALUES(?,?)", (user_id, json.dumps(default)))
         return default
@@ -1161,6 +1167,7 @@ class NotificationHub:
             raise APIError(400, "invalid_push_settings", "Unbekannte Push-Einstellung.")
         value = current | data
         value["integration_secret"] = current["integration_secret"]
+        if "break_focus" in data and data["break_focus"] != current["break_focus"]: value["focus_chosen"] = True
         if value["provider"] not in {"apns", "bark", "ntfy"}:
             raise APIError(400, "invalid_provider", "Bitte RJ Love, Bark oder ntfy auswählen.")
         for flag in ("fallback_ntfy", "allow_critical", "urgent_breaks_quiet", "quiet_wakes_screen", "break_focus"):
@@ -1285,9 +1292,9 @@ class NotificationHub:
             target, identifier = "record", payload["record_id"]
         elif kind in {"thought", "location_nudge"}:
             target = "home"
-        elif kind in {"drive_started", "drive_ended", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause"}:
+        elif kind in {"drive_started", "drive_ended", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted"}:
             target = "partner"
-        elif kind in {"love_note", "app_update"}:
+        elif kind in {"love_note", "app_update", "avatar_suggested"}:
             target = "home"  # older apps know this target; newer ones look at rj_event_kind
         if target in {"fart", "fart-comments", "record"} and not identifier:
             target = "farts" if target.startswith("fart") else "feed"
@@ -2265,6 +2272,71 @@ class RJLoveApplication:
             "accent": user.get("accent", "pink"),
             "storage_limit_mb": int(user.get("storage_limit_mb", 0) or 0),
         }
+
+    AVATAR_BYTES = 600_000
+
+    def avatar_stamps(self, db):
+        """Changes with every new picture, so the apps load each one only once."""
+        return {row["user_id"]: {"avatar": row["stamp"]} for row in db.execute("SELECT user_id,stamp FROM avatars")}
+
+    def avatar_image(self, encoded):
+        if not isinstance(encoded, str) or len(encoded) > self.AVATAR_BYTES * 4 // 3 + 4: raise APIError(413, "avatar_too_large", "Dieses Profilbild ist zu groß.")
+        try: image = base64.b64decode(encoded, validate=True)
+        except ValueError: raise APIError(400, "invalid_avatar", "Dieses Profilbild lässt sich nicht lesen.")
+        if not image.startswith(b"\xff\xd8\xff"): raise APIError(400, "invalid_avatar", "Profilbilder müssen JPEG sein.")
+        return image, hashlib.sha256(image).hexdigest()[:16]
+
+    @staticmethod
+    def store_avatar(db, user_id, image, stamp):
+        db.execute("INSERT INTO avatars(user_id,image,stamp,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET image=excluded.image,stamp=excluded.stamp,updated_at=excluded.updated_at", (user_id, image, stamp, iso_now()))
+
+    def set_avatar(self, user_id, body):
+        """The own profile picture; without a picture the coloured letter comes back."""
+        if body.get("image_base64") in (None, ""):
+            with self.database.connect() as db: db.execute("DELETE FROM avatars WHERE user_id=?", (user_id,))
+            return {"avatar": None}
+        image, stamp = self.avatar_image(body["image_base64"])
+        with self.database.connect() as db: self.store_avatar(db, user_id, image, stamp)
+        return {"avatar": stamp}
+
+    def suggest_avatar(self, user_id, body):
+        """A picture for the other person. It changes nothing until they accept it; without a picture it is taken back."""
+        target = next(iter(self.partner_ids(user_id)), None)
+        if not target: raise APIError(404, "partner_missing", "Es gibt noch keine zweite Person.")
+        if body.get("image_base64") in (None, ""):
+            with self.database.connect() as db: db.execute("DELETE FROM avatar_suggestions WHERE target_id=? AND user_id=?", (target, user_id))
+            return {"suggested": None}
+        image, stamp = self.avatar_image(body["image_base64"])
+        with self.database.connect() as db:
+            before = db.execute("SELECT stamp FROM avatar_suggestions WHERE target_id=?", (target,)).fetchone()
+            db.execute("INSERT INTO avatar_suggestions VALUES(?,?,?,?,?) ON CONFLICT(target_id) DO UPDATE SET user_id=excluded.user_id,image=excluded.image,stamp=excluded.stamp,created_at=excluded.created_at", (target, user_id, image, stamp, iso_now()))
+        if not before or before["stamp"] != stamp:  # the same picture twice is one question, not two
+            self.create_event(target, "avatar_suggested", self.user_by_id(user_id)["display_name"], "schlägt dir ein neues Profilbild vor.", {})
+        return {"suggested": stamp}
+
+    def answer_avatar(self, user_id, body):
+        """Accepts or declines exactly the picture that was shown; a newer one asks again."""
+        if not isinstance(body.get("accept"), bool): raise APIError(400, "invalid_answer", "Bitte annehmen oder ablehnen.")
+        with self.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM avatar_suggestions WHERE target_id=?", (user_id,)).fetchone()
+            if not row or row["stamp"] != body.get("stamp"):
+                db.execute("ROLLBACK"); raise APIError(409, "suggestion_changed", "Dieser Vorschlag ist nicht mehr aktuell.")
+            if body["accept"]: self.store_avatar(db, user_id, row["image"], row["stamp"])
+            db.execute("DELETE FROM avatar_suggestions WHERE target_id=?", (user_id,))
+            db.execute("COMMIT")
+        if body["accept"]: self.create_event(row["user_id"], "avatar_accepted", self.user_by_id(user_id)["display_name"], "hat dein Profilbild übernommen.", {})
+        return {"avatar": row["stamp"]} if body["accept"] else {}
+
+    def suggested_avatar(self, user_id):
+        with self.database.connect() as db: row = db.execute("SELECT image FROM avatar_suggestions WHERE target_id=?", (user_id,)).fetchone()
+        if not row: raise APIError(404, "suggestion_missing", "Gerade gibt es keinen Vorschlag.")
+        return bytes(row["image"])
+
+    def avatar(self, user_id):
+        with self.database.connect() as db: row = db.execute("SELECT image FROM avatars WHERE user_id=?", (user_id,)).fetchone()
+        if not row: raise APIError(404, "avatar_missing", "Noch kein Profilbild.")
+        return bytes(row["image"])
 
     def user_by_username(self, username: str) -> dict[str, Any] | None:
         normalized = username.strip().lower()
@@ -3304,6 +3376,8 @@ class RJLoveApplication:
         self.expire_photo_requests()
         with self.database.connect() as db:
             presences = self.presences(db)
+            avatars = self.avatar_stamps(db)
+            suggestions = {row["target_id"]: row["stamp"] for row in db.execute("SELECT target_id,stamp FROM avatar_suggestions")}
             thought_rows = db.execute("SELECT user_id,count FROM thoughts WHERE local_day=?", (day,)).fetchall()
             thoughts = {row["user_id"]: int(row["count"]) for row in thought_rows}
             record_rows = db.execute(
@@ -3358,8 +3432,8 @@ class RJLoveApplication:
         return {
             "server_time": iso_now(),
             "local_day": day,
-            "me": self.public_user(user),
-            "partners": [self.public_user(item) | {"presence": presences.get(item["id"])}
+            "me": self.public_user(user) | avatars.get(user_id, {}) | ({"avatar_suggestion": suggestions[user_id]} if user_id in suggestions else {}),
+            "partners": [self.public_user(item) | avatars.get(item["id"], {}) | ({"avatar_suggestion": suggestions[item["id"]]} if item["id"] in suggestions else {}) | {"presence": presences.get(item["id"])}
                          for item in self.config["users"] if item["id"] != user_id],
             "my_presence": presences.get(user_id),
             "preferences": self.preferences(user_id),
@@ -3381,7 +3455,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -3688,7 +3762,8 @@ class ChatService:
     EDIT_SECONDS = 3600
     WAIT_SECONDS = 25
     TYPING_SECONDS = 7
-    EFFECTS = {"slam", "loud", "gentle", "ink", "confetti", "hearts", "balloons", "fireworks", "lasers", "echo", "spotlight", "kisses", "roses", "stars", "heartbeat", "together"}
+    EFFECTS = {"slam", "loud", "gentle", "ink", "confetti", "hearts", "balloons", "fireworks", "lasers", "echo", "spotlight", "kisses", "roses", "stars", "heartbeat", "together",
+               "snow", "bubbles", "aurora", "butterflies", "sunrise"}  # the last five since 13.0.1
     KINDS = {"image", "video", "live", "audio", "file", "gif", "sticker"}
 
     def __init__(self, app):
@@ -3865,12 +3940,46 @@ class ChatService:
                  "files": has("'file'"), "links": "(json_extract(payload,'$.text') LIKE '%http://%' OR json_extract(payload,'$.text') LIKE '%https://%')",
                  "audio": "(" + has("'audio'") + " OR (json_extract(payload,'$.attachments') IS NULL AND json_extract(payload,'$.media_kind')='audio'))",
                  "stickers": has("'sticker'"),
-                 "places": "json_extract(payload,'$.place') IS NOT NULL", "pinned": "id IN (SELECT record_id FROM chat_pins)"}.get(kind)
+                 "places": "json_extract(payload,'$.place') IS NOT NULL", "pinned": "id IN (SELECT record_id FROM chat_pins)", "tag": "id IN (SELECT record_id FROM chat_tags WHERE tag=?)"}.get(kind)
         if not where: raise APIError(400, "invalid_kind", "Diese Sammlung gibt es nicht.")
+        values = [self.tag_name(query.get("tag", [""])[0])] if kind == "tag" else []
+        until = parse_iso(query.get("until", [""])[0])
+        if until: where += " AND created_at<?"; values.append(until.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"))
         offset = RJLoveRequestHandler._page_number(query, "offset", 0, 1000000)
         with self.app.database.connect() as db:
-            rows = db.execute(f"SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND {where} ORDER BY created_at DESC,id DESC LIMIT 61 OFFSET ?", (offset,)).fetchall()
+            rows = db.execute(f"SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND {where} ORDER BY created_at DESC,id DESC LIMIT 61 OFFSET ?", (*values, offset)).fetchall()
             return {"messages": self.wire(db, rows[:60]), "has_more": len(rows) > 60}
+
+    # Topics: a label on a message that both can look for. The conversation itself does not change.
+
+    @staticmethod
+    def tag_name(value):
+        name = " ".join(str(value or "").replace("#", " ").split())
+        if not 0 < len(name) <= 30: raise APIError(400, "invalid_tag", "Ein Thema braucht 1 bis 30 Zeichen.")
+        return name
+
+    def tags(self, query):
+        message = query.get("message", [""])[0]
+        with self.app.database.connect() as db:
+            rows = db.execute("SELECT t.tag name,count(*) count,max(t.record_id=?) chosen FROM chat_tags t JOIN records r ON r.id=t.record_id WHERE r.deleted_at IS NULL GROUP BY t.tag ORDER BY max(t.created_at) DESC", (message,)).fetchall()
+        return {"tags": [{"name": r["name"], "count": r["count"], "chosen": bool(r["chosen"])} for r in rows]}
+
+    def set_tags(self, user_id, record_id, body):
+        names = body.get("tags")
+        if not isinstance(names, list) or len(names) > 10: raise APIError(400, "invalid_tag", "Höchstens zehn Themen pro Nachricht.")
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.existing(db, record_id)
+            # "urlaub" and "Urlaub" are the same topic; the first way of writing it stays.
+            known = {r["tag"].casefold(): r["tag"] for r in db.execute("SELECT DISTINCT tag FROM chat_tags")}
+            wanted = {}
+            for name in map(self.tag_name, names): wanted.setdefault(name.casefold(), known.get(name.casefold(), name))
+            chosen = set(wanted.values())
+            for row in db.execute("SELECT tag FROM chat_tags WHERE record_id=?", (record_id,)).fetchall():
+                if row["tag"] not in chosen: db.execute("DELETE FROM chat_tags WHERE record_id=? AND tag=?", (record_id, row["tag"]))
+            for name in chosen: db.execute("INSERT OR IGNORE INTO chat_tags VALUES(?,?,?,?)", (record_id, name, user_id, iso_now()))
+            db.execute("COMMIT")
+        return self.tags({"message": [record_id]})
 
     # Writing
 
@@ -4040,7 +4149,7 @@ class ChatService:
             if row["deleted_at"]: return {"message": self.wire(db, [row])[0], "server_time": iso_now()}
             payload, now = json.loads(row["payload"]), iso_now()
             db.execute("UPDATE records SET payload='{\"deleted\":true}',size_bytes=0,deleted_at=?,updated_at=? WHERE id=?", (now, now, record_id))
-            for table in ("chat_reactions", "chat_pins"): db.execute(f"DELETE FROM {table} WHERE record_id=?", (record_id,))
+            for table in ("chat_reactions", "chat_pins", "chat_tags"): db.execute(f"DELETE FROM {table} WHERE record_id=?", (record_id,))
             self.forget_words(db, record_id)
             for asset_id in set(payload.get("asset_ids") or []):
                 asset = db.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
@@ -4109,9 +4218,11 @@ class ChatService:
         if rows: self.wake(); self.widgets()
         return {"read": len(rows)}
 
+    TYPING_KINDS = ("audio", "send_photo", "send_video", "send_pdf", "send_file", "send_audio")
+
     def set_typing(self, user_id, body):
         if body.get("active") is False: self.typing.pop(user_id, None)
-        else: self.typing[user_id] = (time.monotonic() + self.TYPING_SECONDS, "audio" if body.get("kind") == "audio" else "text")
+        else: self.typing[user_id] = (time.monotonic() + self.TYPING_SECONDS, body["kind"] if body.get("kind") in self.TYPING_KINDS else "text")
         self.wake()
 
     THEMES = {"classic", "rose", "sunset", "ocean", "forest", "midnight", "aurora", "lavender", "gold", "custom"}
@@ -4157,6 +4268,7 @@ class ChatService:
         if parts == ["v1", "chat"]: return self.changes(user_id, query) if "after" in query else self.page(user_id, query)
         if parts == ["v1", "chat", "search"]: return self.search(query)
         if parts == ["v1", "chat", "shared"]: return self.shared(query)
+        if parts == ["v1", "chat", "tags"]: return self.tags(query)
         if len(parts) == 5 and parts[2] == "messages" and parts[4] == "poster":
             with self.app.database.connect() as db: poster = json.loads(self.existing(db, parts[3])["payload"]).get("poster_base64")
             if not poster: raise APIError(404, "no_preview", "Keine Vorschau vorhanden.")
@@ -4170,6 +4282,7 @@ class ChatService:
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
         if len(parts) == 5 and parts[2] == "messages":
             if parts[4] == "transcribe": return self.app.speech.transcribe(parts[3])
+            if parts[4] == "tags": return self.set_tags(user_id, parts[3], body)
             action = {"edit": self.edit, "react": self.react, "pin": self.pin}.get(parts[4])
             if action: return action(user_id, parts[3], body)
         raise APIError(404, "not_found", "Route nicht gefunden.")
@@ -4275,6 +4388,12 @@ class HappeningService:
                 for key in ("text", "caption", "message"):
                     if isinstance(details.get(key), str): details[key] = details[key][:400]
                 if kind in {"moment", "instant"}: details["picture"] = bool(payload.get("poster_base64") or payload.get("image_base64") or payload.get("asset_ids"))
+                if kind == "instant":
+                    shown = []
+                    for f in found:
+                        p = json.loads(f["payload"]); seen = db.execute("SELECT min(opened_at) FROM opened_records WHERE record_id=? AND user_id<>?", (f["id"], row["owner_id"])).fetchone()[0]
+                        shown.append({k: v for k, v in {"id": f["id"], "asset_id": next(iter(p.get("asset_ids") or []), None), "caption": (p.get("caption") or "")[:400] or None, "captured_at": p.get("captured_at"), "seen_at": seen}.items() if v})
+                    details["pictures"] = shown
             else: details = None
         if details is None: item["deleted"] = True; item["refs"] = []
         else: item["refs"] = refs[-12:]; item["details"] = details
@@ -4401,9 +4520,13 @@ class SearchService:
 
     def entries(self, db, user_id):
         hidden = "json_remove(payload,'$.poster_base64','$.image_base64')"
+        topics: dict[str, str] = {}
+        for r in db.execute("SELECT record_id,tag FROM chat_tags"): topics[r["record_id"]] = topics.get(r["record_id"], "") + " " + r["tag"]
         for r in db.execute(f"SELECT id,kind,owner_id,created_at,{hidden} body FROM records WHERE deleted_at IS NULL AND kind NOT IN ('album','photo_request')"):
             payload = json.loads(r["body"]); base = {"id": r["id"], "kind": r["kind"], "owner_id": r["owner_id"], "date": r["created_at"]}
-            if r["kind"] == "chat": yield from self.chat(base, payload); continue
+            if r["kind"] == "chat":
+                for entry in self.chat(base, payload): yield entry | {"words": entry["words"] + topics.get(r["id"], "")}
+                continue
             group = self.RECORD_GROUPS.get(r["kind"])
             if not group: continue
             text = payload.get("text") or payload.get("caption") or payload.get("message") or payload.get("notes") or ""
@@ -5579,6 +5702,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200,self.app.ai_status(self.current_user()));return
             if path == "/v1/ai/context":
                 self.send_json(200,self.app.ai_context(self.current_user(),parse_qs(urlparse(self.path).query)));return
+            if path == "/v1/avatar/suggestion":
+                self.push_bytes(self.app.suggested_avatar(self.current_user()), "image/jpeg"); return
+            if path.startswith("/v1/avatar/"):
+                self.current_user(); self.push_bytes(self.app.avatar(path.removeprefix("/v1/avatar/")), "image/jpeg"); return
             if path == "/v1/preferences":
                 self.send_json(200, self.app.preferences(self.current_user()))
                 return
@@ -5738,6 +5865,12 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 return
             if len(parts)==4 and parts[:2]==["v1","photo-requests"] and parts[3]=="recall":
                 self.read_json();self._recall_photo_request(user_id,parts[2]);return
+            if path == "/v1/avatar/suggest":
+                self.send_json(200, self.app.suggest_avatar(user_id, self.read_json())); return
+            if path == "/v1/avatar/suggestion":
+                self.send_json(200, self.app.answer_avatar(user_id, self.read_json())); return
+            if path == "/v1/avatar":
+                self.send_json(200, self.app.set_avatar(user_id, self.read_json())); return
             if path == "/v1/preferences":
                 self._save_preferences(user_id)
                 return
@@ -6165,8 +6298,11 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 row=db.execute("SELECT 1 FROM records WHERE id=? AND deleted_at IS NULL",(parts[2],)).fetchone()
                 if not row:raise APIError(404,"record_missing","Nachricht wurde zurückgerufen.")
                 db.execute("BEGIN IMMEDIATE")
-                if db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)",(parts[2],user_id,iso_now())).rowcount and db.execute("SELECT 1 FROM records WHERE id=? AND kind='chat'",(parts[2],)).fetchone():self.app.chat.touch(db,parts[2])
+                fresh=db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)",(parts[2],user_id,iso_now())).rowcount
+                kind=db.execute("SELECT kind FROM records WHERE id=?",(parts[2],)).fetchone()[0]
+                if fresh and kind=="chat":self.app.chat.touch(db,parts[2])
                 db.execute("COMMIT")
+            if fresh and kind=="instant":self.app.happenings.refresh("instant",parts[2])
             self.app.chat.wake()
             self.send_empty();return True
         if path=="/v1/assets":
@@ -6839,8 +6975,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             raw=body.get(key, "")
             if raw:
                 deadline=parse_iso(raw)
-                if deadline is None or deadline > utc_now()+dt.timedelta(hours=8,seconds=30):
-                    raise APIError(400,"invalid_status_deadline","Statusdauer darf höchstens acht Stunden betragen.")
+                # The words may stay for a day; quiet time still ends after eight hours at the latest.
+                longest=24 if key == "status_expires_at" else 8
+                if deadline is None or deadline > utc_now()+dt.timedelta(hours=longest,seconds=30):
+                    raise APIError(400,"invalid_status_deadline",f"Höchstens {longest} Stunden sind möglich.")
                 payload[key]=deadline.isoformat().replace("+00:00","Z")
             else: payload[key]=""
         before=self.app.radio_pause(user_id)

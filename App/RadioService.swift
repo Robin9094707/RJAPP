@@ -47,10 +47,26 @@ extension APIClient {
 /// The only place that switches the audio session off. While the walkie-talkie channel uses it, the session belongs
 /// to iOS: switching it off then silences the voice, above all when iOS started RJ Love just for a transmission.
 @MainActor enum AudioSessionGate {
+    /// Switching the session takes iOS up to a fifth of a second. On this queue the screen never waits for it.
+    nonisolated private static let queue = DispatchQueue(label: "rjlove.audio-session", qos: .userInitiated)
+    private static var turn = 0
+    /// Lets go shortly afterwards, unless something else plays or records by then.
     static func release() {
-        guard !RadioService.shared.ownsSession else { return }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        RadioService.shared.standBy()
+        turn += 1; let mine = turn
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            let voice = VoiceNoteService.shared
+            guard mine == turn, !RadioService.shared.ownsSession, !voice.starting, !voice.recording, !voice.playing else { return }
+            await withCheckedContinuation { done in queue.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation); done.resume() } }
+            if mine == turn { RadioService.shared.standBy() }
+        }
+    }
+    /// Before anyone switches the session on: a pending release is dropped, a running one finished.
+    static func settle() { turn += 1; queue.sync {} }
+    /// Prepares sound away from the screen.
+    static func prepare<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        turn += 1
+        return try await withCheckedThrowingContinuation { done in queue.async { done.resume(with: Result(catching: work)) } }
     }
 }
 
@@ -213,7 +229,7 @@ extension APIClient {
     func startTalking() {
         guard canTalk, capture == nil, !wantsToTalk else { return }
         guard incoming == nil else { error = "Gerade spricht " + (speaker ?? "dein Lieblingsmensch") + "."; Haptics.warning(); return }
-        error = nil; notice = nil; discard = false; wantsToTalk = true
+        error = nil; notice = nil; discard = false; AudioSessionGate.settle(); wantsToTalk = true
         configureSession()
         manager?.requestBeginTransmitting(channelUUID: Self.channel)
     }
@@ -245,7 +261,7 @@ extension APIClient {
         // Whatever was still playing must let go of the speaker before the microphone opens.
         if incoming != nil { endListening(clearSystem: false) }
         capture?.stop(); capture = nil
-        notice = nil; error = nil; wantsToTalk = true; discard = false; closing = false; touched()
+        notice = nil; error = nil; AudioSessionGate.settle(); wantsToTalk = true; discard = false; closing = false; touched()
         let id = UUID().uuidString
         talkID = id; phase = .talking; seconds = 0; startAttempts = 0
         beginBackground()
@@ -389,6 +405,7 @@ extension APIClient {
         // iOS just woke the app for the radio: a good moment for a fresh position too.
         if UIApplication.shared.applicationState != .active { LocationService.shared.answerRequest(until: nil) }
         endListening(clearSystem: false)
+        AudioSessionGate.settle()
         incoming = transmission  // from here on the session belongs to iOS
         WalkieService.shared.stopPlayback(clearQueue: true)
         speaker = name; phase = .listening; seconds = 0; touched()
@@ -451,7 +468,7 @@ extension APIClient {
         UIApplication.shared.endBackgroundTask(background); background = .invalid
     }
     fileprivate func activated() {
-        sessionActive = true; log("Ton von iOS freigegeben")
+        AudioSessionGate.settle(); sessionActive = true; log("Ton von iOS freigegeben")
         if talkID != nil { if let capture { capture.resume() } else { startCapture() } }
         else if let playback, let incoming { startPlayback(playback, transmission: incoming) }
     }

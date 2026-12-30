@@ -40,6 +40,12 @@ class Server130Tests(unittest.TestCase):
         self.call(f'/v1/farts/{clip}', 0, 'DELETE')
         self.assertTrue(self.call(f"/v1/chat?after={again[0]['seq']}&events=1", 1)['events'][0]['deleted']); self.assertEqual(self.cards(), [])
 
+    def test_the_new_effects_are_accepted_and_unknown_ones_are_not(self):
+        for effect in ('snow', 'bubbles', 'aurora', 'butterflies', 'sunrise', 'hearts'):
+            sent = self.call('/v1/chat/messages', 0, 'POST', {'id': new(), 'text': 'Schau', 'effect': effect})
+            self.assertEqual(sent['message']['payload']['effect'], effect)
+        self.assertEqual(self.error('/v1/chat/messages', 0, 'POST', {'id': new(), 'text': 'Schau', 'effect': 'erdbeben'}), 400)
+
     def test_an_older_app_notices_nothing(self):
         start = self.call('/v1/chat', 1); self.fart(); self.record(0, 'wish', title='Meer')
         page = self.call('/v1/chat', 1); news = self.call(f"/v1/chat?after={start['seq']}", 1)
@@ -139,8 +145,86 @@ class Server130Tests(unittest.TestCase):
             self.assertEqual(sounds, {'sound': 'default', 'vibrate': 'rj-silent.caf', 'silent': None})
             with self.assertRaises(server.APIError): hub.save(self.other, {'message_alert': 'laut'})
             level = lambda: (hub.send(self.other, chat), deliver.call_args.args[3]['aps']['interruption-level'])[1]
-            self.assertEqual(level(), 'active'); hub.save(self.other, {'break_focus': True}); self.assertEqual(level(), 'time-sensitive')
-            self.assertFalse(hub.settings(self.user)['break_focus'])  # everybody decides for their own phone
+            hub.save(self.other, {'message_alert': 'sound'}); self.assertEqual(level(), 'time-sensitive'); self.assertEqual(deliver.call_args.args[3]['aps']['sound'], 'default')
+            with self.app.database.connect() as db: db.execute("UPDATE notification_settings SET payload=json_set(payload,'$.break_focus',json('false')) WHERE user_id=?", (self.other,))
+            self.assertEqual(level(), 'time-sensitive')  # an "off" stored by 13.0.0 was only its default
+            hub.save(self.other, {'break_focus': False}); self.assertEqual(level(), 'active'); hub.save(self.other, {'volume': 5}); self.assertEqual(level(), 'active')
+            self.assertTrue(hub.settings(self.user)['break_focus'])  # everybody decides for their own phone
+
+    def test_a_bereal_tells_whether_it_was_seen(self):
+        wish = new(); self.call('/v1/photo-requests', 0, 'POST', {'id': wish, 'title': 'Bitte lächeln'})
+        photo = self.upload(1, b'\xff\xd8\xff' + os.urandom(60))
+        poster = base64.b64encode(b'\xff\xd8\xffklein').decode()
+        record = self.call(f'/v1/photo-requests/{wish}/reply', 1, 'POST', {'asset_id': photo, 'caption': 'Unser Jetzt', 'poster_base64': poster})['id']
+        card = lambda who: next(c for c in self.cards(who) if c['kind'] == 'instant')
+        shown = card(1)['details']['pictures']; self.assertEqual([(p['id'], p['asset_id'], p['caption']) for p in shown], [(record, photo, 'Unser Jetzt')]); self.assertNotIn('seen_at', shown[0])
+        self.assertNotIn(poster, json.dumps(card(1)))
+        self.call(f'/v1/records/{record}/opened', 1, 'POST', {}); self.assertNotIn('seen_at', card(1)['details']['pictures'][0])  # the own look does not count
+        before = self.call('/v1/chat?events=1', 1)['seq']; self.call(f'/v1/records/{record}/opened', 0, 'POST', {})
+        news = self.call(f'/v1/chat?after={before}&events=1', 1)['events']; self.assertTrue(news[0]['details']['pictures'][0]['seen_at'])
+        self.call(f'/v1/records/{record}/opened', 0, 'POST', {}); self.assertEqual(self.call(f"/v1/chat?after={news[0]['seq']}&events=1", 1)['events'], [])
+
+    def test_a_profile_picture_is_seen_by_the_other(self):
+        picture = b'\xff\xd8\xff\xe0' + os.urandom(2000)
+        self.assertNotIn('avatar', self.call('/v1/bootstrap', 1)['partners'][0])
+        stamp = self.call('/v1/avatar', 0, 'POST', {'image_base64': base64.b64encode(picture).decode()})['avatar']
+        self.assertEqual(self.call('/v1/bootstrap', 1)['partners'][0]['avatar'], stamp); self.assertEqual(self.call('/v1/bootstrap', 0)['me']['avatar'], stamp)
+        with self.app.database.connect() as db: owner = db.execute('SELECT user_id FROM avatars').fetchone()[0]
+        self.assertEqual(self.app.avatar(owner), picture)
+        self.assertEqual(self.raw(f'/v1/avatar/{owner}', 1, b'', 'GET')[0], 200)
+        for wrong in (base64.b64encode(b'GIF89a').decode(), '%%%'):
+            with self.assertRaises(server.APIError): self.app.set_avatar(owner, {'image_base64': wrong})
+        self.call('/v1/avatar', 0, 'POST', {}); self.assertNotIn('avatar', self.call('/v1/bootstrap', 1)['partners'][0])
+
+    def test_a_suggested_picture_waits_for_a_yes(self):
+        def picture(): return base64.b64encode(b'\xff\xd8\xff\xe0' + os.urandom(500)).decode()
+        def events(kind):
+            with self.app.database.connect() as db: return db.execute('SELECT count(*) FROM events WHERE kind=?', (kind,)).fetchone()[0]
+        first = picture(); stamp = self.call('/v1/avatar/suggest', 0, 'POST', {'image_base64': first})['suggested']
+        self.call('/v1/avatar/suggest', 0, 'POST', {'image_base64': first}); self.assertEqual(events('avatar_suggested'), 1)
+        me = self.call('/v1/bootstrap', 1)['me']; self.assertEqual(me['avatar_suggestion'], stamp); self.assertNotIn('avatar', me)
+        self.assertEqual(self.call('/v1/bootstrap', 0)['partners'][0]['avatar_suggestion'], stamp)
+        self.assertEqual(self.raw('/v1/avatar/suggestion', 1, b'', 'GET')[0], 200)
+        newer = self.call('/v1/avatar/suggest', 0, 'POST', {'image_base64': picture()})['suggested']
+        user = next(u['id'] for u in self.app.config['users'] if u['id'] == me['id'])
+        with self.assertRaises(server.APIError): self.app.answer_avatar(user, {'accept': True, 'stamp': stamp})  # not the picture that was shown
+        self.assertEqual(self.call('/v1/avatar/suggestion', 1, 'POST', {'accept': True, 'stamp': newer})['avatar'], newer)
+        me = self.call('/v1/bootstrap', 1)['me']; self.assertEqual(me['avatar'], newer); self.assertNotIn('avatar_suggestion', me); self.assertEqual(events('avatar_accepted'), 1)
+        last = self.call('/v1/avatar/suggest', 0, 'POST', {'image_base64': picture()})['suggested']
+        self.call('/v1/avatar/suggestion', 1, 'POST', {'accept': False, 'stamp': last}); self.assertEqual(self.call('/v1/bootstrap', 1)['me']['avatar'], newer); self.assertEqual(events('avatar_accepted'), 1)
+        self.call('/v1/avatar/suggest', 0, 'POST', {'image_base64': picture()}); self.call('/v1/avatar/suggest', 0, 'POST', {}); self.assertNotIn('avatar_suggestion', self.call('/v1/bootstrap', 1)['me'])
+
+    def test_a_status_may_last_a_day_but_quiet_time_only_eight_hours(self):
+        def later(hours): return (server.utc_now() + server.dt.timedelta(hours=hours)).isoformat().replace('+00:00', 'Z')
+        def status(**body):
+            try: return self.raw('/v1/status', 0, json.dumps({'status_message': 'Ich schlafe gerade', **body}).encode(), 'POST')[0]
+            except server.urllib.error.HTTPError as error: return error.code
+        self.assertLess(status(status_expires_at=later(24)), 300)
+        self.assertEqual(self.call('/v1/bootstrap', 1)['partners'][0]['presence']['status_message'], 'Ich schlafe gerade')
+        self.assertEqual(status(status_expires_at=later(25)), 400); self.assertEqual(status(dnd_until=later(9)), 400); self.assertLess(status(dnd_until=later(8), status_expires_at=later(24)), 300)
+
+    def test_the_other_sees_what_is_being_sent(self):
+        for kind, shown in (('send_photo', 'send_photo'), ('send_pdf', 'send_pdf'), ('audio', 'audio'), ('quatsch', 'text')):
+            self.call('/v1/chat/typing', 0, 'POST', {'active': True, 'kind': kind}); self.assertEqual(self.call('/v1/chat', 1)['typing'], shown)
+        self.say(0, 'da'); self.assertIsNone(self.call('/v1/chat', 1)['typing'])
+
+    def test_topics_are_shared_found_and_never_touch_the_conversation(self):
+        first, second = self.say(0, 'Das Hotel am See')['id'], self.say(1, 'Fahrkarten')['id']
+        self.call('/v1/chat', 0); self.call('/v1/chat', 1); before = self.call('/v1/chat', 1)  # the first look marks messages as delivered
+        self.call(f'/v1/chat/messages/{first}/tags', 0, 'POST', {'tags': ['Urlaub', '#Wichtig']})
+        self.call(f'/v1/chat/messages/{second}/tags', 1, 'POST', {'tags': [' urlaub ']})
+        after = self.call('/v1/chat', 1); self.assertEqual((before['seq'], before['messages']), (after['seq'], after['messages']))
+        tags = {t['name']: (t['count'], t['chosen']) for t in self.call(f'/v1/chat/tags?message={second}', 0)['tags']}
+        self.assertEqual(tags, {'Urlaub': (2, True), 'Wichtig': (1, False)})
+        self.assertEqual({m['id'] for m in self.call('/v1/chat/shared?kind=tag&tag=Urlaub', 0)['messages']}, {first, second})
+        self.assertEqual({r['id'] for r in self.find('urlaub')['results']}, {first, second})
+        self.call(f'/v1/chat/messages/{first}/tags', 1, 'POST', {'tags': []}); self.assertEqual([t['name'] for t in self.call('/v1/chat/tags', 0)['tags']], ['Urlaub'])
+        with self.assertRaises(server.APIError): self.app.chat.set_tags(self.user, first, {'tags': ['x' * 31]})
+
+    def test_shared_pictures_can_start_at_a_day(self):
+        first = self.say(0, 'https://example.com/a')['id']; self.say(0, 'https://example.com/b')
+        with self.app.database.connect() as db: db.execute("UPDATE records SET created_at='2026-01-02T10:00:00Z' WHERE id=?", (first,))
+        self.assertEqual([m['id'] for m in self.call('/v1/chat/shared?kind=links&until=2026-02-01T00:00:00Z', 1)['messages']], [first])
 
     def test_a_broken_card_never_stops_the_original(self):
         with sqlite3.connect(self.app.database.path) as db: db.execute('DROP TABLE chat_event_refs')

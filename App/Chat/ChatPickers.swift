@@ -10,9 +10,11 @@ import Vision
 /// Several photos, videos, Live Photos and GIFs at once, always as originals.
 struct ChatPhotoPicker: UIViewControllerRepresentable {
     var limit = 20
+    /// Only photos, for example for a profile picture.
+    var still = false
     let picked: ([PHPickerResult]) -> Void
     func makeUIViewController(context: Context) -> PHPickerViewController {
-        var setup = PHPickerConfiguration(photoLibrary: .shared()); setup.filter = .any(of: [.images, .videos, .livePhotos]); setup.selectionLimit = limit; setup.selection = .ordered; setup.preferredAssetRepresentationMode = .current
+        var setup = PHPickerConfiguration(photoLibrary: .shared()); setup.filter = still ? .images : .any(of: [.images, .videos, .livePhotos]); setup.selectionLimit = limit; setup.selection = .ordered; setup.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: setup); picker.delegate = context.coordinator; return picker
     }
     func updateUIViewController(_ controller: PHPickerViewController, context: Context) {}

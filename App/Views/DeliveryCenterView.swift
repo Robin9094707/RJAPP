@@ -17,6 +17,7 @@ struct DeliveryCenterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 shortCheck(status)
+                if status != nil { soundHelp(status) }
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(isOn: $bannerInApp) { Label("Banner auch bei offener App", systemImage: "rectangle.topthird.inset.filled").font(.headline) }.accessibilityIdentifier("push-banner-in-app")
                     Text(bannerInApp ? "Neues erscheint oben, auch wenn du gerade in RJ Love bist. Im offenen Chat siehst du es direkt." : "Bist du in RJ Love, bleibt es oben ruhig. Weckrufe erscheinen immer.").font(.footnote).foregroundStyle(.secondary)
@@ -165,11 +166,37 @@ struct DeliveryCenterView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await notifications.refreshStatus() } }
             .accessibilityIdentifier("push-short-check")
     }
+    /// Everything that can keep a notification quiet although the iPhone is loud, each with its remedy.
+    private func soundHelp(_ status: ExternalPushStatus?) -> some View {
+        struct Reason: Identifiable { let id: String, detail: String, button: String; let act: () -> Void }
+        func off(_ name: String) -> Bool { notifications.checks.contains { $0.name == name && !$0.good } }
+        let phone = { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) } }
+        var reasons: [Reason] = []
+        if off("Ton") { reasons.append(Reason(id: "Töne sind in iOS aus", detail: "Schalte dort bei RJ Love „Töne“ ein.", button: "In iOS öffnen", act: phone)) }
+        if off("Zustellung") { reasons.append(Reason(id: "Mitteilungen werden gesammelt", detail: "Stelle dort „Sofort zustellen“ ein.", button: "In iOS öffnen", act: phone)) }
+        if let style = settings.messageAlert, style != "sound" { reasons.append(Reason(id: style == "silent" ? "Hier ist „Still“ gewählt" : "Hier ist „Nur Vibration“ gewählt", detail: "Deshalb klingt nichts.", button: "Ton einschalten") { settings.messageAlert = "sound" }) }
+        if settings.breakFocus == false { reasons.append(Reason(id: "Ein Fokus kann den Ton schlucken", detail: "Dann klingen nur wichtige Nachrichten.", button: "Immer mit Ton") { settings.breakFocus = true }) }
+        else if settings.breakFocus == true, off("Trotz Fokus") { reasons.append(Reason(id: "„Dringliche Mitteilungen“ sind in iOS aus", detail: "Ohne sie bleibt es bei einem Fokus still.", button: "In iOS öffnen", act: phone)) }
+        if let quiet = status?.quiet, quiet.active { reasons.append(Reason(id: "Deine Ruhezeit läuft gerade", detail: quiet.label + (quiet.until?.rjDate.map { ", bis " + $0.formatted(date: .omitted, time: .shortened) } ?? "") + ". Solange kommt alles ohne Ton.", button: "") {}) }
+        else if settings.quietSchedules.contains(where: \.enabled) { reasons.append(Reason(id: "Du hast eine Ruhezeit eingetragen", detail: "In dieser Zeit kommt alles ohne Ton. Ändern kannst du sie weiter unten.", button: "") {}) }
+        return VStack(alignment: .leading, spacing: 14) {
+            Label(reasons.isEmpty ? "Ton ist bereit" : "Kein Ton? Das kann der Grund sein", systemImage: reasons.isEmpty ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.headline)
+            ForEach(reasons) { reason in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(reason.id).font(.subheadline.weight(.semibold)); Text(reason.detail).font(.footnote).foregroundStyle(.secondary)
+                    if !reason.button.isEmpty { Button(reason.button, action: reason.act).buttonStyle(.glass).controlSize(.small) }
+                }
+            }
+            Text("Ist RJ Love gerade offen, klingt nichts. Zum Ausprobieren tippe auf „Ton testen“ und sperre dein iPhone sofort.").font(.footnote).foregroundStyle(.secondary)
+            Button("Ton testen", systemImage: "bell.and.waves.left.and.right") { Task { do { try await app.api.testExternalPush(); message = "Test angefordert. Er kommt über den gewählten Weg." } catch { self.error = error.localizedDescription } } }.buttonStyle(.glass).disabled(dirty || loading).accessibilityIdentifier("push-sound-test")
+            if dirty { Text("Deine Änderung gilt nach „Speichern“ oben.").font(.footnote.weight(.medium)).foregroundStyle(.orange) }
+        }.loveCard().accessibilityIdentifier("push-sound-help")
+    }
     @ViewBuilder private var focusSettings: some View {
         if let breaks = settings.breakFocus, settings.provider == "apns" {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(isOn: Binding(get: { breaks }, set: { settings.breakFocus = $0 })) { Label("Auch bei Fokus durchlassen", systemImage: "moon.fill").font(.headline) }.accessibilityIdentifier("push-break-focus")
-                Text(breaks ? "Alles von RJ Love kommt auch bei „Nicht stören“ an. In iOS muss dafür „Dringliche Mitteilungen“ an sein." : "Bei Fokus bleibt es ruhig. Nur Weckrufe und als wichtig markierte Nachrichten kommen durch.").font(.footnote).foregroundStyle(.secondary)
+                Toggle(isOn: Binding(get: { breaks }, set: { settings.breakFocus = $0 })) { Label("Immer mit Ton, auch bei Fokus", systemImage: "bell.and.waves.left.and.right.fill").font(.headline) }.accessibilityIdentifier("push-break-focus")
+                Text(breaks ? "Jede Nachricht kommt so an wie eine wichtige, auch bei „Nicht stören“. In iOS muss dafür „Dringliche Mitteilungen“ an sein. Deine eigenen Ruhezeiten unten bleiben still." : "Bei Fokus bleibt es ruhig. Nur Weckrufe und als wichtig markierte Nachrichten kommen durch.").font(.footnote).foregroundStyle(.secondary)
                 Text("Gilt nur für dein iPhone.").font(.footnote).foregroundStyle(.secondary)
             }.loveCard()
         }

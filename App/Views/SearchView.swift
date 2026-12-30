@@ -34,6 +34,7 @@ struct SearchView: View {
     @State private var loading = false
     @State private var failure: String?
     @State private var asked = ""
+    @State private var topics: [ChatTopic] = []
     @AppStorage("rjlove.search-recent") private var recent = ""
     private enum Span: String, CaseIterable { case all = "Jederzeit", today = "Heute", week = "Letzte 7 Tage", month = "Letzte 30 Tage", year = "Dieses Jahr", custom = "Zeitraum wählen" }
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -46,6 +47,7 @@ struct SearchView: View {
             List {
                 if active || !words.isEmpty { results } else { suggestions }
             }
+            .task { if app.features?.tagsEnabled == true { topics = (try? await app.api.topics()) ?? [] } }
             .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(LoveBackground())
             .safeAreaBar(edge: .top, spacing: 0) { filters }
             .searchable(text: $text, isPresented: $typing, placement: .navigationBarDrawer(displayMode: .always), prompt: "Alles durchsuchen")
@@ -86,6 +88,7 @@ struct SearchView: View {
         if !last.isEmpty {
             Section { ForEach(last, id: \.self) { item in Button { text = item } label: { Label(item, systemImage: "clock.arrow.circlepath").foregroundStyle(Color.primary) } } } header: { HStack { Text("Zuletzt gesucht"); Spacer(); Button("Leeren") { recent = "" }.font(.footnote) } }
         }
+        if !topics.isEmpty { Section("Themen") { ForEach(topics.prefix(6)) { topic in Button { text = topic.name } label: { Label { HStack { Text(topic.name).foregroundStyle(Color.primary); Spacer(); Text("\(topic.count)").foregroundStyle(.secondary).monospacedDigit() } } icon: { Image(systemName: "tag.fill").foregroundStyle(LovePalette.violet) } }.accessibilityIdentifier("search-topic") } } }
         Section("Vorschläge") {
             ForEach(["studio", "map", "timeline", "moments", "diary", "walkie", "s-delivery", "widgets"], id: \.self) { id in if let entry = FunctionEntry.all.first(where: { $0.id == id }) { function(entry) } }
         }

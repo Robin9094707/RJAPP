@@ -7,7 +7,6 @@ private enum DuftOrder: String, CaseIterable { case newest = "Neueste zuerst", o
 struct FartStudioView: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var filtersExpanded=false
     @State private var room: DuftRoom = .sammlung
     @State private var query = ""
     /// What the search field shows; `query` follows it after a short pause so typing stays smooth.
@@ -78,25 +77,27 @@ struct FartStudioView: View {
                     FartClipCard(clip: clip).accessibilityIdentifier("duft-focus")
                 }
                 if room == .sammlung && query.isEmpty { hero.loveReveal(revealed, index: 0) }
-                if room == .sammlung {
-                    HStack(spacing:12) {
-                        NavigationLink {FartLibraryView()} label:{Label("Schatzkiste & Import",systemImage:"square.and.arrow.down").frame(maxWidth:.infinity,minHeight:40)}
-                        NavigationLink {EveningPlaylistView()} label:{Label("Abendplayer",systemImage:"play.square.stack.fill").frame(maxWidth:.infinity,minHeight:40)}.accessibilityIdentifier("evening-playlist-link")
-                    }.font(.caption.bold()).buttonStyle(.bordered).tint(LovePalette.violet).loveReveal(revealed, index: 1)
-                    HStack {
-                        Button {Haptics.selection();favorites.toggle()} label:{Label("Lieblinge",systemImage:favorites ? "heart.fill":"heart").contentTransition(.symbolEffect(.replace))}.tint(favorites ? LovePalette.pink:LovePalette.violet)
-                        Spacer()
-                        Menu {Picker("Sortieren",selection:$order) {ForEach(DuftOrder.allCases,id:\.self) {Text($0.rawValue).tag($0)}}} label:{Label("Sortieren",systemImage:"arrow.up.arrow.down")}
-                        Button {filtersExpanded=true;showingDates=true} label:{Image(systemName:"calendar")}.accessibilityLabel("Zeitraum filtern")
-                    }.font(.subheadline).buttonStyle(.bordered).tint(LovePalette.violet).loveReveal(revealed, index: 2)
+                if room == .sammlung && query.isEmpty {
+                    HStack(spacing: 10) {
+                        NavigationLink { FartLibraryView() } label: { shortcut("Schatzkiste & Import", "square.and.arrow.down") }
+                        NavigationLink { EveningPlaylistView() } label: { shortcut("Abendplayer", "play.square.stack.fill") }.accessibilityIdentifier("evening-playlist-link")
+                    }.buttonStyle(.lovePress)
                 }
+                if room == .sammlung, app.studio.unsent != nil {
+                    HStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.arrow.circlepath").font(.title3).foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 1) { Text("Noch nicht gesendet").font(.subheadline.weight(.semibold)); Text("Eine neue Aufnahme ersetzt sie.").font(.caption).foregroundStyle(.secondary) }
+                        Spacer(minLength: 0)
+                        Button("Erneut senden") { app.openFartRecorder(unsent: true) }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    }.padding(12).background(Color.chatTheirs, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityIdentifier("duft-unsent")
+                }
+                filters(count: visible.count)
                 if app.studio.queueCount>0{HStack{Image(systemName:"music.note.list").foregroundStyle(LovePalette.violet);Text("Konzert · \(app.studio.queueIndex+1) / \(app.studio.queueCount)").contentTransition(.numericText());Spacer();Button("Weiter"){app.studio.nextInPlaylist()};Button("Stoppen"){app.studio.stopPlayback()}}.font(.caption).buttonStyle(.bordered).padding(12).loveGlass(in:RoundedRectangle(cornerRadius:18,style:.continuous)).transition(.move(edge:.top).combined(with:.opacity))}
-                DisclosureGroup("Verfeinern · \(visible.count) Werke",isExpanded:$filtersExpanded){filters(count: visible.count).padding(.top,12)}.font(.subheadline.bold()).tint(LovePalette.violet).loveCard().loveReveal(revealed, index: 3)
                 if app.loadingFartArchive { HStack(spacing: 10) { ProgressView(); Text("Euer vollständiges Archiv wird geladen …") }.font(.footnote).foregroundStyle(.secondary).transition(.opacity) }
                 switch room {
                 case .sammlung:
                     if visible.isEmpty { empty }
-                    else { ForEach(visible) { clip in FartClipCard(clip: clip).loveScrollEffect() } }
+                    else { conversation(visible) }
                 case .kalender:
                     let dayClips = calendarClips(visible)
                     FartCalendarPanel(clips: visible, date: $calendarDate, selectedDay: $selectedDay, yearMode: $yearMode)
@@ -107,7 +108,7 @@ struct FartStudioView: View {
                     }
                     if selectedDay != nil { Button("Alle Tage dieses Monats zeigen") { selectedDay = nil }.font(.caption) }
                     if dayClips.isEmpty { empty }
-                    else { ForEach(dayClips) { clip in FartClipCard(clip: clip).loveScrollEffect() } }
+                    else { conversation(dayClips) }
                 case .karte: FartAtlasView(clips: visible)
                 case .bilanz: FartInsightsView(clips: visible)
                 }
@@ -118,7 +119,7 @@ struct FartStudioView: View {
         .id(room).scrollIndicators(.hidden).accessibilityIdentifier("duft-archive-scroll").refreshable { _ = await app.syncNow(showErrors: true) }
         .safeAreaInset(edge: .top, spacing: 0) { controlBar(results: visible.count) }
         .safeAreaInset(edge: .bottom, spacing: 0) { recordBar }
-        .background(LoveBackground()).chatReturn().navigationTitle("Furzstudio").navigationBarTitleDisplayMode(.inline)
+        .background((room == .sammlung ? Color.chatPage : LoveSurface.page).ignoresSafeArea()).chatReturn().navigationTitle("Furzstudio").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "Titel, Datum, Person, Jury-Kommentar …")
             .task(id: searchText) {
                 if !searchText.isEmpty { try? await Task.sleep(for: .milliseconds(160)) }
@@ -186,65 +187,55 @@ struct FartStudioView: View {
     }
     private var recordBar: some View {
         Button { Haptics.impact(.soft); app.openFartRecorder() } label: {
-            Label(app.studio.draft == nil ? "Neues Meisterwerk aufnehmen" : "Deinen Entwurf fortsetzen", systemImage: app.studio.draft == nil ? "mic.fill" : "waveform")
+            Label("Neues Meisterwerk aufnehmen", systemImage: "mic.fill")
                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
         }.buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large).tint(LovePalette.violet)
             .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 8).accessibilityIdentifier("duft-record")
     }
     private var hero: some View {
-        VStack(alignment:.leading,spacing:18) {
-            HStack(alignment:.center,spacing:10) {
-                VStack(alignment:.leading,spacing:10) {
-                    LoveEyebrow(text:"Kleine Kunst. Große Liebe.", tint: LovePalette.violet)
-                    Text("Dein Furzstudio.").font(.loveDisplay(30)).fixedSize(horizontal:false,vertical:true).accessibilityIdentifier("duft-archive-title")
-                    Text("Ein privates Tonstudio für euren ganz eigenen Humor.").font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength:0)
-                PuffMascot(active:mascotAwake).scaleEffect(0.62).frame(width:92,height:80)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        Haptics.impact(.light)
-                        mascotAwake = true
-                        Task { try? await Task.sleep(for: .seconds(2.4)); mascotAwake = false }
-                    }
-                    .accessibilityHidden(true)
+        HStack(spacing: 14) {
+            PuffMascot(active: mascotAwake).scaleEffect(0.62).frame(width: 92, height: 76).contentShape(Rectangle())
+                .onTapGesture { Haptics.impact(.light); mascotAwake = true; Task { try? await Task.sleep(for: .seconds(2.4)); mascotAwake = false } }.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Dein Furzstudio").font(.title2.bold()).accessibilityIdentifier("duft-archive-title")
+                Text("\(app.farts.count) Meisterwerke · \(dayCount) Dufttage · \(commentCount) Kommentare").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing:10) {
-                studioStat(app.farts.count,"Meisterwerke","cloud.fill")
-                studioStat(dayCount,"Dufttage","calendar")
-                studioStat(commentCount,"Kommentare","bubble.left.fill")
-            }
-        }.loveCard()
+            Spacer(minLength: 0)
+        }.padding(.vertical, 4)
     }
-    private func studioStat(_ value:Int,_ title:String,_ symbol:String)->some View {
-        VStack(alignment:.leading,spacing:7){
-            Image(systemName:symbol).symbolRenderingMode(.hierarchical).foregroundStyle(LovePalette.violet)
-            Text(value.formatted()).font(.system(.title2,design:.rounded).bold()).contentTransition(.numericText(value: Double(value))).animation(LoveMotion.snappy, value: value)
-            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
-            .background(LinearGradient(colors:[LovePalette.violet.opacity(0.12),LovePalette.violet.opacity(0.04)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:18,style:.continuous))
-            .accessibilityElement(children:.combine)
+    private func shortcut(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 46).padding(.horizontal, 10).background(Color.chatTheirs, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
+    private func chip(_ title: String, _ symbol: String, _ on: Bool) -> some View {
+        Label(title, systemImage: symbol).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize().padding(.horizontal, 13).frame(height: 36).foregroundStyle(on ? Color.white : .primary).background(on ? AnyShapeStyle(LovePalette.violet) : AnyShapeStyle(Color.chatTheirs), in: Capsule()).contentShape(Capsule())
+    }
+    /// Everything that sorts and narrows down, in one line instead of an extra card.
     private func filters(count: Int) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    Menu {
-                        Picker("Von wem?", selection: $owner) { Text("Von euch beiden").tag("all"); Text("Von mir").tag("mine"); Text("Von meinem Lieblingsmenschen").tag("partner") }
-                    } label: { Label(owner == "all" ? "Wir beide" : owner == "mine" ? "Meine" : "Deine", systemImage: "person.2.fill") }
-                    Menu {
-                        Picker("Kategorie", selection: $category) { Text("Alle Kategorien").tag("all"); ForEach(FartCategory.allCases) { Text($0.emoji + " " + $0.rawValue).tag($0.rawValue) } }
-                    } label: { Label(category == "all" ? "Alle Duftnoten" : category, systemImage: "wind") }
-                    Button { Haptics.selection(); favorites.toggle() } label: { Label("Lieblinge", systemImage: favorites ? "heart.fill" : "heart") }.tint(favorites ? LovePalette.pink : LovePalette.violet)
-                    Button { showingDates = true } label: { Label(useDates ? "Zeitraum aktiv" : "Zeitraum", systemImage: "calendar") }
-                }.font(.caption.bold()).buttonStyle(.bordered).padding(.vertical, 2)
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    Button { Haptics.selection(); favorites.toggle() } label: { chip("Lieblinge", favorites ? "heart.fill" : "heart", favorites) }.accessibilityAddTraits(favorites ? .isSelected : [])
+                    Menu { Picker("Von wem?", selection: $owner) { Text("Von euch beiden").tag("all"); Text("Von mir").tag("mine"); Text("Von meinem Lieblingsmenschen").tag("partner") } } label: { chip(owner == "all" ? "Wir beide" : owner == "mine" ? "Von mir" : "Von " + (app.partner?.displayName ?? "Schatzi"), "person.2.fill", owner != "all") }
+                    Menu { Picker("Kategorie", selection: $category) { Text("Alle Kategorien").tag("all"); ForEach(FartCategory.allCases) { Text($0.emoji + " " + $0.rawValue).tag($0.rawValue) } } } label: { chip(category == "all" ? "Alle Duftnoten" : category, "wind", category != "all") }
+                    Button { showingDates = true } label: { chip(useDates ? from.formatted(.dateTime.day().month(.defaultDigits)) + " bis " + until.formatted(.dateTime.day().month(.defaultDigits)) : "Zeitraum", "calendar", useDates) }.accessibilityLabel("Zeitraum filtern")
+                    Menu { Picker("Sortieren", selection: $order) { ForEach(DuftOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) } } } label: { chip(order == .newest ? "Sortieren" : order.rawValue, "arrow.up.arrow.down", order != .newest) }
+                }.buttonStyle(.plain).padding(.horizontal, LoveMetrics.screenPadding)
+            }.scrollIndicators(.hidden).padding(.horizontal, -LoveMetrics.screenPadding)
+            if favorites || owner != "all" || category != "all" || useDates {
+                HStack { Text("\(count) Treffer").contentTransition(.numericText()).accessibilityIdentifier(query.isEmpty ? "duft-results" : "duft-filter-results"); Spacer(); Button("Alle zeigen") { useDates = false; owner = "all"; category = "all"; favorites = false } }.font(.caption).foregroundStyle(.secondary)
             }
-            HStack {
-                Text("\(count) Treffer").font(.caption).foregroundStyle(.secondary).contentTransition(.numericText()).accessibilityIdentifier(query.isEmpty ? "duft-results":"duft-filter-results")
-                Spacer()
-                Menu { Picker("Sortieren", selection: $order) { ForEach(DuftOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) } } } label: { Label(order.rawValue, systemImage: "arrow.up.arrow.down").font(.caption) }
+        }
+    }
+    /// Like in the chat: the day stands above the first recording of it.
+    @ViewBuilder private func conversation(_ list: [FartClip]) -> some View {
+        let dated = order == .newest || order == .oldest
+        ForEach(Array(list.enumerated()), id: \.element.id) { index, clip in
+            VStack(spacing: 10) {
+                if dated, index == 0 || !cal.isDate(date(clip), inSameDayAs: date(list[index - 1])) {
+                    Text(cal.isDateInToday(date(clip)) ? "Heute" : cal.isDateInYesterday(date(clip)) ? "Gestern" : date(clip).formatted(.dateTime.weekday(.wide).day().month(.wide).year())).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
+                }
+                FartClipCard(clip: clip)
             }
-            if useDates { Text(from.formatted(date: .abbreviated, time: .omitted) + " bis " + until.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(LovePalette.violet) }
         }
     }
     private var empty: some View {
@@ -300,8 +291,8 @@ struct FartCalendarPanel: View {
             HStack(spacing: 3) {
                 ForEach(0..<7) { index in Text(symbols[(index+cal.firstWeekday-1)%7]).font(.caption2.bold()).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 7), spacing: 3) {
-                ForEach(0..<((leading+length+6)/7)*7, id: \.self) { index in
+            Grid(horizontalSpacing: 3, verticalSpacing: 3) { ForEach(0..<(leading+length+6)/7, id: \.self) { week in GridRow {
+                ForEach(week*7..<week*7+7, id: \.self) { index in
                     if index >= leading && index < leading+length {
                         let day = cal.date(byAdding: .day, value: index-leading, to: first)!
                         let amount = byDay[cal.startOfDay(for: day)] ?? 0
@@ -316,7 +307,7 @@ struct FartCalendarPanel: View {
                         }.buttonStyle(.lovePress).accessibilityLabel(day.formatted(date: .long, time: .omitted) + ", \(amount) Aufnahmen")
                     } else { Color.clear.frame(height: 46).accessibilityHidden(true) }
                 }
-            }
+            } } }
         }
     }
     private var yearGrid: some View {
@@ -361,7 +352,7 @@ struct FartAtlasView: View {
             }
         }.sheet(item: Binding(get: { located.first { $0.id == selection } }, set: { selection = $0?.id })) { clip in
             NavigationStack {
-                ScrollView { FartClipCard(clip: clip).padding(20) }.background(LoveBackground()).navigationTitle("Duftpost am Ort").navigationBarTitleDisplayMode(.inline)
+                ScrollView { FartClipCard(clip: clip).padding(20) }.background(Color.chatPage).navigationTitle("Duftpost am Ort").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { selection = nil } } }
             }
         }
@@ -385,7 +376,7 @@ struct FartInsightsView: View {
             ForEach([app.me?.id ?? "me",app.partner?.id ?? "partner"],id: \.self) { id in
                 let own = clips.filter { $0.ownerID == id }
                 HStack {
-                    PartnerAvatar(name: id == app.me?.id ? app.me?.displayName ?? "Du" : app.partner?.displayName ?? "Schatzi",size: 42)
+                    PartnerAvatar(name: id == app.me?.id ? app.me?.displayName ?? "Du" : app.partner?.displayName ?? "Schatzi",size: 42,mine: id == app.me?.id)
                     VStack(alignment: .leading,spacing: 4) { Text(id == app.me?.id ? "Deine Naturtalente" : "Die deines Lieblingsmenschen").font(.subheadline.bold()); Text("\(own.count) Aufnahmen · \(own.filter { $0.stars != nil }.count) bewertet").font(.caption).foregroundStyle(.secondary) }
                 }.loveCard()
             }

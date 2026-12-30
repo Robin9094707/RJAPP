@@ -253,7 +253,7 @@ import UIKit
     private func installPlayer(_ url: URL) throws {
         EveningPlaylistService.shared.stop(); MomentVideoAudio.shared.stop()
         AudioStudioService.shared.stopPlayback(); VoiceNoteService.shared.stop()
-        let audio = AVAudioSession.sharedInstance(); try audio.setCategory(.playback, mode: .moviePlayback); try audio.setActive(true)
+        let audio = AVAudioSession.sharedInstance(); try audio.setCategory(.playback, mode: .moviePlayback); AudioSessionGate.settle(); try audio.setActive(true)
         let player = AVPlayer(url: url); player.allowsExternalPlayback = true
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         self.player = player

@@ -180,7 +180,7 @@ extension APIClient {
             VoiceNoteService.shared.stop()
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
+            AudioSessionGate.settle(); try session.setActive(true)
             let player = try AVAudioPlayer(contentsOf: file)
             player.delegate = self
             player.volume = loud ? 1 : 0.6
@@ -248,7 +248,7 @@ extension APIClient {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try session.setActive(true)
+            AudioSessionGate.settle(); try session.setActive(true)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("walkie-" + UUID().uuidString + ".m4a")
             let recorder = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 32000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64000])
             recorder.delegate = self

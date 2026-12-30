@@ -39,6 +39,7 @@ struct ChatComposer: View {
     let partner: String
     let send: (ChatEffect?) -> Void
     @State private var effects = false
+    @State private var cropping: ChatDraft?
     @State private var voice = ChatVoiceModel()
     @Environment(AppState.self) private var app
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
@@ -48,7 +49,7 @@ struct ChatComposer: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(alignment: .bottom, spacing: 9) {
-                Button { withAnimation(.spring(duration: 0.38, bounce: 0.22)) { model.menu.toggle() }; if model.menu { focused = false }; Haptics.impact(.light) } label: { Image(systemName: "plus").font(.title3.weight(.medium)).rotationEffect(.degrees(model.menu ? 45 : 0)).frame(width: 40, height: 40).contentShape(Circle()) }
+                Button { togglePlus() } label: { Image(systemName: "plus").font(.title3.weight(.medium)).rotationEffect(.degrees(model.menu ? 45 : 0)).frame(width: 40, height: 40).contentShape(Circle()) }
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).accessibilityLabel(model.menu ? "Auswahl schließen" : "Nachricht hinzufügen").disabled(recording || model.editing != nil)
                 VStack(spacing: 0) {
                     if let message = model.editing { banner("Nachricht bearbeiten", message.payload.summary, "pencil") { model.editing = nil; text = "" } }
@@ -56,8 +57,9 @@ struct ChatComposer: View {
                     if model.urgent { banner("Wichtig", "Kommt auch bei Fokus und Ruhe an", "exclamationmark.bubble.fill", .orange) { model.urgent = false } }
                     if !model.drafts.isEmpty || model.preparing > 0 { tray }
                     // The field stays underneath: the keyboard remains open and nothing jumps.
+                    // Covered instead of switched off: a field that takes no touches closes the keyboard.
                     // One group: text, cursor, buttons and glass follow the keyboard as a single piece.
-                    field.geometryGroup().opacity(recording ? 0 : 1).allowsHitTesting(!recording).accessibilityHidden(recording).overlay(alignment: .bottom) { if recording { ChatVoiceBar(model: voice, theme: theme).transition(.opacity) } }
+                    field.geometryGroup().opacity(recording ? 0.015 : 1).accessibilityHidden(recording).overlay { if recording { Color.clear.contentShape(Rectangle()).onTapGesture {} } }.overlay(alignment: .bottom) { if recording { ChatVoiceBar(model: voice, theme: theme).transition(.opacity) } }
                 }.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
                     .overlay(alignment: .bottomTrailing) {
                         // Always there and only hidden: a button that is just being put back misses the next finger.
@@ -69,8 +71,13 @@ struct ChatComposer: View {
         .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
         .fileImporter(isPresented: $model.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let files) = $0 { model.add(files: files) } }
         .fullScreenCover(isPresented: $effects) { ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first) { effect in effects = false; send(effect) } }
+        .fullScreenCover(item: $cropping) { draft in CropView(file: draft.original ?? draft.file, note: draft.kind == .live ? "Ein zugeschnittenes Live Photo wird zu einem normalen Foto." : nil) { cut(draft, $0) } }
         .onChange(of: focused) { _, on in if on { withAnimation { model.menu = false } } }
-        .onAppear { voice.failed = { model.note = $0 }; voice.send = { sendVoice($0) }; voice.dictated = { write($0) } }
+        .onAppear { ChatVoiceModel.ready(); voice.failed = { model.note = $0 }; voice.send = { sendVoice($0) }; voice.dictated = { write($0) } }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .init("rj-perf-plus"))) { _ in togglePlus() }
+        .onReceive(NotificationCenter.default.publisher(for: .init("rj-perf-mic"))) { if $0.object as? String == "press" { voice.press() } else { voice.release() } }
+        #endif
         // Asked for by the widget on the Home Screen.
         .task(id: app.chatStart) {
             guard let wish = app.chatStart else { return }
@@ -79,6 +86,7 @@ struct ChatComposer: View {
         .onDisappear { if voice.playing { voice.togglePlay() } else { voice.listen() } }
     }
 
+    private func togglePlus() { withAnimation(.spring(duration: 0.38, bounce: 0.22)) { model.menu.toggle() }; if model.menu { focused = false }; Haptics.impact(.light) }
     private var field: some View {
         HStack(alignment: .bottom, spacing: 2) {
             ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint) { model.drafts.append($0) }.transaction { $0.animation = nil }.padding(.leading, 9)
@@ -114,6 +122,9 @@ struct ChatComposer: View {
                             else { VStack(spacing: 6) { Image(systemName: draft.kind == .audio ? "waveform" : "doc.fill").font(.title2); Text(draft.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center) }.padding(7).frame(width: 104, height: 92).background(.quaternary) }
                             if draft.kind == .video { Image(systemName: "play.fill").foregroundStyle(.white).padding(9).background(.black.opacity(0.4), in: Circle()) }
                         }.clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .overlay(alignment: .bottomLeading) { if draft.kind == .image || draft.kind == .live { Image(systemName: "crop").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: Circle()).padding(5).allowsHitTesting(false) } }
+                            .contentShape(Rectangle()).onTapGesture { if draft.kind == .image || draft.kind == .live { cropping = draft } }
+                            .accessibilityAction(named: "Zuschneiden") { if draft.kind == .image || draft.kind == .live { cropping = draft } }.accessibilityIdentifier("chat-draft")
                             .overlay(alignment: .topTrailing) { Button { withAnimation(.spring(duration: 0.3)) { model.drafts.removeAll { $0.id == draft.id } } } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 22, height: 22).background(.black.opacity(0.55), in: Circle()).padding(5) }.buttonStyle(.plain).accessibilityLabel("Anhang entfernen") }
                     }
                     if model.preparing > 0 { ProgressView().frame(width: 60, height: 92) }
@@ -122,6 +133,20 @@ struct ChatComposer: View {
             if model.drafts.contains(where: { $0.kind == .image || $0.kind == .video }) {
                 Button { model.compact.toggle(); Haptics.selection() } label: { Label(model.compact ? "Platzsparend" : "Originalqualität", systemImage: model.compact ? "arrow.down.right.and.arrow.up.left" : "checkmark.seal.fill").font(.caption2.weight(.semibold)) }.tint(.secondary).padding(.leading, 14).padding(.top, 3)
             }
+        }
+    }
+
+    /// The cut picture takes the place of the old one. The original stays until it is sent, so everything can be changed again.
+    private func cut(_ draft: ChatDraft, _ choice: CropChoice) {
+        let original = draft.original ?? draft.file
+        guard !choice.changesNothing || draft.original != nil else { return }
+        model.preparing += 1
+        Task {
+            defer { model.preparing -= 1 }
+            let file: URL? = choice.changesNothing ? original : await Task.detached { () -> URL? in ImageCropper.cut(original, choice).flatMap { ImageCropper.save($0, like: original) } }.value
+            guard let file else { model.note = "Das Bild ließ sich nicht zuschneiden."; return }
+            var next = await Task.detached { ChatDrafts.image(file) }.value; next.original = choice.changesNothing ? nil : original
+            if let index = model.drafts.firstIndex(where: { $0.id == draft.id }) { withAnimation(.spring(duration: 0.3)) { model.drafts[index] = next } }
         }
     }
 
@@ -177,9 +202,11 @@ struct ChatPlusMenu: View {
         Item(id: "Wecken", symbol: "sunrise.fill", color: LovePalette.coral) { app.open(.wake) },
         Item(id: "Alles", symbol: "square.grid.2x2.fill", color: Color(chatRGB: 0x5E6472)) { app.open(.partner) }] }
     var body: some View {
-        ViewThatFits(in: .vertical) { content; ScrollView { content }.scrollIndicators(.hidden) }
+        // Decided once. Asking for the fitting size again in every frame made the menu stutter while it opened.
+        Group { if scrolls { ScrollView { content }.scrollIndicators(.hidden) } else { content.fixedSize(horizontal: false, vertical: true) } }
             .frame(maxWidth: 420).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
+    private var scrolls: Bool { typeSize >= .xxLarge || (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.height }.first ?? 0) < 780 }
     private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             grid(attach); Divider()
@@ -192,12 +219,10 @@ struct ChatPlusMenu: View {
         }.padding(18)
     }
     private func grid(_ items: [Item]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 13) {
-            ForEach(items) { item in
+        EvenGrid(items: items, columns: typeSize.isAccessibilitySize ? 2 : 4, spacing: 4, rowSpacing: 13) { item in
                 Button { withAnimation(.spring(duration: 0.28)) { model.menu = false }; item.act() } label: {
                     VStack(spacing: 5) { Image(systemName: item.symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48).background(item.color.gradient, in: Circle()); Text(item.id).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75) }.frame(maxWidth: .infinity).contentShape(Rectangle())
                 }.buttonStyle(.lovePress).accessibilityIdentifier("plus-" + item.id)
-            }
         }
     }
 }
@@ -213,7 +238,7 @@ struct ChatEffectPicker: View {
     @State private var group = 0
     @State private var arrival = 1
     @State private var playing: UUID?
-    private let groups = [("Blase", ChatEffect.bubble), ("Bildschirm", ChatEffect.screen), ("Für uns", ChatEffect.love)]
+    private let groups = [("Blase", ChatEffect.bubble), ("Bildschirm", ChatEffect.screen), ("Für uns", ChatEffect.love)].map { ($0.0, ChatStore.shared.topics ? $0.1 : $0.1.filter { !ChatEffect.fresh.contains($0) }) }
     var body: some View {
         ZStack {
             ChatBackdrop(theme: theme).ignoresSafeArea()
@@ -226,7 +251,7 @@ struct ChatEffectPicker: View {
                     Picker("Art", selection: $group) { ForEach(0..<3, id: \.self) { Text(groups[$0].0).tag($0) } }.pickerStyle(.segmented)
                     ScrollView(.horizontal) {
                         HStack(spacing: 10) { ForEach(groups[group].1) { effect in
-                            Button { choice = effect; play() } label: { VStack(spacing: 7) { Image(systemName: effect.symbol).font(.title2).frame(width: 58, height: 58).foregroundStyle(choice == effect ? AnyShapeStyle(theme.ink) : AnyShapeStyle(theme.tint)).background { Circle().fill(choice == effect ? AnyShapeStyle(theme.gradient) : AnyShapeStyle(.thinMaterial)) }; Text(effect.title).font(.caption.weight(.medium)).fixedSize() }.frame(minWidth: 76) }.buttonStyle(.lovePress).accessibilityAddTraits(choice == effect ? .isSelected : [])
+                            Button { choice = effect; play() } label: { VStack(spacing: 7) { Group { if effect == .butterflies { Text("🦋") } else { Image(systemName: effect.symbol) } }.font(.title2).frame(width: 58, height: 58).foregroundStyle(choice == effect ? AnyShapeStyle(theme.ink) : AnyShapeStyle(theme.tint)).background { Circle().fill(choice == effect ? AnyShapeStyle(theme.gradient) : AnyShapeStyle(.thinMaterial)) }; Text(effect.title).font(.caption.weight(.medium)).fixedSize() }.frame(minWidth: 76) }.buttonStyle(.lovePress).accessibilityAddTraits(choice == effect ? .isSelected : [])
                         } }
                     }.scrollIndicators(.hidden)
                     Button { send(choice) } label: { Label("Mit \(choice.title) senden", systemImage: "arrow.up").font(.headline).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(theme.tint).controlSize(.large)

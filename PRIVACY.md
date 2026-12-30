@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.0.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.0.1)
+
+**Neu in 13.0.1:** Profilbilder, Vorschläge dafür und Themen an Nachrichten liegen nur auf eurem Server und sind nur für euch beide sichtbar. Während des Sendens erfährt der andere, ob es ein Foto, ein Video oder eine Datei ist, aber nicht den Inhalt. Sonne und Mond am Profilbild berechnet das iPhone selbst; dafür wird kein Standort gesendet.
 
 **Neu in 13.0.0:** Die Suche läuft nur auf eurem Server und auf dem iPhone, ohne KI und ohne fremde Dienste. Ereigniskarten im Chat zeigen nur, was ihr ohnehin teilt; private Tagebuchseiten bleiben auf dem iPhone.
 

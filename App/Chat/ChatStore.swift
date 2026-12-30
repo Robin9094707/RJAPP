@@ -89,6 +89,7 @@ struct ChatRow: Identifiable, Equatable {
     @ObservationIgnored private var saver: Task<Void, Never>?
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var lastTyping = Date.distantPast
+    @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var played: Set<String> = []
     @ObservationIgnored private var generation = 0
     /// Older servers only: words on their way, and the row a sent message keeps so that it does not blink.
@@ -134,14 +135,14 @@ struct ChatRow: Identifiable, Equatable {
             for message in cached.quoted { quoted[message.id] = message }
         }
         let sender = ChatSender.shared
-        sender.changed = { [weak self] in self?.rebuild() }
+        sender.changed = { [weak self] in self?.rebuild(); self?.announceSending() }
         sender.sent = { [weak self] item, message in self?.arrived(item, message) }
         sender.start()
         rebuild()
     }
     private func reset() {
         generation += 1
-        loop?.cancel(); loop = nil; saver?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; hasOlder = false; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil
+        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; hasOlder = false; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
     func signOut() { reset(); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
@@ -392,15 +393,31 @@ struct ChatRow: Identifiable, Equatable {
         struct Answer: Decodable { let read: Int }
         if (try? await app.api.chatPost("/read", ["through": last.id], as: Answer.self)) != nil { unread = 0 }
     }
+    var topics: Bool { !legacy && app?.features?.tagsEnabled == true }
     func type(_ kind: String = "text") {
-        guard let app, !legacy, scope != "preview", Date.now.timeIntervalSince(lastTyping) > 3 else { return }
+        guard let app, !legacy, sending == nil, scope != "preview", Date.now.timeIntervalSince(lastTyping) > 3 else { return }
         lastTyping = .now
         Task { _ = try? await app.api.chatPost("/typing", ["active": true, "kind": kind], as: EmptyResponse.self) }
     }
     func stopTyping() {
-        guard let app, !legacy, lastTyping != .distantPast else { return }
+        guard let app, !legacy, sending == nil, lastTyping != .distantPast else { return }
         lastTyping = .distantPast
         Task { _ = try? await app.api.chatPost("/typing", ["active": false], as: EmptyResponse.self) }
+    }
+
+    /// "sendet Foto …" under the own name on the other iPhone, for as long as a file is on its way.
+    private func announceSending() {
+        guard sending == nil, let app, !legacy, scope != "preview", app.features?.sendingEnabled == true, ChatSender.shared.sendingKind != nil else { return }
+        sending = Task { [weak self] in
+            // Small files are there before anyone could read the line.
+            try? await Task.sleep(for: .milliseconds(350))
+            while !Task.isCancelled, let kind = ChatSender.shared.sendingKind {
+                _ = try? await app.api.chatPost("/typing", ["active": true, "kind": kind], as: EmptyResponse.self)
+                for _ in 0..<16 where ChatSender.shared.sendingKind == kind { try? await Task.sleep(for: .milliseconds(250)) }
+            }
+            _ = try? await app.api.chatPost("/typing", ["active": false], as: EmptyResponse.self)
+            self?.sending = nil; self?.lastTyping = .distantPast
+        }
     }
 
     // MARK: Effects

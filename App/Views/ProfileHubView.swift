@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(Haptics.key) private var vibration = false
     @State private var query = ""
     @State private var logout = false
+    @State private var picturing = false
     private var found: [FunctionEntry] { FunctionEntry.find(query) }
     var body: some View {
         List {
@@ -19,22 +20,25 @@ struct SettingsView: View {
         }
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(LoveBackground())
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Einstellungen und Funktionen")
-        .chatReturn().navigationTitle("Mein Profil").navigationBarTitleDisplayMode(.inline)
+        .chatReturn().sheet(isPresented: $picturing) { AvatarSheet() }.navigationTitle("Mein Profil").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Wirklich abmelden?", isPresented: $logout, titleVisibility: .visible) { Button("Abmelden", role: .destructive) { Task { await app.logout() } }; Button("Bleiben", role: .cancel) {} } message: { Text("Du kannst dich mit deinem bestehenden Zugang jederzeit wieder anmelden.") }
     }
     @ViewBuilder private var everything: some View {
         Section {
-            Button { app.open(.status) } label: {
+            HStack(spacing: 15) {
+              Button { picturing = true } label: { PartnerAvatar(name: app.me?.displayName ?? "Du", size: 66, mine: true).overlay(alignment: .bottomTrailing) { Image(systemName: "camera.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 25, height: 25).background(LovePalette.pink, in: Circle()).overlay { Circle().strokeBorder(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 2) } } }.buttonStyle(.borderless).accessibilityLabel("Profilbild ändern").accessibilityIdentifier("settings-avatar")
+              Button { app.open(.status) } label: {
                 HStack(spacing: 15) {
-                    PartnerAvatar(name: app.me?.displayName ?? "Du", size: 62)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(app.me?.displayName ?? "Dein Profil").font(.title2.weight(.semibold)).foregroundStyle(Color.primary)
                         Text(app.myStatus?.visibleStatus ?? "Status und Ruhe").font(.subheadline).foregroundStyle(Color.secondary).lineLimit(2).multilineTextAlignment(.leading)
                         if app.myStatus?.isQuiet == true { Label("Gerade in Ruhe", systemImage: "moon.fill").font(.caption.weight(.semibold)).foregroundStyle(LovePalette.violet) }
                     }
                     Spacer(minLength: 0); Text("Ändern").font(.subheadline).foregroundStyle(LovePalette.pink)
-                }.padding(.vertical, 4).contentShape(Rectangle())
-            }.accessibilityIdentifier("settings-status")
+                }.contentShape(Rectangle())
+              }.buttonStyle(.borderless).accessibilityIdentifier("settings-status")
+            }.padding(.vertical, 4)
+            if AvatarStore.shared.suggestion != nil { AvatarSuggestionCard().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
         }
         Section("Allgemein") {
             line(.setting(.start), SettingsPage.start.title, SettingsPage.start.symbol, SettingsPage.start.tint, app.startPage.startTitle)

@@ -16,6 +16,12 @@ import SwiftUI
     private(set) var dictating = false
     @ObservationIgnored private var began = Date.distantPast
     @ObservationIgnored private var run = 0
+    /// Very light, and on unless somebody switches it off: the finger feels at once that the recording begins.
+    static let hapticKey = "rjlove.voice-haptic"
+    private static let feather = UIImpactFeedbackGenerator(style: .soft)
+    private static var haptic: Bool { UserDefaults.standard.object(forKey: hapticKey) as? Bool ?? true }
+    static func ready() { if haptic { feather.prepare() } }
+    static func tap() { if haptic { feather.impactOccurred(intensity: 0.45); feather.prepare() } }
     static let lockHeight: CGFloat = 78, cancelWidth: CGFloat = 120
     private var voice: VoiceNoteService { .shared }
     var active: Bool { phase != .idle }
@@ -23,7 +29,7 @@ import SwiftUI
 
     func press() {
         guard phase == .idle else { return }
-        dictating = false; began = .now; begin(.holding)
+        Self.tap(); dictating = false; began = .now; begin(.holding)
     }
     func handsFree(dictating: Bool = false) { guard phase == .idle else { return }; self.dictating = dictating; begin(.locked) }
     private func begin(_ first: Phase) {
@@ -33,9 +39,8 @@ import SwiftUI
         ChatAudio.shared.stop()
         Task {
             await voice.record(limit: 600)
-            guard mine == run, active else { if voice.recording, mine == run { discardFile() }; return }
+            guard mine == run, active else { if mine == run { discardFile() }; return }
             guard voice.recording else { set(.idle); if let error = voice.error { failed?(error) }; return }
-            Haptics.impact(.medium)
             while mine == run, voice.recording { ChatStore.shared.type("audio"); try? await Task.sleep(for: .seconds(1)) }
             // The time limit or a phone call ended it: keep what was said.
             if mine == run, phase == .holding || phase == .locked { listen() }
@@ -49,7 +54,7 @@ import SwiftUI
     }
     func release() {
         guard phase == .holding else { return }
-        if Date.now.timeIntervalSince(began) < 0.3 { set(.locked) }
+        if Date.now.timeIntervalSince(began) < 0.3 || voice.starting { set(.locked) }
         else if voice.recording { finish() }
         else { cancel() }
     }
@@ -83,8 +88,8 @@ import SwiftUI
         voice.file = nil
         return Clip(file: file, seconds: voice.duration, wave: wave)
     }
-    private func discardFile() { if voice.recording { voice.stopRecording() }; if let file = voice.file { try? FileManager.default.removeItem(at: file) }; voice.file = nil }
-    private func set(_ next: Phase) { withAnimation(.spring(duration: 0.34, bounce: 0.18)) { phase = next; if next != .holding { drag = .zero } } }
+    private func discardFile() { if voice.recording || voice.starting { voice.stopRecording() }; if let file = voice.file { try? FileManager.default.removeItem(at: file) }; voice.file = nil }
+    private func set(_ next: Phase) { withAnimation(.spring(duration: next == .holding ? 0.2 : 0.32, bounce: 0.18)) { phase = next; if next != .holding { drag = .zero } } }
 }
 
 /// The microphone at the end of the input field. It stays the same view from the first touch to letting go, otherwise iOS would lose the finger.

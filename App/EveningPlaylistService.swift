@@ -66,7 +66,7 @@ struct EveningTrack:Identifiable {
         installRemoteControls();fill()
     }
     private func activateAudio()throws {
-        let session=AVAudioSession.sharedInstance();try session.setCategory(.playback,mode:.default);try session.setActive(true)
+        let session=AVAudioSession.sharedInstance();try session.setCategory(.playback,mode:.default);AudioSessionGate.settle(); try session.setActive(true)
     }
     private func fill() {
         guard fillTask==nil,let queue=player,let api else{return}

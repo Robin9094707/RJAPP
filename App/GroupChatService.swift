@@ -268,7 +268,7 @@ final class GroupChatService {
                 try FileManager.default.moveItem(at: downloaded, to: target)
             }
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-            try AVAudioSession.sharedInstance().setActive(true)
+            AudioSessionGate.settle(); try AVAudioSession.sharedInstance().setActive(true)
             player?.stop()
             let next = try AVAudioPlayer(contentsOf: target)
             next.prepareToPlay()

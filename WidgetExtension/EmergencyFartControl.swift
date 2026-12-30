@@ -6,6 +6,6 @@ struct EmergencyFartControl: ControlWidget {
     var body:some ControlWidgetConfiguration {
         StaticControlConfiguration(kind:Self.kind) {
             ControlWidgetButton(action:EmergencyFartIntent()) {Label("Notfallfurz",systemImage:"cloud.fill")}
-        }.displayName("Notfallfurz").description("Öffnet den Recorder und startet nach Mikrofonfreigabe eine Aufnahme. Ein bestehender Entwurf wartet sicher, bis die Notfallaufnahme erledigt ist.")
+        }.displayName("Notfallfurz").description("Öffnet den Recorder und startet nach Mikrofonfreigabe eine Aufnahme. Sie ersetzt einen alten Entwurf.")
     }
 }

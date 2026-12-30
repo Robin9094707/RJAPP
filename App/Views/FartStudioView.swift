@@ -83,19 +83,21 @@ private enum FartCardSheet: Identifiable {
 /// Only the playing card reads the fast-changing playback time, so the rest of the card stays still.
 private struct FartClipWaveform: View {
     let clip: FartClip
+    let tint: Color
     @Environment(AppState.self) private var appState
     var body: some View {
         let studio = appState.studio
         let progress = studio.playingID == clip.id && studio.playbackDuration > 0 ? studio.playbackTime / studio.playbackDuration : 0
-        AudioWaveform(values: clip.waveform, progress: progress)
+        AudioWaveform(values: clip.waveform, tint: tint, progress: progress)
     }
 }
 private struct FartPlaybackScrubber: View {
+    let tint: Color
     @Environment(AppState.self) private var appState
     var body: some View {
         let studio = appState.studio
         Slider(value: Binding(get: { studio.playbackDuration > 0 ? studio.playbackTime / studio.playbackDuration : 0 }, set: { studio.seek(to: $0) }), in: 0...1)
-            .tint(LovePalette.violet).accessibilityLabel("Wiedergabeposition")
+            .tint(tint).accessibilityLabel("Wiedergabeposition")
     }
 }
 
@@ -107,74 +109,17 @@ struct FartClipCard: View {
     @State private var localSaving=false
     private var playing: Bool { appState.studio.playingID == clip.id }
     private var mine: Bool { clip.ownerID == appState.me?.id }
+    /// Looks like a message: your own on the right in your color, the other one's on the left.
+    private var theme: ChatTheme { ChatStore.shared.theme }
+    private var ink: Color { mine ? theme.ink : .primary }
+    private var accent: Color { mine ? theme.ink : LovePalette.violet }
+    private var dots: some View { Image(systemName: "ellipsis").font(.subheadline.weight(.bold)).frame(width: 34, height: 34).background(ink.opacity(0.1), in: Circle()).contentShape(Circle()) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(alignment: .top, spacing: 12) {
-                Text(FartCategory(rawValue: clip.category)?.emoji ?? "💨").font(.title2)
-                    .frame(width: 46, height: 46)
-                    .background(LinearGradient(colors: [LovePalette.violet.opacity(0.18), LovePalette.pink.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(clip.title).font(.headline)
-                    Text("\(mine ? "Von dir" : "Von " + (appState.partner?.displayName ?? "Schatzi")) · \(clip.category)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if mine {
-                    Menu { Button("Über Funk senden",systemImage:"antenna.radiowaves.left.and.right"){radioSend()}; Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}; Button("Schneiden & umbenennen", systemImage: "scissors") { sheet = .editor }; if clip.location != nil { Button("Geteilten Ort entfernen",systemImage: "mappin.slash",role: .destructive) { Task { await appState.removeFartLocation(clip) } } }; Button("Aufnahme löschen", systemImage: "trash", role: .destructive) { deleting = true } } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Aufnahme verwalten")
-                } else {
-                    Menu {Button("Über Funk senden",systemImage:"antenna.radiowaves.left.and.right"){radioSend()};Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}}label:{Image(systemName:"square.and.arrow.down")}
-                }
-            }
-            if localSaving{ProgressView("Wird lokal gesichert …")}
-            if !clip.caption.isEmpty { Text(clip.caption).font(.subheadline).foregroundStyle(.secondary) }
-            HStack(spacing: 12) {
-                Button { Haptics.impact(.light); appState.studio.togglePlayback(clip, api: appState.api) } label: {
-                    ZStack {
-                        if appState.studio.loadingID == clip.id { ProgressView().tint(.white) }
-                        else { Image(systemName: playing ? "stop.fill" : "play.fill").contentTransition(.symbolEffect(.replace)) }
-                    }.font(.headline).foregroundStyle(.white).frame(width: 48, height: 48)
-                        .background(LovePalette.dusk, in: Circle())
-                        .overlay { Circle().strokeBorder(.white.opacity(0.3), lineWidth: 1) }
-                }.buttonStyle(.lovePress).accessibilityLabel(playing ? "Wiedergabe stoppen" : "Aufnahme abspielen")
-                FartClipWaveform(clip: clip).frame(height: 40)
-                Text(String(format: "%.1f s", clip.duration)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-            if playing {
-                FartPlaybackScrubber()
-                speedControls
-            }
-            HStack(spacing: 8) {
-                ForEach(["😂", "💨", "❤️", "🏆"], id: \.self) { emoji in
-                    let selected = clip.reactions.contains { $0.userID == appState.me?.id && $0.emoji == emoji }
-                    let count = clip.reactions.filter { $0.emoji == emoji }.count
-                    Button { Haptics.selection(); Task { await appState.reactToFart(clip, emoji: emoji) } } label: {
-                        HStack(spacing: 4) { Text(emoji); Text(count.formatted()).font(.caption2.weight(.semibold)).contentTransition(.numericText(value: Double(count))) }
-                            .padding(.horizontal, 10).padding(.vertical, 7)
-                            .background(selected ? LovePalette.violet.opacity(0.2) : Color.primary.opacity(0.045), in: Capsule())
-                            .overlay { Capsule().strokeBorder(selected ? LovePalette.violet.opacity(0.4) : .clear, lineWidth: 1) }
-                            .animation(LoveMotion.snappy, value: count)
-                    }.buttonStyle(.lovePress).accessibilityLabel("Reaktion \(emoji)").accessibilityAddTraits(selected ? .isSelected : [])
-                }
-                Spacer(minLength: 0)
-            }
-            Button { sheet = .comments } label: {
-                Label("Kommentare · \(clip.commentCount ?? 0)",systemImage:"bubble.left.and.bubble.right.fill").font(.subheadline.weight(.semibold))
-            }.buttonStyle(.bordered)
-            Divider().opacity(0.4)
-            HStack {
-                Label(clip.stars.map { "\($0)/5 Sterne" } ?? "Jury noch sprachlos", systemImage: "star.fill").font(.caption.bold()).foregroundStyle(LovePalette.coral)
-                Spacer()
-                if !mine { Button(clip.ratings.isEmpty ? "Bewerten" : "Ändern") { sheet = .rating }.font(.caption.bold()) }
-            }
-            if let score = clip.ratings.first {
-                Text("Wumms \(score.power)/5 · Stil \(score.style)/5").font(.caption2).foregroundStyle(.secondary)
-                if !score.comment.isEmpty { Text("„\(score.comment)“").font(.subheadline).italic() }
-            }
-            if let date = clip.date { Label(date.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar").font(.caption2).foregroundStyle(.secondary) }
-            HStack {
-                if let situation = FartSituation(rawValue: clip.situation ?? "alltag") { Label(situation.title,systemImage: situation.symbol) }
-                if let point = clip.location { Label("Ort · ca. \(Int(point.accuracy)) m",systemImage: "mappin.circle.fill") }
-            }.font(.caption2).foregroundStyle(LovePalette.violet).fixedSize(horizontal: false, vertical: true)
-        }.loveCard()
+        HStack(spacing: 0) {
+            if mine { Spacer(minLength: 34) }
+            bubble
+            if !mine { Spacer(minLength: 34) }
+        }
         .animation(LoveMotion.spring, value: playing)
         .sheet(item: $sheet) { value in
             switch value {
@@ -189,14 +134,72 @@ struct FartClipCard: View {
             Button("Abbrechen", role: .cancel) {}
         } message: { Text("Die Aufnahme und ihre Bewertungen werden für euch beide entfernt.") }
     }
+    private var bubble: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .top, spacing: 10) {
+                Text(FartCategory(rawValue: clip.category)?.emoji ?? "💨").font(.title2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(clip.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text([mine ? "Von dir" : "Von " + (appState.partner?.displayName ?? "Schatzi"), clip.category, clip.date?.formatted(date: .abbreviated, time: .shortened)].compactMap { $0 }.joined(separator: " · ")).font(.caption).opacity(0.75).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if mine {
+                    Menu { Button("Über Funk senden",systemImage:"antenna.radiowaves.left.and.right"){radioSend()}; Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}; Button("Schneiden & umbenennen", systemImage: "scissors") { sheet = .editor }; if clip.location != nil { Button("Geteilten Ort entfernen",systemImage: "mappin.slash",role: .destructive) { Task { await appState.removeFartLocation(clip) } } }; Button("Aufnahme löschen", systemImage: "trash", role: .destructive) { deleting = true } } label: { dots }.accessibilityLabel("Aufnahme verwalten")
+                } else {
+                    Menu {Button("Über Funk senden",systemImage:"antenna.radiowaves.left.and.right"){radioSend()};Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}}label: { dots }.accessibilityLabel("Aufnahme sichern oder teilen")
+                }
+            }
+            if localSaving { ProgressView("Wird lokal gesichert …").tint(ink) }
+            HStack(spacing: 10) {
+                Button { Haptics.impact(.light); appState.studio.togglePlayback(clip, api: appState.api) } label: {
+                    ZStack {
+                        if appState.studio.loadingID == clip.id { ProgressView().tint(mine ? theme.tint : .white) }
+                        else { Image(systemName: playing ? "stop.fill" : "play.fill").contentTransition(.symbolEffect(.replace)) }
+                    }.font(.headline).foregroundStyle(mine ? AnyShapeStyle(theme.tint) : AnyShapeStyle(.white)).frame(width: 44, height: 44).background(accent, in: Circle()).contentShape(Circle())
+                }.accessibilityLabel(playing ? "Wiedergabe stoppen" : "Aufnahme abspielen")
+                FartClipWaveform(clip: clip, tint: accent).frame(height: 34)
+                Text(String(format: "%.1f s", clip.duration)).font(.caption.monospacedDigit()).opacity(0.8)
+            }
+            if playing { FartPlaybackScrubber(tint: accent); speedControls }
+            if !clip.caption.isEmpty { Text(clip.caption).font(.subheadline).fixedSize(horizontal: false, vertical: true) }
+            HStack(spacing: 8) {
+                Button { sheet = .rating } label: {
+                    HStack(spacing: 2) { ForEach(1...5, id: \.self) { Image(systemName: (clip.stars ?? 0) >= $0 ? "star.fill" : "star") }; if !mine { Text(clip.ratings.isEmpty ? "Bewerten" : "Ändern").font(.caption.weight(.semibold)).padding(.leading, 4) } }
+                        .font(.caption).foregroundStyle(mine ? AnyShapeStyle(ink) : AnyShapeStyle(LovePalette.coral)).frame(minHeight: 32).contentShape(Rectangle())
+                }.disabled(mine).accessibilityLabel(clip.stars.map { "\($0) von 5 Sternen" } ?? "Noch keine Bewertung")
+                Spacer(minLength: 0)
+                Button { sheet = .comments } label: { Label("\(clip.commentCount ?? 0)", systemImage: "bubble.left.fill").font(.caption.weight(.semibold)).padding(.horizontal, 11).frame(height: 32).background(ink.opacity(0.1), in: Capsule()).contentShape(Capsule()) }.accessibilityLabel("Kommentare, \(clip.commentCount ?? 0)")
+            }
+            if let score = clip.ratings.first {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Wumms \(score.power)/5 · Stil \(score.style)/5").font(.caption).opacity(0.75)
+                    if !score.comment.isEmpty { Text("„\(score.comment)“").font(.subheadline).italic().fixedSize(horizontal: false, vertical: true) }
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(["😂", "💨", "❤️", "🏆"], id: \.self) { emoji in
+                    let selected = clip.reactions.contains { $0.userID == appState.me?.id && $0.emoji == emoji }
+                    let count = clip.reactions.filter { $0.emoji == emoji }.count
+                    Button { Haptics.selection(); Task { await appState.reactToFart(clip, emoji: emoji) } } label: {
+                        HStack(spacing: 3) { Text(emoji).font(.subheadline); if count > 0 { Text("\(count)").font(.caption2.weight(.bold)) } }.frame(maxWidth: .infinity).frame(height: 34).background(ink.opacity(selected ? 0.28 : 0.08), in: Capsule()).contentShape(Capsule())
+                    }.accessibilityLabel("Reaktion \(emoji)").accessibilityValue("\(count)").accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            HStack(spacing: 12) {
+                if let situation = FartSituation(rawValue: clip.situation ?? "alltag") { Label(situation.title, systemImage: situation.symbol) }
+                if let point = clip.location { Label("Ort · ca. \(Int(point.accuracy)) m", systemImage: "mappin.circle.fill") }
+            }.font(.caption2).opacity(0.75)
+        }
+        .buttonStyle(.plain).foregroundStyle(ink).padding(14).frame(maxWidth: 380).background { BubbleFill(mine: mine, theme: theme) }
+    }
     private func radioSend(){Task{if await RadioSounds.send(clip,api:appState.api){Haptics.success()}else{appState.alert=AppAlert(title:"Nicht gefunkt",message:RadioService.shared.error ?? "Schalte zuerst den Live-Funk ein.")}}}
     private func saveLocal(share:Bool){localSaving=true;Task{defer{localSaving=false};do{if let server=appState.profile?.baseURL,let user=appState.me?.id{LocalFartStore.shared.configure(server:server,userID:user)};let file=try await LocalFartStore.shared.save(clip,api:appState.api);if share{sheet = .export(file)}else{Haptics.success()}}catch{appState.alert=AppAlert(title:"Lokales Sichern",message:error.localizedDescription)}}}
     private var speedControls:some View {
         @Bindable var studio=appState.studio
         return VStack(alignment:.leading,spacing:10){
-            HStack{Text("Tempo");Slider(value:$studio.playbackRate,in:0.25...3);Text(String(format:"%.2f×",studio.playbackRate)).font(.caption.monospacedDigit())}
-            Picker("Soundart",selection:$studio.soundEffect){ForEach(FartSoundEffect.allCases){Text($0.rawValue).tag($0)}}.pickerStyle(.menu)
-        }
+            HStack{Text("Tempo");Slider(value:$studio.playbackRate,in:0.25...3).tint(accent);Text(String(format:"%.2f×",studio.playbackRate)).font(.caption.monospacedDigit())}
+            Picker("Soundart",selection:$studio.soundEffect){ForEach(FartSoundEffect.allCases){Text($0.rawValue).tag($0)}}.pickerStyle(.menu).tint(ink)
+        }.font(.subheadline)
     }
 }
 
@@ -227,7 +230,7 @@ private struct RecorderClock: View {
 private struct RecorderLiveWaveform: View {
     let studio: AudioStudioService
     var body: some View {
-        AudioWaveform(values: studio.mode == .review ? studio.draft?.waveform ?? [] : studio.liveLevels)
+        AudioWaveform(values: studio.mode == .review ? studio.draft?.waveform ?? [] : studio.liveLevels, tint: studio.isRecording ? LovePalette.pink : LovePalette.violet, progress: studio.isRecording ? 1 : 0)
     }
 }
 
@@ -277,8 +280,8 @@ struct FartRecorderView: View {
                     if studio.mode == .review { recordingControls.disabled(saving) }
                     if studio.mode == .review { reviewForm }
                     if let error = studio.errorMessage { Text(error).font(.footnote).foregroundStyle(.orange) }
-                    if failedUpload { Text("Noch nicht geteilt. Dein Entwurf bleibt auf diesem iPhone. Versuche es erneut, sobald der Server erreichbar ist.").font(.footnote).foregroundStyle(.orange) }
-                    Text("Bis zu 60 Sekunden · Mikrofon nur während der sichtbaren Aufnahme. Beim Verlassen der App wird gestoppt und ein lokaler Entwurf behalten. Geteilt wird erst mit deinem Tipp auf „Duftpost senden“.")
+                    if failedUpload { Text("Noch nicht geteilt. Die Aufnahme bleibt auf diesem iPhone, bis du sie erneut sendest oder eine neue aufnimmst.").font(.footnote).foregroundStyle(.orange) }
+                    Text("Bis zu 60 Sekunden · Mikrofon nur während der sichtbaren Aufnahme. Beim Verlassen der App wird gestoppt. Eine neue Aufnahme ersetzt die alte. Geteilt wird erst mit deinem Tipp auf „Duftpost senden“.")
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.padding(24)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -295,8 +298,8 @@ struct FartRecorderView: View {
                         Text(studio.hasRecording ? "Nur ihr hört mit · maximal 60 Sekunden" : "Ein Tipp. Ein Naturtalent. Eure Erinnerung.").font(.caption).foregroundStyle(.secondary)
                     }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:.infinity)
                 }
-            }.background(LoveBackground()).navigationTitle("Furzstudio").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() }.disabled(saving) } }
+            }.background(Color.chatPage).navigationTitle("Furzstudio").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen", systemImage: "xmark") { dismiss() }.disabled(saving) } }
             .confirmationDialog("Aufnahme wirklich verwerfen?", isPresented: $discard, titleVisibility: .visible) {
                 Button("Verwerfen", role: .destructive) { studio.discard(); failedUpload = false }
                 Button("Behalten", role: .cancel) {}
@@ -324,7 +327,7 @@ struct FartRecorderView: View {
               let ownerID = appState.me?.id else { return }
         starting=true
         studio.prepare(ownerID:ownerID)
-        if studio.draft == nil && !studio.hasRecording { await studio.start(ownerID:ownerID) }
+        if !studio.hasRecording { await studio.start(ownerID:ownerID) }
         starting=false
         guard !Task.isCancelled, scenePhase == .active else { return }
         attemptedAutoStart=true
@@ -342,13 +345,13 @@ struct FartRecorderView: View {
                 ForEach(FartSituation.allCases) { Label($0.title,systemImage: $0.symbol).tag($0) }
             }.pickerStyle(.menu).tint(LovePalette.violet).accessibilityIdentifier("duft-situation")
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .loveGlass(in: RoundedRectangle(cornerRadius: 24))
+            .background { BubbleFill(mine: false, theme: ChatStore.shared.theme) }
     }
     private func stage(_ number: String, _ title: String, selected: Bool) -> some View {
         HStack(spacing: 5) { Text(number).font(.caption.bold()); Text(title).font(.caption2) }
             .foregroundStyle(selected ? LovePalette.violet : Color.secondary)
             .padding(.horizontal, 9).padding(.vertical, 8)
-            .background(selected ? LovePalette.violet.opacity(0.16) : LoveSurface.inset, in: Capsule())
+            .background(selected ? LovePalette.violet.opacity(0.16) : Color.chatTheirs, in: Capsule())
     }
     private var recordingControls: some View {
         AdaptiveLoveRow(spacing: 16) {
@@ -365,7 +368,7 @@ struct FartRecorderView: View {
                 }.buttonStyle(.lovePress).accessibilityLabel("Aufnahme stoppen")
             } else if studio.mode == .review {
                 Button { studio.playDraft() } label: { Label(studio.playingID == studio.draft?.id ? "Stoppen" : "Anhören", systemImage: studio.playingID == studio.draft?.id ? "stop.fill" : "play.fill") }.buttonStyle(.bordered).controlSize(.large)
-                Button("Neu aufnehmen", systemImage: "arrow.counterclockwise") { discard = true }.buttonStyle(.bordered).controlSize(.large)
+                Button("Neu aufnehmen", systemImage: "arrow.counterclockwise") { guard let ownerID = appState.me?.id else { return }; failedUpload = false; starting = true; Task { await studio.start(ownerID: ownerID); starting = false } }.disabled(starting).buttonStyle(.bordered).controlSize(.large)
             } else {
                 Button {
                     guard let ownerID = appState.me?.id else { return }
@@ -398,7 +401,7 @@ struct FartRecorderView: View {
                     if success { dismiss() }
                 }
             } label: { HStack { if saving { ProgressView().tint(.white) }; Label("Duftpost senden", systemImage: "paperplane.fill").frame(maxWidth: .infinity) } }
-                .buttonStyle(.borderedProminent).tint(LovePalette.violet).controlSize(.large)
+                .buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(LovePalette.violet).controlSize(.large)
                 .disabled(saving || studio.draft == nil || title.count > 100 || caption.count > 500)
                 .accessibilityIdentifier("duftpost-send")
     }
@@ -428,7 +431,7 @@ struct FartRecorderView: View {
             }
             Picker("Kategorie", selection: $category) { ForEach(FartCategory.allCases) { Text("\($0.emoji) \($0.rawValue)").tag($0) } }
             Button("Entwurf verwerfen", role: .destructive) { discard = true }.font(.caption).disabled(saving)
-        }.loveCard()
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.chatTheirs, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 struct FartRatingView: View {

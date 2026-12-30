@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         switch info["rj_event_kind"] as? String {
         case "drive_started", "drive_ended": return URL(string: "rjlove://timeline" + ((info["rj_trip_id"] as? String).map { "?trip=" + $0 } ?? ""))
         case "love_note": return URL(string: "rjlove://notes")
+        case "avatar_suggested": return URL(string: "rjlove://open?target=chat")
         case "app_update": return URL(string: "rjlove://update")
         case "radio_pause": return URL(string: "rjlove://funk")
         default: return (info["rj_url"] as? String).flatMap(URL.init(string:))

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The held message: lifted out of the conversation, reactions above, actions below.
 struct ChatFocusView: View {
-    enum Action { case reply, effect, copy, select, edit, delete, forward, share, pin, info, save }
+    enum Action { case reply, effect, copy, select, edit, delete, forward, share, pin, topic, info, save }
     let row: ChatRow
     let frame: CGRect
     let mine: Bool
@@ -58,6 +58,7 @@ struct ChatFocusView: View {
         else if message.payload.transcript?.isEmpty == false { list.append(Entry(action: .copy, title: "Text kopieren", symbol: "doc.on.doc")) }
         if message.payload.items.contains(where: \.visual) { list.append(Entry(action: .save, title: "In Fotos sichern", symbol: "square.and.arrow.down")) }
         list += [Entry(action: .forward, title: "Weiterleiten", symbol: "arrowshape.turn.up.right"), Entry(action: .pin, title: message.pinnedAt == nil ? "Anheften" : "Nicht mehr anheften", symbol: message.pinnedAt == nil ? "pin" : "pin.slash"), Entry(action: .info, title: "Info", symbol: "info.circle")]
+        if ChatStore.shared.topics { list.insert(Entry(action: .topic, title: "Thema", symbol: "tag"), at: list.count - 1) }
         if changeable {
             if message.payload.attachments?.contains(where: { $0.kind == .audio || $0.kind == .sticker }) != true, message.payload.place == nil { list.append(Entry(action: .edit, title: "Bearbeiten", symbol: "pencil")) }
             list.append(Entry(action: .delete, title: "Für beide löschen", symbol: "trash", red: true))

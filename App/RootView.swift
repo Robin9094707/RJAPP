@@ -44,6 +44,9 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-planner") {NavigationStack{PlannerView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-media-composer") {MediaComposer(media:PreviewFixtures.media(),kind:.moment)}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-facts") {NavigationStack{PartnerFactsView()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-avatar") {AvatarSheet(suggesting:false)}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-avatar-suggest") {AvatarSheet(suggesting:true)}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-crop") {Color.black.task{try? await Task.sleep(for:.seconds(1))}.overlay{if let data=ChatMedia.shared.peek("p1")?.jpegData(compressionQuality:0.9),let draft=ChatDrafts.picture(data,type:.jpeg){CropView(file:draft.file,round:ProcessInfo.processInfo.arguments.contains("--round")){_ in}}}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-messenger") {NavigationStack{MessengerView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-lovehub") {NavigationStack{LoveHubView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-sharing") {NavigationStack{ProfileSettingsDetailView(section:.sharing)}}

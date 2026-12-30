@@ -103,10 +103,12 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
         self.ownerID = ownerID
     }
     func start(ownerID: String) async {
-        guard !hasRecording, draft == nil else { return }
+        guard !hasRecording else { return }
+        // A new recording takes the place of an old draft. Only if it cannot start at all does the old one come back.
+        let old = draft; draft = nil; mode = .idle; elapsed = 0; liveLevels = []
         EveningPlaylistService.shared.stop()
         let operation = UUID(); operationID = operation
-        defer { if operationID == operation, !hasRecording, draft == nil { restoreParkedDraft() } }
+        defer { if !hasRecording, draft == nil, let old, FileManager.default.fileExists(atPath: old.url.path) { draft = old; mode = .review; elapsed = old.duration } }
         errorMessage = nil
         guard await AVAudioApplication.requestRecordPermission() else {
             errorMessage = "Bitte erlaube RJ Love den Mikrofonzugriff in den iPhone-Einstellungen."; return
@@ -120,7 +122,7 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
         do {
             let audioSession = AVAudioSession.sharedInstance()
             try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try audioSession.setActive(true)
+            AudioSessionGate.settle(); try audioSession.setActive(true)
             try FileManager.default.createDirectory(at: AudioDraftStore.directory, withIntermediateDirectories: true)
             recordingID = UUID().uuidString
             recordedAt = Date.now.rjISO8601
@@ -138,6 +140,7 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
             self.recorder = recorder
             try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
             mode = .recording; elapsed = 0; allLevels = []; liveLevels = []
+            clearOld(old)
             Haptics.impact(.soft)
             startRecordingActivity()
             meterTask = Task { [weak self] in
@@ -197,14 +200,16 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
             return levels[start..<min(end, levels.count)].max() ?? 0
         }
     }
-    func parkDraftForEmergency() throws {
-        guard !hasRecording, let draft else { return }
-        guard !FileManager.default.fileExists(atPath: AudioDraftStore.parkedURL.path) else {
-            throw StudioError.recordingFailed
-        }
-        try JSONEncoder().encode(draft).write(to: AudioDraftStore.parkedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        try? FileManager.default.removeItem(at: AudioDraftStore.metadataURL)
-        self.draft = nil; mode = .idle; elapsed = 0; liveLevels = []
+    private static let unsentKey = "rjlove.fart-unsent"
+    /// A recording that only the connection kept from being sent. Everything else simply lapses with the next recording.
+    var unsent: FartDraft? { mode == .review && draft?.id == unsentID ? draft : nil }
+    private(set) var unsentID = UserDefaults.standard.string(forKey: "rjlove.fart-unsent")
+    func keepUnsent() { unsentID = draft?.id; UserDefaults.standard.set(unsentID, forKey: Self.unsentKey) }
+    private func clearOld(_ old: FartDraft?) {
+        if let old { try? FileManager.default.removeItem(at: old.url) }
+        if let data = try? Data(contentsOf: AudioDraftStore.parkedURL), let parked = try? JSONDecoder().decode(FartDraft.self, from: data), UUID(uuidString: parked.id) != nil { try? FileManager.default.removeItem(at: parked.url) }
+        try? FileManager.default.removeItem(at: AudioDraftStore.parkedURL); try? FileManager.default.removeItem(at: AudioDraftStore.metadataURL)
+        unsentID = nil; UserDefaults.standard.removeObject(forKey: Self.unsentKey)
     }
     private func restoreParkedDraft() {
         guard let data = try? Data(contentsOf: AudioDraftStore.parkedURL),
@@ -279,7 +284,7 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
     private func play(data:Data,id:String)throws {
         MomentVideoAudio.shared.stop();EveningPlaylistService.shared.stop()
         funny.stop();playerTask?.cancel()
-        let session=AVAudioSession.sharedInstance();try session.setCategory(.playback,mode:.default);try session.setActive(true)
+        let session=AVAudioSession.sharedInstance();try session.setCategory(.playback,mode:.default);AudioSessionGate.settle(); try session.setActive(true)
         funny.rate=playbackRate;funny.effect=soundEffect
         try funny.play(data:data){[weak self] in guard let self,self.playingID==id else{return};if self.queueCount>0{self.nextInPlaylist()}else{self.stopPlayback()}}
         playingID=id;playbackTime=0;playbackDuration=funny.duration

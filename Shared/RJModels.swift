@@ -14,9 +14,13 @@ struct UserProfile: Codable, Identifiable, Hashable, Sendable {
     let displayName: String
     let accent: String
     let storageLimitMB: Int
+    /// Changes with every new picture. Missing on older servers and without a picture.
+    var avatar: String? = nil
+    var avatarSuggestion: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, accent
+        case id, accent, avatar
+        case avatarSuggestion = "avatar_suggestion"
         case displayName = "display_name"
         case storageLimitMB = "storage_limit_mb"
     }
@@ -123,9 +127,12 @@ struct PartnerSnapshot: Codable, Identifiable, Hashable, Sendable {
     let accent: String
     let storageLimitMB: Int
     var presence: PresencePayload?
+    var avatar: String? = nil
+    var avatarSuggestion: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, accent, presence
+        case id, accent, presence, avatar
+        case avatarSuggestion = "avatar_suggestion"
         case displayName = "display_name"
         case storageLimitMB = "storage_limit_mb"
     }
@@ -348,11 +355,14 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var chatEventsEnabled: Bool? = nil, searchEnabled: Bool? = nil
     var speechEnabled: Bool? = nil, speechReady: Bool? = nil
     var loveNotesEnabled: Bool? = nil
+    /// From 13.0.1: profile pictures, "sendet Foto …" and topics.
+    var avatarEnabled: Bool? = nil, sendingEnabled: Bool? = nil, tagsEnabled: Bool? = nil
     var profileRefreshEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
+        case avatarEnabled = "avatar_enabled", sendingEnabled = "sending_enabled", tagsEnabled = "tags_enabled"
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
@@ -463,6 +473,8 @@ extension PresencePayload {
         if let end=statusExpiresAt?.rjDate, end <= .now { return nil }
         return statusMessage?.isEmpty == false ? statusMessage : nil
     }
+    /// Something somebody really wrote, not the greeting every new account starts with.
+    var ownWords: String? { visibleStatus.flatMap { $0 == "Bin für dich da 💗" ? nil : $0 } }
     var isQuiet: Bool { (dndUntil?.rjDate ?? .distantPast) > .now }
     var radioPause: Date? { radioPauseUntil?.rjDate.flatMap { $0 > .now ? $0 : nil } }
 }

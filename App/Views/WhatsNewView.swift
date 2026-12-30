@@ -13,20 +13,24 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "chat", symbol: "bubble.left.and.bubble.right.fill", tint: LovePalette.blue, title: "Direkt in eurem Chat",
-                        detail: "RJ Love öffnet gleich das Gespräch, im ganzen Bildschirm. Womit die App startet, könnt ihr in den Einstellungen ändern."),
-        WhatsNewFeature(id: "partner", symbol: "person.crop.circle.fill", tint: LovePalette.pink, title: "Alles beim Lieblingsmenschen",
-                        detail: "Oben auf Bild oder Namen tippen: Karte, Furzstudio, Momente, Tagebuch, Planung, Kino und alles Weitere, schön geordnet."),
-        WhatsNewFeature(id: "events", symbol: "wind", tint: LovePalette.violet, title: "Fürze und kleine Zeichen im Chat",
-                        detail: "Neue Fürze, Herzen, Momente und Termine erscheinen im Verlauf. Anhören, bewerten, antworten. Jede Art lässt sich ausblenden."),
-        WhatsNewFeature(id: "search", symbol: "magnifyingglass", tint: LovePalette.cyan, title: "Eine Suche für alles",
-                        detail: "Nachrichten, Fotos, Orte, Termine und jede Einstellung. Auch mit Tippfehlern."),
-        WhatsNewFeature(id: "push", symbol: "bell.badge.fill", tint: LovePalette.coral, title: "Mitteilungen, wie ihr sie mögt",
-                        detail: "Mit kurzer Prüfung, ob alles ankommt. Ton, Vibration, Fokus und Banner stellt jeder für sich ein. Öffnet ihr eine, verschwinden die anderen."),
-        WhatsNewFeature(id: "calm", symbol: "iphone.radiowaves.left.and.right", tint: LovePalette.coral, title: "Ruhiger in der Hand",
-                        detail: "In der App vibriert nichts mehr. Wer es mag, schaltet es im Profil wieder ein. Text und Sprechblasen bewegen sich jetzt immer gemeinsam."),
-        WhatsNewFeature(id: "profile", symbol: "person.crop.circle", tint: LovePalette.pink, title: "Dein Profil oben links",
-                        detail: "Alle Einstellungen, sauber gruppiert und durchsuchbar. Eure alte Startseite heißt jetzt „Übersicht“.")
+        WhatsNewFeature(id: "avatar", symbol: "person.crop.circle.fill", tint: LovePalette.pink, title: "Dein Profilbild",
+                        detail: "Im Profil auf dein Bild tippen und eins aussuchen. Ihr könnt euch auch gegenseitig Bilder vorschlagen."),
+        WhatsNewFeature(id: "sky", symbol: "sun.horizon.fill", tint: LovePalette.coral, title: "Der Himmel über euch",
+                        detail: "Am Profilbild stehen Sonne, Wolken, Mond und Sterne, passend zur Uhrzeit. Abschaltbar unter „Hintergrund & Farben“."),
+        WhatsNewFeature(id: "status", symbol: "bubble.left.fill", tint: LovePalette.violet, title: "Dein Status spricht",
+                        detail: "Schreib kurz, was los ist, für 8 oder 24 Stunden. Beim Öffnen des Chats erscheint er als kleine Sprechblase."),
+        WhatsNewFeature(id: "crop", symbol: "crop", tint: LovePalette.blue, title: "Erst zuschneiden, dann senden",
+                        detail: "Vor dem Senden auf ein Bild tippen. Währenddessen steht oben „sendet Foto …“."),
+        WhatsNewFeature(id: "timeline", symbol: "calendar.day.timeline.left", tint: LovePalette.cyan, title: "Alles Geteilte als Zeitleiste",
+                        detail: "Fotos und Videos nach Tag, Monat oder Jahr. Wer mag, gibt Nachrichten ein Thema und findet sie so wieder."),
+        WhatsNewFeature(id: "effects", symbol: "snowflake", tint: LovePalette.violet, title: "Neue Effekte",
+                        detail: "Schneefall, Seifenblasen, Nordlicht, Schmetterlinge und Sonnenaufgang. Den Senden-Knopf gedrückt halten."),
+        WhatsNewFeature(id: "sound", symbol: "bell.badge.fill", tint: LovePalette.coral, title: "Zuverlässig mit Ton",
+                        detail: "Normale Nachrichten kommen jetzt so an wie wichtige. Jeder kann das unter „Push & Wecker“ abschalten."),
+        WhatsNewFeature(id: "bereal", symbol: "camera.fill", tint: LovePalette.pink, title: "BeReal schöner",
+                        detail: "Als große Karte im Chat, und du siehst, wann sie angesehen wurde."),
+        WhatsNewFeature(id: "smooth", symbol: "sparkles", tint: LovePalette.blue, title: "Leichter und flüssiger",
+                        detail: "Profil, Plus-Menü, Sprachnachrichten und Furzstudio reagieren schneller.")
     ]
 
     var body: some View {
@@ -52,7 +56,7 @@ struct WhatsNewView: View {
     private var hero: some View {
         VStack(spacing: 16) {
             Image("LaunchMark").shadow(color: .black.opacity(0.18), radius: 16, y: 8).accessibilityHidden(true)
-            Text("Alles in\neurem Chat.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
+            Text("Noch mehr\nihr zwei.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
             Text("RJ Love \(RJVersion.app) bringt euch noch näher zusammen.").font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -84,7 +88,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Alle neuen Funktionen brauchen Server 13.0.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.0.1").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

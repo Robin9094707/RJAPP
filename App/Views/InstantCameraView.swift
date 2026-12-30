@@ -225,10 +225,14 @@ struct InstantGalleryView:View {
     }
     private func photoCard(_ photo:SharedRecord)->some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack{PartnerAvatar(name:photo.ownerID==app.me?.id ? app.me?.displayName ?? "Du":app.partner?.displayName ?? "Dein Lieblingsmensch",size:34);VStack(alignment:.leading){Text(photo.ownerID==app.me?.id ? "Dein Jetzt":"Ein Blick von "+(app.partner?.displayName ?? "deinem Lieblingsmenschen")).font(.subheadline.bold());if let date=JournalDates.date(photo){Text(date.formatted(date:.omitted,time:.shortened)).font(.caption).foregroundStyle(.secondary)}};Spacer();if photo.ownerID==app.me?.id{Menu{Button("Beschreiben",systemImage:"pencil"){editing=photo};Button("Foto zurückrufen",systemImage:"trash",role:.destructive){deleting=photo}}label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("BeReal verwalten")}}
+            HStack{PartnerAvatar(name:photo.ownerID==app.me?.id ? app.me?.displayName ?? "Du":app.partner?.displayName ?? "Dein Lieblingsmensch",size:34,mine:photo.ownerID==app.me?.id);VStack(alignment:.leading){Text(photo.ownerID==app.me?.id ? "Dein Jetzt":"Ein Blick von "+(app.partner?.displayName ?? "deinem Lieblingsmenschen")).font(.subheadline.bold());if let date=JournalDates.date(photo){Text(date.formatted(date:.omitted,time:.shortened)).font(.caption).foregroundStyle(.secondary)}};Spacer();if photo.ownerID==app.me?.id{Menu{Button("Beschreiben",systemImage:"pencil"){editing=photo};Button("Foto zurückrufen",systemImage:"trash",role:.destructive){deleting=photo}}label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("BeReal verwalten")}}
             MediaAttachmentView(record:photo)
             Text(photo.payload.caption?.isEmpty == false ? photo.payload.caption!:"Unser Jetzt").font(.system(.title3,design: .rounded).weight(.semibold)).accessibilityIdentifier("instant-photo-caption")
             PhotoPlaceView(payload:photo.payload)
-        }.loveCard()
+            if photo.ownerID==app.me?.id {
+                let seen=app.openedRecords.first{$0.recordID==photo.id && $0.userID != photo.ownerID}?.openedAt.rjDate
+                Label(seen.map{"Angesehen "+$0.formatted(date:.abbreviated,time:.shortened)} ?? "Noch nicht angesehen",systemImage:seen==nil ? "eye.slash":"eye.fill").font(.caption.weight(.medium)).foregroundStyle(seen==nil ? Color.secondary:Color.blue)
+            }
+        }.loveCard().onScrollVisibilityChange(threshold:0.5){visible in if visible,photo.ownerID != app.me?.id{app.sawInstant(photo.id)}}
     }
 }

@@ -1,4 +1,8 @@
-# RJ Love – aktuelle Funktionen (App 13.0.0)
+# RJ Love – aktuelle Funktionen (App 13.0.1)
+
+## Stand 13.0.1
+
+Eigenes Profilbild und Vorschläge füreinander, Bilder vor dem Senden zuschneiden, „sendet Foto …“, Status-Sprechblase für 8 oder 24 Stunden, Himmel am Profilbild je nach Tageszeit, fünf weitere Effekte, Zeitleiste und Themen unter „Geteilt“, BeReal als Karte mit „Angesehen“, Furzstudio im Chat-Design, normale Nachrichten kommen mit Ton wie wichtige.
 
 ## Stand 13.0.0
 

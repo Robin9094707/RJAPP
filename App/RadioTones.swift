@@ -66,7 +66,7 @@ import Observation
     }
     func preview(_ tone: Tone, slot: Slot) {
         if !RadioService.shared.audioActive {
-            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers]); try? AVAudioSession.sharedInstance().setActive(true)
+            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers]); AudioSessionGate.settle(); try? AVAudioSession.sharedInstance().setActive(true)
         }
         play(tone, slot: slot)
     }
@@ -93,7 +93,7 @@ import Observation
         guard await AVAudioApplication.requestRecordPermission() else { error = "Bitte erlaube RJ Love in den iPhone-Einstellungen das Mikrofon."; return }
         error = nil; WalkieService.shared.stopPlayback(clearQueue: true)
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, options: [.defaultToSpeaker]); try AVAudioSession.sharedInstance().setActive(true)
+            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, options: [.defaultToSpeaker]); AudioSessionGate.settle(); try AVAudioSession.sharedInstance().setActive(true)
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("tone-" + UUID().uuidString + ".wav")
             let recorder = try AVAudioRecorder(url: file, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 24_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16])
             guard recorder.record() else { throw MediaError.unreadable }

@@ -327,6 +327,7 @@ final class AppState {
         pollTask?.cancel()
         AppCache.clear()
         ChatStore.shared.signOut()
+        AvatarStore.shared.signOut()
         LoveNotesService.shared.reset()
         WidgetSharedStore.clearPendingThoughts()
         WidgetSharedStore.saveSnapshot(WidgetSnapshot())
@@ -335,6 +336,8 @@ final class AppState {
     }
 
     @discardableResult
+    /// Most syncs bring nothing new. Writing the same values again would redraw every open page for nothing.
+    private func keep<Value: Equatable>(_ path: ReferenceWritableKeyPath<AppState, Value>, _ value: Value) { if self[keyPath: path] != value { self[keyPath: path] = value } }
     func syncNow(showErrors: Bool = true) async -> Bool {
         guard phase == .authenticated, !isSyncing else { return false }
         isSyncing = true
@@ -345,36 +348,37 @@ final class AppState {
             try await syncAPI.checkCompatibility()
             let snapshot = try await syncAPI.bootstrap()
             guard revision == sessionRevision else { return false }
-            me = snapshot.me
+            keep(\.me, snapshot.me)
             acceptQuickCaptureRequest()
             CinemaCoordinator.shared.configure(app:self)
             await SettingsBackup.shared.sync(app:self)
             guard revision == sessionRevision else { return false }
             if let server=profile?.baseURL{LocalFartStore.shared.configure(server:server,userID:snapshot.me.id)}
             setupJourney.check(profile: profile, userID: snapshot.me.id)
-            partners = snapshot.partners
+            keep(\.partners, snapshot.partners)
+            if snapshot.features.avatarEnabled == true { AvatarStore.shared.adopt(me: snapshot.me, partner: snapshot.partners.first, api: api) }
             Task{await refreshNearbySearch()}
-            activity = snapshot.activity ?? [:]
-            myStatus = snapshot.myPresence
+            keep(\.activity, snapshot.activity ?? [:])
+            keep(\.myStatus, snapshot.myPresence)
             if let preferences = snapshot.preferences { applyPreferences(preferences) }
             let snapshotIDs=Set(snapshot.records.map(\.id));let deleted=Set(snapshot.deletedRecordIDs ?? [])
             deletedRecordIDs.formUnion(deleted)
             let history=records.filter{archiveKinds.contains($0.kind) && !snapshotIDs.contains($0.id) && !deletedRecordIDs.contains($0.id)}
-            records = snapshot.records.filter { !deletedRecordIDs.contains($0.id) } + history
+            keep(\.records, snapshot.records.filter { !deletedRecordIDs.contains($0.id) } + history)
             dismissRecalledPhotoRequest()
             let clips: [FartClip]
             if fartArchiveVisible { clips = try await syncAPI.loadFartArchive() }
             else { clips = snapshot.farts ?? [] }
             guard revision == sessionRevision else { return false }
-            farts = clips
-            thoughts = snapshot.thoughts
-            serverLocalDay = snapshot.localDay
-            storageUsedBytes = snapshot.storageUsedBytes
-            storageByUser = snapshot.storageByUser ?? [:]
-            thoughtHistory = snapshot.thoughtHistory ?? []
-            lastOpened = snapshot.lastOpened ?? [:]
-            openedRecords = snapshot.openedRecords ?? []
-            features = snapshot.features
+            keep(\.farts, clips)
+            keep(\.thoughts, snapshot.thoughts)
+            keep(\.serverLocalDay, snapshot.localDay)
+            keep(\.storageUsedBytes, snapshot.storageUsedBytes)
+            keep(\.storageByUser, snapshot.storageByUser ?? [:])
+            keep(\.thoughtHistory, snapshot.thoughtHistory ?? [])
+            keep(\.lastOpened, snapshot.lastOpened ?? [:])
+            keep(\.openedRecords, snapshot.openedRecords ?? [])
+            keep(\.features, snapshot.features)
             LoveNotesService.adopt(address: snapshot.features.widgetURL, base: profile?.baseURL)
             Task { await LoveNotesService.shared.refresh(app: self) }
             if let question = snapshot.dailyQuestion { dailyQuestion = question }
@@ -441,12 +445,9 @@ final class AppState {
         persistCache()
     }
 
-    func openFartRecorder(quick: Bool = false) {
-        if quick, !studio.hasRecording {
-            do { try studio.parkDraftForEmergency() }
-            catch { alert=AppAlert(title:"Dein Entwurf bleibt sicher",message:"Es wartet bereits ein Notfall-Entwurf. Sende oder verwerfe ihn zuerst im Recorder."); showingFartRecorder=true; return }
-        }
-        quickFartRecording = quick
+    /// Always a fresh recording. Only a recording that could not be sent is opened again as it was.
+    func openFartRecorder(unsent: Bool = false) {
+        quickFartRecording = !unsent
         showingFartRecorder = true
     }
     func loadFartArchive() async {
@@ -472,7 +473,7 @@ final class AppState {
             receiveFart(try await api.uploadFart(body))
             studio.discard(); Haptics.success()
             return true
-        } catch { alert = AppAlert(title: "Duftpost wartet noch", message: error.localizedDescription + " Deine lokale Aufnahme bleibt erhalten."); return false }
+        } catch { studio.keepUnsent(); alert = AppAlert(title: "Duftpost wartet noch", message: error.localizedDescription + " Deine lokale Aufnahme bleibt erhalten."); return false }
     }
     func removeFartLocation(_ clip: FartClip) async {
         do { receiveFart(try await api.removeFartLocation(id: clip.id)) }
@@ -571,9 +572,10 @@ final class AppState {
 
     func setStatus(text: String, hours: Int, quiet: Bool, radioPause: Bool? = nil, radioMessage: String = "") async -> Bool {
         do {
-            let duration=min(8,max(0,hours))
+            let duration=min(features?.avatarEnabled == true ? 24:8,max(0,hours))
             let deadline=duration>0 ? Date.now.addingTimeInterval(Double(duration)*3600).rjISO8601 : ""
-            let rest=deadline.isEmpty ? Date.now.addingTimeInterval(28800).rjISO8601:deadline
+            // Quiet time ends after eight hours at the latest, even if the words stay longer.
+            let rest=deadline.isEmpty || duration>8 ? Date.now.addingTimeInterval(28800).rjISO8601:deadline
             var body=["status_message":String(text.prefix(120)), "status_expires_at":deadline, "dnd_until":quiet ? rest:""]
             // Left out, a running radio break simply continues.
             if let radioPause {body["radio_pause_until"]=radioPause ? rest:"";body["radio_pause_message"]=String(radioMessage.prefix(120))}
@@ -856,7 +858,8 @@ final class AppState {
               !setupJourney.presented, UIApplication.shared.applicationState == .active else { return }
         if showingFartRecorder {
             quickFartRecording=true
-            if studio.hasRecording || studio.draft != nil { acknowledgeQuickCapture() }
+            if studio.hasRecording { acknowledgeQuickCapture() }
+            else if let id = me?.id { Task { await studio.start(ownerID: id); if studio.hasRecording { acknowledgeQuickCapture() } } }
             return
         }
         
@@ -871,7 +874,7 @@ final class AppState {
             let root = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
                 .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController
             if root?.presentedViewController == nil {
-                openFartRecorder(quick:true)
+                openFartRecorder()
                 return
             }
         }

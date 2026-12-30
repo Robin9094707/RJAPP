@@ -18,7 +18,7 @@ import Foundation
         }
         let session=AVAudioSession.sharedInstance()
         try session.setCategory(.playback,mode:.moviePlayback)
-        try session.setActive(true)
+        AudioSessionGate.settle(); try session.setActive(true)
         // Preserve the system's output-volume choice; only unmute this player.
         player.isMuted=false;player.volume=1
         self.owner=owner;self.player=player

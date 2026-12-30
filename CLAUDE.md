@@ -34,4 +34,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Die App hat keine untere Leiste mehr: ein `NavigationStack` mit `AppPlace`, der Chat ist die Wurzel. Wo jede Funktion liegt, steht in `FUNKTIONSLISTE-13.0.0.md`.
 - iOS-Uploads im Hintergrund (`BGContinuedProcessingTask`) vibrieren von selbst und lassen sich nicht stumm schalten; deshalb nur beim Verlassen der App anfordern.
 - Mitteilungen mit `passive` schalten das Display nicht ein. In der Ruhezeit deshalb `active` ohne Ton.
-- Neue gesicherte Einstellungen gehören in `BACKUP_KEYS` (Server) und in `newKeys` (`SettingsBackup.swift`), sonst lehnen ältere Server die Sicherung ab.
+- Zeilen im Chat dürfen beim Scrollen nicht neu berechnet werden, wenn sich nichts geändert hat; liegt eine Seite über dem Chat, ist `\.resting` wahr und Bewegungen pausieren.
+- `allowsHitTesting(false)` auf dem Textfeld schließt die Tastatur. Lieber eine durchsichtige Fläche darüberlegen.
+- `rjlove://chat` öffnet den KI-Chat, `rjlove://open?target=chat` den Messenger.
+- Neue Effekte in `ChatEffect.fresh` (App) und `EFFECTS` (Server) eintragen; ältere Server lehnen unbekannte Effekte ab.
+- Neue gesicherte Einstellungen gehören in `BACKUP_KEYS` (Server) und in `newestKeys` (`SettingsBackup.swift`, an eine neue Serverfunktion gebunden), sonst lehnen ältere Server die Sicherung ab.

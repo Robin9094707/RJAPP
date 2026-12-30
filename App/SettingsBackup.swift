@@ -36,8 +36,11 @@ extension APIClient {
     }
     /// Known to servers from 13.0 on. An older one would refuse the whole backup.
     private static let newKeys=["rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden","rjlove.banner-in-app","rjlove.voice-skip-text"]
+    /// The same for servers from 13.0.1 on.
+    private static let newestKeys=["rjlove.voice-haptic","rjlove.header-overlap","rjlove.header-sky"]
     private var modern=false
-    private var allKeys:[String] {Self.keys+["tv.layout","cinema.autoJoin"]+(modern ? Self.newKeys:[])}
+    private var newest=false
+    private var allKeys:[String] {Self.keys+["tv.layout","cinema.autoJoin"]+(modern ? Self.newKeys:[])+(newest ? Self.newestKeys:[])}
     private func capture()->[String:String] {
         var result:[String:String]=[:]
         for key in allKeys {
@@ -56,12 +59,12 @@ extension APIClient {
             scope=account;ready=false;baseline=[:];generation=UUID()
             if let owner=UserDefaults.standard.string(forKey:"rjlove.settings.owner"),owner != account {
                 let saved=UserDefaults.standard.data(forKey:"rjlove.settings.local."+account).flatMap {try? JSONDecoder().decode(AppSettingsEnvelope.self,from:$0)}
-                modern=true;restore(saved?.values ?? [:],app:app);modern=app.features?.searchEnabled == true
+                modern=true;newest=true;restore(saved?.values ?? [:],app:app);newest=app.features?.avatarEnabled == true;modern=app.features?.searchEnabled == true
             }
             UserDefaults.standard.set(account,forKey:"rjlove.settings.owner")
             if let data=UserDefaults.standard.data(forKey:"rjlove.settings.baseline."+scope),let saved=try? JSONDecoder().decode(AppSettingsEnvelope.self,from:data) {baseline=saved.values;ready=true;lastSaved=saved.updatedAt}
         }
-        modern=app.features?.searchEnabled == true
+        modern=app.features?.searchEnabled == true;newest=app.features?.avatarEnabled == true
         let operation=generation
         let local=capture()
         if let data=try? JSONEncoder().encode(AppSettingsEnvelope(values:local,revision:0,updatedAt:nil)) {UserDefaults.standard.set(data,forKey:"rjlove.settings.local."+scope)}

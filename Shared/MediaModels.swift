@@ -6,7 +6,7 @@ struct ThoughtEvent: Codable, Identifiable, Sendable,Hashable {
     let receivedAt: String
     enum CodingKeys: String,CodingKey { case id; case userID="user_id", occurredAt="occurred_at", receivedAt="received_at" }
 }
-struct OpenedRecord: Codable, Sendable {
+struct OpenedRecord: Codable, Hashable, Sendable {
     let recordID: String
     let userID: String
     let openedAt: String

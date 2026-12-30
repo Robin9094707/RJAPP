@@ -76,7 +76,7 @@ struct GroupChatView: View {
 
     private var header: some View {
         HStack(spacing: -10) {
-            PartnerAvatar(name: app.me?.displayName ?? "Du", size: 36)
+            PartnerAvatar(name: app.me?.displayName ?? "Du", size: 36, mine: true)
             PartnerAvatar(name: partnerName, size: 36)
             Image(systemName: "sparkles").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                 .frame(width: 36, height: 36).background(LovePalette.dusk, in: Circle()).overlay { Circle().stroke(LoveSurface.card, lineWidth: 2) }

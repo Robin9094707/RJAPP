@@ -26,6 +26,7 @@ struct SpeechSettingsView: View {
     @State private var error: String?
     @State private var removing = false
     @AppStorage(ChatAudio.skipKey) private var skipText = false
+    @AppStorage(ChatVoiceModel.hapticKey) private var haptic = true
     var body: some View {
         Form {
             Section {
@@ -35,6 +36,7 @@ struct SpeechSettingsView: View {
                     Text("Sprachnachrichten bekommen ihren Text darunter, und im Chat könnt ihr diktieren. Ein Schlüssel reicht für euch beide.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity).padding(.vertical, 8)
             }
+            Section { Toggle("Ganz leicht tippen beim Aufnehmen", isOn: $haptic).tint(.green).accessibilityIdentifier("voice-haptic") } header: { Text("Mikrofon-Knopf") } footer: { Text("Du spürst sofort, dass die Aufnahme beginnt. Unabhängig vom Schalter „Vibration“.") }
             Section { Toggle("Auch über Text hinweg abspielen", isOn: $skipText).tint(.green).accessibilityIdentifier("voice-skip-text") } header: { Text("Nacheinander abspielen") } footer: { Text("Direkt aufeinanderfolgende Sprachnachrichten laufen immer von selbst weiter. Eingeschaltet auch dann, wenn bis zu fünf Textnachrichten dazwischenstehen. Gilt nur für dich.") }
             if app.features?.speechEnabled != true { Section { Label("Dafür braucht euer Server die Version 12.1.0.", systemImage: "server.rack") } }
             else {

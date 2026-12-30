@@ -36,7 +36,7 @@ private enum AudioEditError: LocalizedError {
     func play(url: URL, start: Double, end: Double) throws {
         EveningPlaylistService.shared.stop();stop()
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback); try session.setActive(true)
+        try session.setCategory(.playback); AudioSessionGate.settle(); try session.setActive(true)
         let player = try AVAudioPlayer(contentsOf: url)
         player.currentTime = start
         guard player.play() else { throw AudioEditError.exportFailed }

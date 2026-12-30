@@ -59,6 +59,8 @@ final class NotificationService: UNNotificationServiceExtension {
         return (try? content.updating(from: intent)) ?? content
     }
     private func face(_ name: String) -> INImage? {
+        // The profile picture of the other person, stored there by the app.
+        if let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.de.rj.love"), let picture = try? Data(contentsOf: folder.appendingPathComponent("avatar-partner.jpg")), !picture.isEmpty { return INImage(imageData: picture) }
         let size = CGSize(width: 160, height: 160)
         let image = UIGraphicsImageRenderer(size: size).image { context in
             let colors = [UIColor(red: 0.98, green: 0.36, blue: 0.55, alpha: 1).cgColor, UIColor(red: 0.62, green: 0.38, blue: 0.95, alpha: 1).cgColor]

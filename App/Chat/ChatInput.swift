@@ -14,6 +14,10 @@ struct ChatInput: UIViewRepresentable {
     final class Field: UITextView {
         var received: ((ChatDraft) -> Void)?
         let hint = UILabel()
+        #if DEBUG
+        var emoji = false
+        override var textInputMode: UITextInputMode? { emoji ? UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } : super.textInputMode }
+        #endif
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { action == #selector(paste(_:)) && UIPasteboard.general.hasImages ? true : super.canPerformAction(action, withSender: sender) }
         override func paste(_ sender: Any?) {
             let board = UIPasteboard.general

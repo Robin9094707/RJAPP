@@ -61,7 +61,7 @@ final class LiveTranscriber {
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            AudioSessionGate.settle(); try session.setActive(true, options: .notifyOthersOnDeactivation)
             let engine = AVAudioEngine()
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)

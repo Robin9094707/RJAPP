@@ -195,7 +195,7 @@ struct HomeView: View {
                         .glassEffect(.regular.interactive(), in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("Übersicht anpassen").accessibilityIdentifier("home-customize")
                 Button { appState.open(.profile) } label: {
-                    PartnerAvatar(name: appState.me?.displayName ?? "R", size: 46)
+                    PartnerAvatar(name: appState.me?.displayName ?? "R", size: 46, mine: true)
                 }.buttonStyle(.lovePress).matchedTransitionSource(id:"profile",in:profileTransition).accessibilityLabel("Dein Profil und Einstellungen").accessibilityIdentifier("home-profile")
             }
             Button { appState.open(.partner) } label: {

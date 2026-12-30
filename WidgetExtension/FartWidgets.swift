@@ -9,7 +9,7 @@ struct RJLoveFartQuickWidget: Widget {
                 LinearGradient(colors: [Color(red: 0.20, green: 0.12, blue: 0.32), Color(red: 0.43, green: 0.24, blue: 0.53)], startPoint: .topLeading, endPoint: .bottomTrailing)
             }.widgetURL(URL(string: "rjlove://record-fart"))
         }.configurationDisplayName("Duftpost · Sofortaufnahme")
-            .description("Öffnet direkt das Furzstudio und startet nach Mikrofonfreigabe die sichtbare Aufnahme. Ein vorhandener Entwurf wird zuerst geöffnet.")
+            .description("Öffnet direkt das Furzstudio und startet nach Mikrofonfreigabe die sichtbare Aufnahme. Eine neue Aufnahme ersetzt einen alten Entwurf.")
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }

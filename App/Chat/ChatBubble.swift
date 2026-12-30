@@ -528,7 +528,7 @@ private struct ChatLinkCard: View {
         guard let current, loaded == current.asset, let (item, message) = Self.following(current.asset, in: current.message, of: ChatStore.shared.messages) else { stop(); return }
         Task { await start(item, of: message, api: current.api, following: current.asset) }
     }
-    private func activate() throws { VoiceNoteService.shared.stop(); MomentVideoAudio.shared.stop(); EveningPlaylistService.shared.stop(); let session = AVAudioSession.sharedInstance(); try session.setCategory(.playback, mode: .spokenAudio); try session.setActive(true) }
+    private func activate() throws { VoiceNoteService.shared.stop(); MomentVideoAudio.shared.stop(); EveningPlaylistService.shared.stop(); let session = AVAudioSession.sharedInstance(); try session.setCategory(.playback, mode: .spokenAudio); AudioSessionGate.settle(); try session.setActive(true) }
     func seek(_ fraction: Double) { if let player { player.currentTime = player.duration * fraction; position = fraction } }
     func stop(keepSession: Bool = false) { clock?.cancel(); player?.stop(); player = nil; current = nil; if loaded != nil, !keepSession { AudioSessionGate.release() }; playing = nil; loaded = nil; position = 0 }
     private func tick() { clock?.cancel(); clock = Task { while !Task.isCancelled, let player { position = player.duration > 0 ? player.currentTime / player.duration : 0; try? await Task.sleep(for: .milliseconds(50)) } } }
@@ -561,13 +561,15 @@ struct ChatVoiceBubble: View {
 struct TypingBubble: View {
     let kind: String
     @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.resting) private var resting
+    private var symbol: String? { switch kind { case "audio": "mic.fill"; case "send_photo": "photo.fill"; case "send_video": "video.fill"; case "send_pdf", "send_file": "doc.fill"; case "send_audio": "waveform"; default: nil } }
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: calm)) { line in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: calm || resting)) { line in
             let t = line.date.timeIntervalSinceReferenceDate
             HStack(spacing: kind == "audio" ? 3 : 5) {
                 if kind == "audio" { Image(systemName: "mic.fill").font(.footnote).foregroundStyle(LovePalette.pink); ForEach(0..<7, id: \.self) { i in Capsule().fill(.secondary).frame(width: 3, height: 6 + 13 * abs(sin(t * 4 + Double(i) * 0.8))) } }
-                else { ForEach(0..<3, id: \.self) { i in let wave = calm ? 0.5 : max(0, sin(t * 5.2 - Double(i) * 0.75)); Circle().fill(.secondary).frame(width: 8.5, height: 8.5).opacity(0.38 + 0.62 * wave).scaleEffect(0.86 + 0.2 * wave) } }
+                else { if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(LovePalette.pink) }; ForEach(0..<3, id: \.self) { i in let wave = calm ? 0.5 : max(0, sin(t * 5.2 - Double(i) * 0.75)); Circle().fill(.secondary).frame(width: 8.5, height: 8.5).opacity(0.38 + 0.62 * wave).scaleEffect(0.86 + 0.2 * wave) } }
             }.frame(height: 21).padding(.horizontal, 14).padding(.vertical, 8).background { BubbleShape(mine: false).fill(Color.chatTheirs) }
-        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .ignore).accessibilityLabel(kind == "audio" ? "Nimmt eine Sprachnachricht auf" : "Schreibt gerade")
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .ignore).accessibilityLabel(PartnerSeenLine.words(typing: kind, activity: nil, now: .now))
     }
 }

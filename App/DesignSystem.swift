@@ -318,8 +318,19 @@ struct LovePulseDot: View {
 struct PartnerAvatar: View {
     let name: String
     var size: CGFloat = 68
+    /// The own picture instead of the one of the other person.
+    var mine = false
 
     var body: some View {
+        Group {
+            if let image = mine ? AvatarStore.shared.mine : AvatarStore.shared.partner {
+                Image(uiImage: image).resizable().interpolation(.high).scaledToFill().frame(width: size, height: size).clipShape(Circle())
+                    .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: max(0.5, size * 0.015)) }.transition(.opacity)
+            } else { letters }
+        }
+        .accessibilityElement().accessibilityLabel("Profilbild von \(name)")
+    }
+    private var letters: some View {
         ZStack {
             Circle()
                 .fill(
@@ -339,7 +350,6 @@ struct PartnerAvatar: View {
                 .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
         }
         .frame(width: size, height: size)
-        .accessibilityLabel("Profilbild von \(name)")
     }
 
     private var initials: String {

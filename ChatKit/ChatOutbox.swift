@@ -16,6 +16,8 @@ struct ChatDraft: Identifiable, Sendable {
     var height: Double? = nil
     var duration: Double? = nil
     var waveform: [Double]? = nil
+    /// The picture as it was before it was cut.
+    var original: URL? = nil
     var size: Int64 { Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
 }
 
@@ -142,6 +144,16 @@ enum ChatOutbox {
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var watching = false
 
+    /// What is on its way right now, in the words the server knows.
+    var sendingKind: String? {
+        guard !waiting, let item = items.first(where: { !$0.files.isEmpty && $0.failure == nil }), let first = item.payload.attachments?.first else { return nil }
+        switch first.kind {
+        case .video: return "send_video"
+        case .audio: return "send_audio"
+        case .file: return item.files.first?.mime == "application/pdf" ? "send_pdf" : "send_file"
+        default: return "send_photo"
+        }
+    }
     var busyFiles: Bool { items.contains { !$0.files.isEmpty && $0.failure == nil } }
 
     func start() {

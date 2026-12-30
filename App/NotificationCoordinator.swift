@@ -23,7 +23,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let action = UNNotificationAction(identifier: "RJ_SCHEDULE_WAKE", title: "Weckruf jetzt einplanen", options: [])
         let awake = UNNotificationAction(identifier: "RJ_AWAKE", title: "Ich bin wach", options: [.authenticationRequired])
         let open = UNNotificationAction(identifier: "RJ_OPEN_WAKE", title: "App öffnen & prüfen", options: [.foreground])
-        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "RJ_WAKE", actions: [awake, action, open], intentIdentifiers: [], options: [])])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "RJ_WAKE", actions: [awake, action, open], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "RJ_CHAT", actions: [UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")], intentIdentifiers: ["INSendMessageIntent"], options: [])])
         application.registerForRemoteNotifications()
         PhoneReport.noteLaunch()
         // Ask for the next background refresh at every start, also when iOS started the app itself.
@@ -94,6 +96,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let info = response.notification.request.content.userInfo
         let url = Self.destination(info), job = info["rj_job_id"] as? String, awake = response.actionIdentifier == "RJ_AWAKE"
         let opened = response.actionIdentifier == UNNotificationDefaultActionIdentifier || response.actionIdentifier == "RJ_OPEN_WAKE"
+        if response.actionIdentifier == "RJ_REPLY", let words = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
+            Task { @MainActor in await ChatReplies.send(words); completionHandler() }
+            return
+        }
         Task { @MainActor in
             if awake, let job {
                 try? await APIClient.saved()?.acknowledgePushAlarm(id: job)
@@ -125,7 +131,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) {
         if notification.request.trigger is UNPushNotificationTrigger { Task { @MainActor in PhoneReport.notePush() } }
         if notification.request.content.userInfo["rj_event_kind"] as? String == "love_note" { NotificationCenter.default.post(name: .rjLoveNoteArrived, object: nil) }
-        completionHandler([.banner, .sound, .list])
+        let info = notification.request.content.userInfo, chat = ["record_chat", "chat_reaction"].contains(info["rj_event_kind"] as? String ?? "")
+        // Whoever is looking at the conversation sees the message itself.
+        Task { @MainActor in completionHandler(chat && ChatStore.shared.isVisible ? [] : [.banner, .sound, .list]) }
+    }
+}
+
+/// An answer typed into the notification itself. It goes through the outbox, so it survives a missing connection.
+@MainActor enum ChatReplies {
+    static func send(_ words: String) async {
+        guard let transport = ChatTransport() else { return }
+        var payload = ChatPayload(); payload.text = String(words.prefix(4000))
+        guard let item = try? ChatOutbox.add(payload: payload, drafts: []) else { return }
+        ChatOutbox.claim(item.id)
+        if (try? await ChatOutbox.deliver(item, over: transport, claiming: true) { _ in }) != nil { ChatOutbox.remove(item.id) }
+        else { try? FileManager.default.removeItem(at: ChatOutbox.home(item.id).appendingPathComponent("claimed")) }
+        ChatSender.shared.reload(); ChatSender.shared.kick()
     }
 }
 

@@ -12,6 +12,12 @@ final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { contentHandler(request.content); return }
         self.content = content; handler = contentHandler
+        // "Zugestellt" appears for the other person although RJ Love is closed here.
+        if let link = content.userInfo["rj_delivered"] as? String, let url = URL(string: link), url.scheme == "https" {
+            var call = URLRequest(url: url, timeoutInterval: 12); call.httpMethod = "POST"; call.httpBody = Data("{}".utf8); call.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            URLSession.shared.dataTask(with: call).resume()
+        }
+        if content.userInfo["rj_event_kind"] as? String == "record_chat" { content.categoryIdentifier = "RJ_CHAT" }
         let note = content.userInfo["rj_event_kind"] as? String == "love_note"
         guard let link = content.userInfo["rj_image"] as? String, let url = URL(string: link), url.scheme == "https" else { if note { refreshWidgets() } else { finish() }; return }
         download = URLSession.shared.downloadTask(with: url) { [weak self] file, response, _ in

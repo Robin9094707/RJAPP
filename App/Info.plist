@@ -5,6 +5,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>de.rj.love.refresh</string>
+		<string>de.rj.love.upload.*</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>de</string>
@@ -35,6 +36,11 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>INIntentsSupported</key>
+	<array>
+		<string>INSendMessageIntent</string>
+		<string>INShareFocusStatusIntent</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSAlarmKitUsageDescription</key>
@@ -46,12 +52,16 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>RJ Love zeigt deinem Lieblingsmenschen auf Wunsch, welches Lied du gerade in Apple Music hörst. Freiwillig und jederzeit abschaltbar.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>RJ Love greift nur nach Bestätigung auf deinen Kalender zu, wenn du einen ausgewählten gemeinsamen Termin in deinen iOS-Kalender übernehmen möchtest.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Für Fotowünsche öffnet RJ Love sichtbar die Kamera und nimmt ohne Countdown ein Foto auf. Bei aktiver Nahsuche verwendet iOS die Kamera optional zur Kalibrierung des Richtungspfeils; dabei werden keine Bilder gespeichert oder geteilt.</string>
+	<string>Für Fotos und Videos im Chat und in den Momenten öffnet RJ Love die Kamera. Für Fotowünsche nimmt sie sichtbar und ohne Countdown ein Foto auf. Bei aktiver Nahsuche verwendet iOS die Kamera optional zur Kalibrierung des Richtungspfeils; dabei werden keine Bilder gespeichert oder geteilt.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>RJ Love schützt deine privaten Tagebuchseiten auf Wunsch mit Face ID.</string>
+	<key>NSFocusStatusUsageDescription</key>
+	<string>Dein Lieblingsmensch sieht, ob gerade ein Fokus an ist, aber nicht welcher. Freiwillig.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>RJ Love liest nach deiner Auswahl Aktivität, Schlafphasen, Vitalwerte und Körpermessungen wie Gewicht, Temperatur und Blutdruck. Welche Zusammenfassungen dein Gegenüber sehen darf, legst du getrennt in der App fest.</string>
 	<key>NSHealthUpdateUsageDescription</key>
@@ -68,27 +78,50 @@
 		<string>Ein genauer Standort verbessert die Partnerkarte, Distanzanzeige und Geofence-Zuverlässigkeit.</string>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>RJ Love zeigt deinen Standort ausschließlich deinem verbundenen Partner auf der privaten Karte.</string>
+	<string>RJ Love zeigt deinen Standort ausschließlich deinem verbundenen Partner: auf der privaten Karte, in der Kopfzeile eures Chats und wenn du einen Ort sendest.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RJ Love nimmt auf, solange du sprichst: für Duftpost, Sprachnachrichten und den Funk. Beim Funken hört dein Gegenüber dich live.</string>
+	<string>RJ Love nimmt auf, solange du sprichst: für Duftpost, Sprachnachrichten im Chat und den Funk. Beim Funken hört dein Gegenüber dich live.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Bewegung &amp; Fitness erkennt energiesparend, ob du läufst, Fahrrad oder Auto fährst, und zeigt diesen freiwillig geteilten Status deinem Partner.</string>
 	<key>NSNearbyInteractionUsageDescription</key>
 	<string>Wenn die automatische Nahsuche aktiv ist und ihr beide RJ Love geöffnet habt, misst die App eure Entfernung per Ultra-Breitband. Eine bestehende Verbindung kann mit sichtbarer Live-Aktivität kurzzeitig im Hintergrund weiterlaufen. Richtung mit Kamera-Unterstützung wird nur in der sichtbaren Suchansicht verwendet.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>RJ Love schreibt Sprach-Tagebuch und Sprachnachrichten im Gruppenchat auf deinem iPhone live mit. Die Aufnahme wird dafür nicht an OpenAI gesendet.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Speichere ausgewählte gemeinsame Fotos und Videos zurück in deiner Mediathek.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>RJ Love verwendet nur von dir ausgewählte Fotos, Videos und Live Photos zum Teilen und liest verfügbare Aufnahmedaten.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>RJ Love synchronisiert ausschließlich eure ausgewählten gemeinsamen Aufgaben mit Apple Erinnerungen.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>RJ Love schreibt Sprach-Tagebuch und Sprachnachrichten im Gruppenchat auf deinem iPhone live mit. Die Aufnahme wird dafür nicht an OpenAI gesendet.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
 	<key>RJAppGroupIdentifier</key>
 	<string>group.de.rj.love</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+			<array>
+				<dict>
+					<key>UISceneClassName</key>
+					<string>UIWindowScene</string>
+					<key>UISceneConfigurationName</key>
+					<string>RJ Love TV</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).LoveExternalSceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>
@@ -121,36 +154,6 @@
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>UIApplicationSceneManifest</key>
-	<dict>
-		<key>UIApplicationSupportsMultipleScenes</key>
-		<true/>
-		<key>UISceneConfigurations</key>
-		<dict>
-			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
-			<array>
-				<dict>
-					<key>UISceneConfigurationName</key>
-					<string>RJ Love TV</string>
-					<key>UISceneClassName</key>
-					<string>UIWindowScene</string>
-					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).LoveExternalSceneDelegate</string>
-				</dict>
-			</array>
-		</dict>
-	</dict>
-	<key>NSFocusStatusUsageDescription</key>
-	<string>Dein Lieblingsmensch sieht, ob gerade ein Fokus an ist, aber nicht welcher. Freiwillig.</string>
-	<key>NSUserActivityTypes</key>
-	<array>
-		<string>INSendMessageIntent</string>
-	</array>
-	<key>INIntentsSupported</key>
-	<array>
-		<string>INSendMessageIntent</string>
-		<string>INShareFocusStatusIntent</string>
 	</array>
 </dict>
 </plist>

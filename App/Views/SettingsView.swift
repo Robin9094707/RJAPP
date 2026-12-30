@@ -39,6 +39,13 @@ struct ProfileSettingsDetailView: View {
                 Text("Wähle unter Health & Freigaben getrennt aus, ob du Aktivität, Schlaf oder Vitalwerte teilst.")
             }
 
+            Section {
+                Toggle("Kopfhörer und Lautstärke", isOn: Binding(get: { AudioRouteService.shared.share }, set: { AudioRouteService.shared.share = $0 }))
+                Toggle("Lied aus Apple Music", isOn: Binding(get: { AudioRouteService.shared.shareMusic }, set: { AudioRouteService.shared.shareMusic = $0 }))
+                if AudioRouteService.shared.musicDenied { Text("Bitte erlaube RJ Love in den iPhone-Einstellungen unter „Medien & Apple Music“.").font(.footnote).foregroundStyle(.orange) }
+                AudioDeviceCard(audio: AudioRouteService.shared.route, music: AudioRouteService.shared.music, name: appState.me?.displayName ?? "Du").listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            } header: { Text("Was ich höre") } footer: { Text("So sieht es beim anderen aus. iOS verrät Apps nur Art und Name des Geräts und das Lied nur bei Apple Music, nicht bei Spotify oder YouTube.") }
+
             case .permissions:
             Section {NavigationLink{PhoneDiagnosisView()}label:{Label("Diagnose beider iPhones",systemImage:"stethoscope")}} footer:{Text("Zeigt, was hier und beim anderen erlaubt ist und ob RJ Love im Hintergrund läuft.")}
             Section("Berechtigungen") {
@@ -167,6 +174,7 @@ struct ProfileSettingsDetailView: View {
             }
 
             case .storage:
+            Section("Auf diesem iPhone") { NavigationLink { ChatStorageView() } label: { Label("Chat-Medien automatisch aufräumen", systemImage: "sparkles") } }
             Section("Speicher") {
                 StorageSummaryView()
                 LabeledContent("Von dir belegt", value: ByteCountFormatter.string(fromByteCount: Int64(appState.storageUsedBytes), countStyle: .file))

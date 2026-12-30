@@ -1,0 +1,400 @@
+import SwiftUI
+
+struct ChatPage: Decodable {
+    let messages: [ChatMessage]
+    var replies: [ChatMessage]?
+    var hasOlder: Bool?
+    var hasNewer: Bool?
+    var more: Bool?
+    var reset: Bool?
+    let seq: Int
+    let serverTime: String
+    var typing: String?
+    var theme: ChatTheme?
+    var pinned: [String]?
+    var state: String?
+    var unread: Int?
+    enum CodingKeys: String, CodingKey {
+        case messages, replies, seq, more, reset, typing, theme, pinned, state, unread
+        case hasOlder = "has_older", hasNewer = "has_newer", serverTime = "server_time"
+    }
+}
+struct ChatFindings: Decodable { let messages: [ChatMessage]; let hasMore: Bool; enum CodingKeys: String, CodingKey { case messages; case hasMore = "has_more" } }
+private struct ChatAnswer: Decodable { let message: ChatMessage; let serverTime: String; enum CodingKeys: String, CodingKey { case message; case serverTime = "server_time" } }
+
+extension APIClient {
+    func chat<T: Decodable>(_ path: String = "", _ query: [String: String] = [:], as type: T.Type, session custom: URLSession? = nil) async throws -> T {
+        var call = try request(path: "/v1/chat" + path, method: "GET")
+        var parts = URLComponents(url: call.url!, resolvingAgainstBaseURL: false)!
+        parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        // A plus sign in a search would otherwise arrive as a space.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        call.url = parts.url
+        return try await execute(call, as: type)
+    }
+    func chatPost<T: Decodable>(_ path: String, _ body: [String: Any], as type: T.Type) async throws -> T {
+        try await execute(try request(path: "/v1/chat" + path, method: "POST", body: JSONSerialization.data(withJSONObject: body)), as: type)
+    }
+}
+
+/// One line of the conversation as it is drawn.
+struct ChatRow: Identifiable, Equatable {
+    enum Kind: Equatable { case day(Date), message }
+    let id: String
+    let kind: Kind
+    var message: ChatMessage?
+    var first = true
+    var last = true
+    var outgoing: Outgoing?
+    var status: String?
+    struct Outgoing: Equatable { var failure: String?; var hasFiles: Bool }
+}
+
+/// The conversation on this iPhone: a window into the history on the server.
+@MainActor @Observable final class ChatStore {
+    static let shared = ChatStore()
+    private(set) var rows: [ChatRow] = []
+    private(set) var hasOlder = false
+    private(set) var hasNewer = false
+    private(set) var loading = false
+    private(set) var online = true
+    private(set) var typing: String?
+    private(set) var theme = ChatTheme()
+    private(set) var pinned: [String] = []
+    private(set) var unread = 0
+    /// Counts what arrived while the reader was further up.
+    private(set) var arrivals = 0
+    private(set) var legacy = false
+    /// A full-screen effect to play now.
+    var effect: (id: String, name: String)?
+    var error: String?
+
+    @ObservationIgnored private(set) var messages: [ChatMessage] = []
+    @ObservationIgnored private var quoted: [String: ChatMessage] = [:]
+    @ObservationIgnored private var seq = 0
+    @ObservationIgnored private var state = ""
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var watchers = 0
+    @ObservationIgnored private weak var app: AppState?
+    @ObservationIgnored private var scope = ""
+    @ObservationIgnored private var clockOffset: TimeInterval = 0
+    @ObservationIgnored private var saver: Task<Void, Never>?
+    @ObservationIgnored private var paging = false
+    @ObservationIgnored private var lastTyping = Date.distantPast
+    @ObservationIgnored private var played: Set<String> = []
+    @ObservationIgnored private var generation = 0
+    static let editSeconds: TimeInterval = 3600
+
+    var me: String { app?.me?.id ?? "" }
+    /// Server time: a wrong clock on the iPhone neither extends nor shortens the hour.
+    var now: Date { .now.addingTimeInterval(clockOffset) }
+    func changeable(_ message: ChatMessage) -> Bool { !legacy && message.ownerID == me && !message.deleted && now.timeIntervalSince(message.date) < Self.editSeconds }
+    func message(_ id: String) -> ChatMessage? { messages.first { $0.id == id } ?? quoted[id] }
+    var isVisible: Bool { watchers > 0 }
+
+    // MARK: Lifecycle
+
+    /// Once per sign-in: brings back the last conversation at once, also without a connection.
+    func attach(_ app: AppState) {
+        self.app = app
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview"), !ProcessInfo.processInfo.arguments.contains("--ui-test-server") { if scope.isEmpty { scope = "preview"; loadPreview() }; return }
+        #endif
+        guard let profile = app.profile, let me = app.me?.id else { return }
+        let account = profile.baseURL + "|" + me
+        guard scope != account else { return }
+        reset(); scope = account
+        if let cached = ChatArchive.load(account) {
+            messages = cached.messages; seq = cached.seq; theme = cached.theme ?? ChatTheme(); pinned = cached.pinned; hasOlder = true
+            for message in cached.quoted { quoted[message.id] = message }
+        }
+        let sender = ChatSender.shared
+        sender.changed = { [weak self] in self?.rebuild() }
+        sender.sent = { [weak self] item, message in self?.arrived(item, message) }
+        sender.start()
+        rebuild()
+    }
+    private func reset() {
+        generation += 1
+        loop?.cancel(); loop = nil; saver?.cancel(); messages = []; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; hasOlder = false; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil
+    }
+    /// Signing out removes the copy on this iPhone, never anything on the server.
+    func signOut() { reset(); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
+
+    func appear(_ app: AppState) {
+        attach(app); watchers += 1
+        guard scope != "preview" else { rebuild(); return }
+        legacy = app.features != nil && app.features?.messengerEnabled != true
+        if legacy { adoptLegacy(); return }
+        if loop == nil { loop = Task { [weak self] in await self?.listen() } }
+    }
+    func disappear() {
+        watchers = max(0, watchers - 1)
+        guard watchers == 0 else { return }
+        loop?.cancel(); loop = nil; typing = nil
+        stopTyping()
+        if hasNewer { Task { await showNewest() } }
+    }
+    /// A short look without waiting, used by the regular sync so the chat is already there when it opens.
+    func refresh() async {
+        guard loop == nil, !scope.isEmpty, scope != "preview", app?.features?.messengerEnabled == true else { return }
+        _ = try? await pull(wait: 0)
+        ChatSender.shared.kick()
+    }
+    private func listen() async {
+        var failures = 0
+        while !Task.isCancelled {
+            do {
+                loading = messages.isEmpty
+                try await pull(wait: failures > 0 || seq == 0 ? 0 : 25)
+                if !online { ChatSender.shared.kick() }
+                online = true; loading = false; failures = 0
+            } catch {
+                if Task.isCancelled { return }
+                online = false; loading = false; typing = nil; failures += 1
+                try? await Task.sleep(for: .seconds(min(12, 1.5 * Double(failures))))
+            }
+        }
+    }
+    @discardableResult private func pull(wait: Int) async throws -> Bool {
+        guard let app else { return false }
+        let run = generation
+        if seq == 0 {
+            let page = try await app.api.chat("", ["limit": "50"], as: ChatPage.self)
+            guard run == generation else { return false }
+            messages = page.messages; hasOlder = page.hasOlder ?? false; hasNewer = false
+            absorb(page); return true
+        }
+        let page = try await app.api.chat("", ["after": String(seq), "wait": String(wait), "state": wait > 0 ? state : ""], as: ChatPage.self)
+        guard run == generation else { return false }
+        if page.reset == true { seq = 0; return try await pull(wait: 0) }
+        merge(page.messages, live: true); absorb(page)
+        if page.more == true { try await pull(wait: 0) }
+        return true
+    }
+    private func absorb(_ page: ChatPage, position: Bool = true) {
+        if let date = ChatClock.date(page.serverTime) { clockOffset = date.timeIntervalSinceNow }
+        for message in page.replies ?? [] { quoted[message.id] = message }
+        if position { seq = page.seq; state = page.state ?? "" }
+        withAnimation(.spring(duration: 0.35, bounce: 0.2)) { typing = page.typing }
+        let look = page.theme ?? ChatTheme()
+        if look != theme { withAnimation(.easeInOut(duration: 0.6)) { theme = look } }
+        pinned = page.pinned ?? pinned; unread = page.unread ?? unread
+        rebuild(); save()
+    }
+    private func merge(_ incoming: [ChatMessage], live: Bool) {
+        guard !incoming.isEmpty else { return }
+        var known = Dictionary(messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let oldest = messages.first, fresh = messages.last
+        for message in incoming {
+            if quoted[message.id] != nil { quoted[message.id] = message }
+            if let index = known[message.id] { if message.seq >= messages[index].seq { messages[index] = message } }
+            else if let oldest, message < oldest, hasOlder { continue }  // arrives with its page when somebody scrolls there
+            else if hasNewer, let fresh, fresh < message { arrivals += 1 }
+            else {
+                known[message.id] = messages.count; messages.append(message)
+                if live, message.ownerID != me, !message.deleted, isVisible { arrivals += 1; Haptics.impact(.soft); announce(message) }
+            }
+        }
+        messages.sort(by: <)
+    }
+    private func arrived(_ item: OutboxItem, _ message: ChatMessage) {
+        ChatMedia.shared.adopt(item, as: message)
+        merge([message], live: false); save()
+        if hasNewer { Task { await showNewest() } }
+    }
+
+    // MARK: Pages
+
+    func loadOlder() async {
+        guard hasOlder, !paging, !legacy, let app, let first = messages.first else { return }
+        paging = true; defer { paging = false }
+        let run = generation
+        guard let page = try? await app.api.chat("", ["before": first.id, "limit": "50"], as: ChatPage.self), run == generation, messages.first?.id == first.id else { return }
+        for message in page.replies ?? [] { quoted[message.id] = message }
+        let known = Set(messages.map(\.id))
+        messages = page.messages.filter { !known.contains($0.id) } + messages
+        hasOlder = page.hasOlder ?? false; rebuild()
+    }
+    func loadNewer() async {
+        guard hasNewer, !paging, let app, let last = messages.last else { return }
+        paging = true; defer { paging = false }
+        let run = generation
+        guard let page = try? await app.api.chat("", ["newer": last.id, "limit": "50"], as: ChatPage.self), run == generation else { return }
+        hasNewer = page.hasNewer ?? false; if !hasNewer { arrivals = 0 }
+        merge(page.messages, live: false); rebuild()
+    }
+    /// Makes a message visible that may be years away. Returns false when it no longer exists.
+    func bring(_ id: String) async -> Bool {
+        if messages.contains(where: { $0.id == id }) { return true }
+        guard let app, !legacy, let page = try? await app.api.chat("", ["around": id, "limit": "40"], as: ChatPage.self), page.messages.contains(where: { $0.id == id }) else { return false }
+        for message in page.replies ?? [] { quoted[message.id] = message }
+        messages = page.messages; hasOlder = page.hasOlder ?? false; hasNewer = page.hasNewer ?? false; rebuild()
+        return true
+    }
+    func showNewest() async {
+        guard let app, hasNewer, let page = try? await app.api.chat("", ["limit": "50"], as: ChatPage.self) else { return }
+        messages = page.messages; hasOlder = page.hasOlder ?? false; hasNewer = false; arrivals = 0; absorb(page, position: false)
+    }
+    func seenNewest() { if arrivals != 0, !hasNewer { arrivals = 0 } }
+
+    // MARK: Rows
+
+    private func rebuild() {
+        let sender = ChatSender.shared
+        var list: [(ChatMessage, ChatRow.Outgoing?)] = messages.map { ($0, nil) }
+        if !hasNewer {
+            let known = Set(messages.map(\.id))
+            for item in sender.items where !known.contains(item.id) { list.append((ChatMessage(id: item.id, ownerID: me, date: item.date.addingTimeInterval(clockOffset), payload: item.payload), .init(failure: item.failure, hasFiles: !item.files.isEmpty))) }
+        }
+        var result: [ChatRow] = []; result.reserveCapacity(list.count + 20)
+        let lastRead = list.last { $0.0.ownerID == me && !$0.0.deleted && $0.0.readAt != nil }?.0.id
+        let lastMine = list.last { $0.0.ownerID == me && !$0.0.deleted && $0.1 == nil }?.0
+        for (index, entry) in list.enumerated() {
+            let (message, outgoing) = entry
+            let before = index > 0 ? list[index - 1].0 : nil, after = index + 1 < list.count ? list[index + 1].0 : nil
+            let gap = before.map { message.date.timeIntervalSince($0.date) } ?? .infinity
+            let pause = gap > 1800 || (before.map { !Calendar.current.isDate($0.date, inSameDayAs: message.date) } ?? true)
+            if pause { result.append(ChatRow(id: "day-" + message.id, kind: .day(message.date))) }
+            let ends = after.map { $0.ownerID != message.ownerID || $0.date.timeIntervalSince(message.date) > 120 || !Calendar.current.isDate($0.date, inSameDayAs: message.date) } ?? true
+            var row = ChatRow(id: message.id, kind: .message, message: message, first: pause || before?.ownerID != message.ownerID || gap > 120, last: ends, outgoing: outgoing)
+            if message.id == lastRead, let read = message.readAt.flatMap(ChatClock.date) { row.status = "Gelesen " + Self.when(read) }
+            else if message.id == lastMine?.id { row.status = message.deliveredAt != nil ? "Zugestellt" : "Gesendet" }
+            result.append(row)
+        }
+        if result != rows { rows = result }
+    }
+    static func when(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(date) { return time }
+        if Calendar.current.isDateInYesterday(date) { return "gestern, " + time }
+        return date.formatted(.dateTime.day().month().hour().minute())
+    }
+
+    // MARK: Sending and changing
+
+    func send(_ payload: ChatPayload, drafts: [ChatDraft] = []) {
+        if legacy { Task { await sendLegacy(payload, drafts) }; return }
+        #if DEBUG
+        if scope == "preview" { messages.append(ChatMessage(id: UUID().uuidString, ownerID: me, date: .now, payload: payload)); rebuild(); if let name = payload.effect { effect = (UUID().uuidString, name) }; return }
+        #endif
+        do {
+            let item = try ChatSender.shared.add(payload, drafts: drafts)
+            lastTyping = .distantPast
+            if let name = payload.effect { played.insert(item.id); if ChatEffect(rawValue: name)?.fullScreen == true { effect = (item.id, name) } }
+            if !item.files.isEmpty { ChatUploadKeeper.shared.keepAlive() }
+        } catch { self.error = "Die Nachricht konnte nicht vorbereitet werden: " + error.localizedDescription }
+    }
+    private func change(_ call: () async throws -> ChatAnswer) async -> Bool {
+        do { let answer = try await call(); withAnimation(.spring(duration: 0.4, bounce: 0.25)) { merge([answer.message], live: false); rebuild() }; save(); return true }
+        catch { self.error = error.localizedDescription; Haptics.warning(); return false }
+    }
+    func edit(_ message: ChatMessage, text: String) async -> Bool { guard let app else { return false }; return await change { try await app.api.chatPost("/messages/\(message.id)/edit", ["text": text], as: ChatAnswer.self) } }
+    func delete(_ message: ChatMessage) async -> Bool {
+        guard let app else { return false }
+        if legacy { return await app.deleteRecord(SharedRecord(id: message.id, kind: .chat, ownerID: message.ownerID, payload: RecordPayload(), createdAt: message.createdAt, updatedAt: message.updatedAt)) }
+        let done = await change { try await app.api.execute(try app.api.request(path: "/v1/chat/messages/\(message.id)", method: "DELETE"), as: ChatAnswer.self) }
+        if done { ChatMedia.shared.forget(message) }
+        return done
+    }
+    func react(_ message: ChatMessage, _ emoji: String?) {
+        guard let app, !legacy, let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        // Visible at once; the server's answer replaces it.
+        withAnimation(.spring(duration: 0.4, bounce: 0.45)) {
+            messages[index].reactions.removeAll { $0.userID == me }
+            if let emoji { messages[index].reactions.append(ChatReaction(userID: me, emoji: emoji)) }
+            rebuild()
+        }
+        Haptics.impact(.light)
+        guard scope != "preview" else { return }
+        Task {
+            let done = await change { try await app.api.chatPost("/messages/\(message.id)/react", ["emoji": emoji ?? NSNull()], as: ChatAnswer.self) }
+            if !done, let index = messages.firstIndex(where: { $0.id == message.id }) { messages[index].reactions = message.reactions; rebuild() }
+        }
+    }
+    func pin(_ message: ChatMessage, _ on: Bool) async { guard let app else { return }; if await change({ try await app.api.chatPost("/messages/\(message.id)/pin", ["pinned": on], as: ChatAnswer.self) }) { pinned.removeAll { $0 == message.id }; if on { pinned.insert(message.id, at: 0) } } }
+    func setTheme(_ value: ChatTheme) async -> Bool {
+        guard let app else { return false }
+        let old = theme
+        withAnimation(.easeInOut(duration: 0.4)) { theme = value }
+        guard scope != "preview" else { return true }
+        do {
+            guard let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] else { return false }
+            struct Answer: Decodable { let theme: ChatTheme? }
+            theme = try await app.api.chatPost("/theme", body, as: Answer.self).theme ?? value; save(); return true
+        } catch { theme = old; self.error = error.localizedDescription; return false }
+    }
+    func readThrough() async {
+        guard let app, !legacy, isVisible, UIApplication.shared.applicationState == .active, !hasNewer, let last = messages.last(where: { $0.ownerID != me && !$0.deleted }), last.readAt == nil else { return }
+        for message in messages where message.ownerID != me && message.payload.autoplay == true { UserDefaults.standard.set(true, forKey: "rjlove.opened." + message.id) }
+        struct Answer: Decodable { let read: Int }
+        if (try? await app.api.chatPost("/read", ["through": last.id], as: Answer.self)) != nil { unread = 0 }
+    }
+    func type(_ kind: String = "text") {
+        guard let app, !legacy, scope != "preview", Date.now.timeIntervalSince(lastTyping) > 3 else { return }
+        lastTyping = .now
+        Task { _ = try? await app.api.chatPost("/typing", ["active": true, "kind": kind], as: EmptyResponse.self) }
+    }
+    func stopTyping() {
+        guard let app, !legacy, lastTyping != .distantPast else { return }
+        lastTyping = .distantPast
+        Task { _ = try? await app.api.chatPost("/typing", ["active": false], as: EmptyResponse.self) }
+    }
+
+    // MARK: Effects
+
+    private func announce(_ message: ChatMessage) {
+        guard let name = message.payload.effect, ChatEffect(rawValue: name)?.fullScreen == true, !played.contains(message.id) else { return }
+        played.insert(message.id); effect = (message.id, name)
+    }
+    /// After opening the chat: the newest unread effect plays once.
+    func greet() { if let message = messages.suffix(12).last(where: { $0.ownerID != me && $0.readAt == nil && $0.payload.effect != nil && !$0.deleted }) { announce(message) } }
+
+    // MARK: Older servers
+
+    private func adoptLegacy() {
+        guard let app else { return }
+        messages = app.records.filter { $0.kind == .chat }.compactMap { record in
+            guard let data = try? JSONEncoder().encode(record), var message = try? JSONDecoder().decode(ChatMessage.self, from: data) else { return nil }
+            message.hasPoster = record.payload.posterBase64 != nil
+            if let id = message.payload.items.first?.assetID, let poster = record.payload.posterBase64.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: poster) { ChatMedia.shared.keep(image, for: id) }
+            return message
+        }.sorted(by: <)
+        hasOlder = false; rebuild()
+    }
+    private func sendLegacy(_ payload: ChatPayload, _ drafts: [ChatDraft]) async {
+        guard let app else { return }
+        guard drafts.isEmpty, payload.place == nil else { error = "Anhänge brauchen das neue Server-Update 12.0.0."; return }
+        var old = RecordPayload(text: payload.text); old.referenceID = payload.referenceID; old.notificationPriority = payload.notificationPriority
+        if await app.saveRecord(kind: .chat, payload: old) != nil { adoptLegacy() }
+    }
+
+    private func save() {
+        guard scope != "preview", !hasNewer else { return }
+        saver?.cancel()
+        saver = Task { try? await Task.sleep(for: .seconds(0.8)); guard !Task.isCancelled else { return }
+            let recent = Array(messages.suffix(250)), needed = Set(recent.compactMap(\.payload.replyTo))
+            ChatArchive.save(.init(scope: scope, messages: recent, quoted: quoted.values.filter { needed.contains($0.id) }, seq: seq, theme: theme, pinned: pinned)) }
+    }
+    #if DEBUG
+    func loadPreview() { let sample = ChatSamples.make(); messages = sample.messages; theme = sample.theme; typing = ProcessInfo.processInfo.arguments.contains("--typing") ? "text" : nil; pinned = sample.pinned; rebuild() }
+    #endif
+}
+
+/// The last messages for reading without a connection.
+enum ChatArchive {
+    struct Content: Codable, Sendable { let scope: String; let messages: [ChatMessage]; let quoted: [ChatMessage]; let seq: Int; let theme: ChatTheme?; let pinned: [String] }
+    private static let queue = DispatchQueue(label: "de.rj.love.chat-archive", qos: .utility)
+    private static var file: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("RJLove/chat-v1.json") }
+    static func load(_ scope: String) -> Content? {
+        guard let data = try? Data(contentsOf: file), let content = try? JSONDecoder().decode(Content.self, from: data), content.scope == scope else { return nil }
+        return content
+    }
+    static func save(_ content: Content) {
+        queue.async {
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(content).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+    static func clear() { queue.sync { try? FileManager.default.removeItem(at: file) } }
+}

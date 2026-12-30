@@ -88,6 +88,13 @@ struct RadioVolumeView: View {
                     Toggle("\(name) darf meine Lautstärke ändern", isOn: $volume.partnerMayChange)
                 }
                 Section {
+                    Toggle("Bei Bluetooth leiser", isOn: $volume.limitsBluetooth)
+                    if volume.limitsBluetooth { HStack { Text("Höchstens").foregroundStyle(.secondary); level($volume.bluetoothLimit) } }
+                } header: { Label("Kopfhörer & Bluetooth", systemImage: "airpods.pro") } footer: { Text("Gilt für jeden Funkspruch, der bei dir über AirPods, andere Kopfhörer oder ein Bluetooth-Gerät ankommt. Danach ist deine Lautstärke wieder wie vorher.") }
+                Section {
+                    if let audio = app.partner?.presence?.audio, audio.bluetooth {
+                        Label(audio.limitOn == false ? "\(name) hört gerade über \(audio.name ?? audio.title)" : "\(name) hört über \(audio.name ?? audio.title) · höchstens \(Int(((audio.limit ?? 0.4) * 100).rounded())) %", systemImage: audio.symbol).font(.footnote).foregroundStyle(LovePalette.violet)
+                    }
                     if radio.server?.partnerVolumeLocked == true { Label("\(name) stellt die Lautstärke lieber selbst ein.", systemImage: "lock.fill").foregroundStyle(.secondary) }
                     else {
                         level($partner)
@@ -95,12 +102,12 @@ struct RadioVolumeView: View {
                         if changed { Label("Gilt ab dem nächsten Funkspruch", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.footnote) }
                         if let error = radio.error { Text(error).foregroundStyle(.orange).font(.footnote) }
                     }
-                } header: { Text("Bei \(name)") } footer: { Text("RJ Love stellt das iPhone nur für den Funkspruch lauter und danach wieder zurück. Mit Kopfhörern bleibt die Lautstärke unverändert, damit nichts in den Ohren wehtut.") }
+                } header: { Text("Bei \(name)") } footer: { Text("RJ Love stellt das iPhone nur für den Funkspruch lauter und danach wieder zurück. Mit Kopfhörern wird nie lauter gestellt, damit nichts in den Ohren wehtut.") }
             }
             .navigationTitle("Lautstärke").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .onAppear { radio.error = nil; partner = radio.server?.partnerVolume ?? 0.8 }
-            .onDisappear { Task { await radio.shareVolume() } }
+            .onDisappear { AudioRouteService.shared.refresh(); Task { await radio.shareVolume() } }
         }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
     }
     private func level(_ value: Binding<Double>) -> some View {

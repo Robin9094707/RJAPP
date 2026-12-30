@@ -189,6 +189,9 @@ final class AppState {
         await liveActivity.tidy(recording:studio.mode == .recording,searching:nearby.running)
         liveActivity.restorePushObservers()
         deviceStatus.start()
+        AudioRouteService.shared.changed = { [weak self] in self?.queuePresenceUpload(force: true) }
+        AudioRouteService.shared.start()
+        Task { await ChatMedia.shared.tidy() }
         location.start()
         await notifications.refreshStatus()
         if notifications.authorizationStatus == .authorized ||
@@ -227,6 +230,7 @@ final class AppState {
         if !EveningPlaylistService.shared.active,!radio {VoiceNoteService.shared.stop()}
         pollTask?.cancel()
         pollTask = nil
+        ChatUploadKeeper.shared.briefly()
         BackgroundRefreshCoordinator.shared.schedule()
     }
 
@@ -308,6 +312,7 @@ final class AppState {
         lastSync = nil
         pollTask?.cancel()
         AppCache.clear()
+        ChatStore.shared.signOut()
         LoveNotesService.shared.reset()
         WidgetSharedStore.clearPendingThoughts()
         WidgetSharedStore.saveSnapshot(WidgetSnapshot())
@@ -373,6 +378,7 @@ final class AppState {
             await updateLiveActivity()
             guard revision == sessionRevision else { return false }
             persistCache()
+            shareAccess(); ChatStore.shared.attach(self); await ChatStore.shared.refresh()
             if health.sharingEnabled, Date.now.timeIntervalSince(lastHealthRefresh)>60 { await health.refresh(); lastHealthRefresh = .now }
             queuePresenceUpload(force: true)
             await PlannerService.shared.reconcile(app: self)
@@ -609,6 +615,9 @@ final class AppState {
             payload.healthUpdatedAt = health.lastUpdated?.rjISO8601
         }
         payload.focused = FocusService.shared.refresh()
+        AudioRouteService.shared.refresh()
+        if AudioRouteService.shared.share { payload.audio = AudioRouteService.shared.route }
+        payload.music = AudioRouteService.shared.music
         payload.appState = UIApplication.shared.applicationState == .active ? "foreground":"background"
         payload.statusMessage = statusMessage
         payload.deviceName = UIDevice.current.model
@@ -735,6 +744,11 @@ final class AppState {
         if let index = records.firstIndex(where: { $0.id == requestID }) { records[index].payload.completed = true }
         persistCache()
     }
+    /// Lets "Teilen" send from other apps with this sign-in.
+    private func shareAccess() {
+        guard let profile, let me, let token = KeychainStore.get(Self.tokenKey) else { return }
+        ChatAccess.save(.init(base: profile.baseURL, token: token, userID: me.id))
+    }
     func markOpened(_ record: SharedRecord) async {
         UserDefaults.standard.set(true,forKey:"rjlove.opened."+record.id)
         try? await api.markOpened(id:record.id)
@@ -797,7 +811,7 @@ final class AppState {
             homeLayout = preferences.dashboard; homeRevision = preferences.revision
         }
         if let cached = AppCache.load(matching: profile) {
-            apply(cached)
+            apply(cached); ChatStore.shared.attach(self)
         }
         phase = .authenticated
         connectionMessage = lastSync == nil ? "Gespeicherte Sitzung" : "Offline-Daten geladen · synchronisiere …"
@@ -1000,7 +1014,7 @@ final class AppState {
             selectedTab = .moments; experienceSection = .farts
             quickFartRecording = false; showingFartRecorder = true
         case "funk", "radio": openRadio()
-        case "messenger": selectedTab = .together
+        case "messenger": notificationDestination = NotificationRoute(url: URL(string: "rjlove://open?target=chat")!)
         case "settings", "health": selectedTab = .home; showingProfile=true
         case "countdowns": selectedTab = .home;showingCountdowns=true
         case "partner": selectedTab = .home;showingPartnerProfile=true

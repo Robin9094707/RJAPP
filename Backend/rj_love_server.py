@@ -3688,6 +3688,7 @@ class ChatService:
         where = {"media": "(" + has("'image','video','live','gif'") + " OR (json_extract(payload,'$.attachments') IS NULL AND json_extract(payload,'$.media_kind') IN ('image','video','live')))",
                  "files": has("'file'"), "links": "(json_extract(payload,'$.text') LIKE '%http://%' OR json_extract(payload,'$.text') LIKE '%https://%')",
                  "audio": "(" + has("'audio'") + " OR (json_extract(payload,'$.attachments') IS NULL AND json_extract(payload,'$.media_kind')='audio'))",
+                 "stickers": has("'sticker'"),
                  "places": "json_extract(payload,'$.place') IS NOT NULL", "pinned": "id IN (SELECT record_id FROM chat_pins)"}.get(kind)
         if not where: raise APIError(400, "invalid_kind", "Diese Sammlung gibt es nicht.")
         offset = RJLoveRequestHandler._page_number(query, "offset", 0, 1000000)
@@ -3755,7 +3756,7 @@ class ChatService:
                 payload.pop("reply_to"); raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
             for asset_id in payload.get("asset_ids", []):
                 asset = db.execute("SELECT * FROM assets WHERE id=? AND ready=1", (asset_id,)).fetchone()
-                if not asset or (asset["owner_id"] != user_id and not (payload.get("forwarded") and handler._asset_shared(db, asset_id, user_id))):
+                if not asset or (asset["owner_id"] != user_id and not handler._asset_shared(db, asset_id, user_id)):
                     raise APIError(409, "attachment_missing", "Ein Anhang ist noch nicht vollständig auf dem Server.")
             self.app.enforce_quota(user_id, size, 0, db)
             db.execute("INSERT INTO records(id,kind,owner_id,payload,size_bytes,created_at,updated_at,deleted_at) VALUES(?,'chat',?,?,?,?,?,NULL)", (record_id, user_id, raw, size, now, now))

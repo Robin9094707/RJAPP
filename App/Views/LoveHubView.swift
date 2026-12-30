@@ -58,7 +58,7 @@ struct LoveHubView: View {
         }
     }
 
-    private var chatContent: some View { MessengerView() }
+    private var chatContent: some View { MessengerView(embedded: true) }
     private var question: String {
         let questions = ["Welcher kleine Moment mit mir macht dich glücklich?", "Was möchtest du dieses Jahr mit mir erleben?", "Wobei kann ich dich gerade unterstützen?", "Was war heute dein schönster Gedanke?", "Welchen Ort würdest du mir gern zeigen?", "Wann fühlst du dich mir besonders nah?", "Worauf freust du dich bei unserem nächsten Treffen?"]
         let day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0

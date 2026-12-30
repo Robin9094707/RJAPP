@@ -203,7 +203,7 @@ final class RadioPlayback {
         engine.connect(limiter, to: engine.mainMixerNode, format: RadioCodec.pcm)
     }
     /// Decibels added before the limiter.
-    var boost: Float = 0 { didSet { AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, min(24, max(0, boost)), 0) } }
+    var boost: Float = 0 { didSet { AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, min(24, max(-40, boost)), 0) } }
     func activate(volume: Float) throws {
         var failure: Error?
         let problem = RJCatching {

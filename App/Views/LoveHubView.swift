@@ -37,7 +37,7 @@ struct LoveHubView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: section)
-        .background(LoveBackground()).navigationTitle("Nur wir zwei").navigationBarTitleDisplayMode(.large)
+        .background(LoveBackground()).navigationTitle("Nur wir zwei").navigationBarTitleDisplayMode(section == .chat ? .inline : .large)
         .toolbar {
             ToolbarItem(placement:.principal){NavigationLink{EveningRitualView()}label:{Label("Unser Ritual",systemImage:"moon.stars.fill").font(.caption.bold())}}
             ToolbarItem(placement: .topBarLeading) {

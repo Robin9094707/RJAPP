@@ -15,7 +15,10 @@ import SwiftUI
 struct BubbleShape: Shape {
     let mine: Bool
     var tail = true
-    func path(in r: CGRect) -> Path {
+    /// Pictures are drawn this much wider so that the tail shows the picture too.
+    var bleed: CGFloat = 0
+    func path(in full: CGRect) -> Path {
+        let r = CGRect(x: full.minX + (mine ? 0 : bleed), y: full.minY, width: max(0, full.width - bleed), height: full.height)
         let radius = min(18.5, r.height / 2)
         var path = Path(roundedRect: r, cornerRadius: radius, style: .continuous)
         guard tail else { return path }
@@ -300,12 +303,13 @@ private struct ChatPictures: View {
     let mine: Bool
     let tail: Bool
     let actions: ChatActions
+    private var bleed: CGFloat { tail ? 7 : 0 }
     private var pictures: [(Int, ChatAttachment)] { Array(items.enumerated()).filter(\.element.visual).map { ($0.offset, $0.element) } }
     var body: some View {
         let list = pictures
         if list.count == 1 {
             let (index, item) = list[0], ratio = item.ratio, width = min(256, 320 * ratio)
-            tile(index, item).frame(width: width, height: width / ratio).clipShape(BubbleShape(mine: mine, tail: tail))
+            tile(index, item).frame(width: width + bleed, height: width / ratio).clipShape(BubbleShape(mine: mine, tail: tail, bleed: bleed)).padding(mine ? .trailing : .leading, -bleed)
         } else {
             let shown = Array(list.prefix(4)), rest = list.count - shown.count
             VStack(spacing: 2.5) {
@@ -317,7 +321,7 @@ private struct ChatPictures: View {
                         }
                     }
                 }
-            }.frame(width: 260).clipShape(BubbleShape(mine: mine, tail: tail))
+            }.frame(width: 260 + bleed).clipShape(BubbleShape(mine: mine, tail: tail, bleed: bleed)).padding(mine ? .trailing : .leading, -bleed)
         }
     }
     private func tile(_ index: Int, _ item: ChatAttachment) -> some View {
@@ -401,7 +405,7 @@ private struct ChatPlaceCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack { Rectangle().fill(.quaternary); if let image { Image(uiImage: image).resizable().scaledToFill() }; Image(systemName: "mappin.circle.fill").font(.system(size: 34)).foregroundStyle(.white, LovePalette.pink).shadow(radius: 4).offset(y: -8) }.frame(width: 252, height: 142).clipped()
                 VStack(alignment: .leading, spacing: 2) { Text(place.name?.isEmpty == false ? place.name! : "Standort").font(.subheadline.weight(.semibold)).lineLimit(1); if let address = place.address, !address.isEmpty { Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading) } }.padding(.horizontal, 13).padding(.vertical, 9)
-            }.frame(width: 252, alignment: .leading).background(Color.chatTheirs).clipShape(BubbleShape(mine: mine, tail: tail))
+            }.frame(width: 252, alignment: .leading).background { BubbleShape(mine: mine, tail: tail).fill(Color.chatTheirs) }.clipShape(BubbleShape(mine: mine, tail: tail))
         }.buttonStyle(.plain).accessibilityLabel("Standort: \(place.name ?? ""). In Karten öffnen")
             .task(id: scheme) {
                 let options = MKMapSnapshotter.Options(); options.size = CGSize(width: 252, height: 142)

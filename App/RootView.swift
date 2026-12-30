@@ -45,6 +45,9 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-planner") {NavigationStack{PlannerView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-media-composer") {MediaComposer(media:PreviewFixtures.media(),kind:.moment)}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-messenger") {NavigationStack{MessengerView()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-lovehub") {NavigationStack{LoveHubView()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-sharing") {NavigationStack{ProfileSettingsDetailView(section:.sharing)}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-storage") {NavigationStack{ChatStorageView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-setup") {SetupJourneyView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-health") {NavigationStack{HealthDashboardView()}}
                 else {MainTabView()}

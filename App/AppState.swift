@@ -165,6 +165,12 @@ final class AppState {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--preview") { return }
         #endif
+        #if DEBUG
+        if let entry = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-login=") }) {
+            let parts = entry.dropFirst(12).split(separator: "|").map(String.init)
+            if parts.count == 3, profile?.username != parts[1] || phase != .authenticated { await login(server: parts[0], username: parts[1], password: parts[2]) }
+        }
+        #endif
         if phase == .restoring { restoreSession() }
         acceptQuickCaptureRequest()
         guard UIApplication.shared.applicationState == .active, !activating else { return }

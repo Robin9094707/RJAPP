@@ -89,9 +89,9 @@ final class APIClient: @unchecked Sendable {
         return request
     }
 
-    func execute<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
+    func execute<T: Decodable>(_ request: URLRequest, as type: T.Type, over custom: URLSession? = nil) async throws -> T {
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await (custom ?? session).data(for: request)
             guard let http = response as? HTTPURLResponse else { throw APIClientError.invalidResponse }
             guard (200..<300).contains(http.statusCode) else {
                 if http.statusCode == 426 {

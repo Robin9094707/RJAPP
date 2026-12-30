@@ -30,7 +30,7 @@ extension APIClient {
         // A plus sign in a search would otherwise arrive as a space.
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         call.url = parts.url
-        return try await execute(call, as: type)
+        return try await execute(call, as: type, over: custom)
     }
     func chatPost<T: Decodable>(_ path: String, _ body: [String: Any], as type: T.Type) async throws -> T {
         try await execute(try request(path: "/v1/chat" + path, method: "POST", body: JSONSerialization.data(withJSONObject: body)), as: type)
@@ -83,6 +83,8 @@ struct ChatRow: Identifiable, Equatable {
     @ObservationIgnored private var lastTyping = Date.distantPast
     @ObservationIgnored private var played: Set<String> = []
     @ObservationIgnored private var generation = 0
+    /// The server answers this line only when something happens, so it may stay silent for 25 seconds. A dead connection is reported at once.
+    private static let line: URLSession = { let setup = URLSessionConfiguration.default; setup.timeoutIntervalForRequest = 40; setup.timeoutIntervalForResource = 60; setup.waitsForConnectivity = false; return URLSession(configuration: setup) }()
     static let editSeconds: TimeInterval = 3600
 
     var me: String { app?.me?.id ?? "" }
@@ -160,12 +162,12 @@ struct ChatRow: Identifiable, Equatable {
         guard let app else { return false }
         let run = generation
         if seq == 0 {
-            let page = try await app.api.chat("", ["limit": "50"], as: ChatPage.self)
+            let page = try await app.api.chat("", ["limit": "50"], as: ChatPage.self, session: Self.line)
             guard run == generation else { return false }
             messages = page.messages; hasOlder = page.hasOlder ?? false; hasNewer = false
             absorb(page); return true
         }
-        let page = try await app.api.chat("", ["after": String(seq), "wait": String(wait), "state": wait > 0 ? state : ""], as: ChatPage.self)
+        let page = try await app.api.chat("", ["after": String(seq), "wait": String(wait), "state": wait > 0 ? state : ""], as: ChatPage.self, session: Self.line)
         guard run == generation else { return false }
         if page.reset == true { seq = 0; return try await pull(wait: 0) }
         merge(page.messages, live: true); absorb(page)
@@ -190,7 +192,7 @@ struct ChatRow: Identifiable, Equatable {
             if quoted[message.id] != nil { quoted[message.id] = message }
             if let index = known[message.id] { if message.seq >= messages[index].seq { messages[index] = message } }
             else if let oldest, message < oldest, hasOlder { continue }  // arrives with its page when somebody scrolls there
-            else if hasNewer, let fresh, fresh < message { arrivals += 1 }
+            else if live, hasNewer, let fresh, fresh < message { arrivals += 1 }
             else {
                 known[message.id] = messages.count; messages.append(message)
                 if live, message.ownerID != me, !message.deleted, isVisible { arrivals += 1; Haptics.impact(.soft); announce(message) }
@@ -200,8 +202,7 @@ struct ChatRow: Identifiable, Equatable {
     }
     private func arrived(_ item: OutboxItem, _ message: ChatMessage) {
         ChatMedia.shared.adopt(item, as: message)
-        merge([message], live: false); save()
-        if hasNewer { Task { await showNewest() } }
+        if hasNewer { Task { await showNewest() } } else { merge([message], live: false); save() }
     }
 
     // MARK: Pages

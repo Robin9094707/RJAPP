@@ -142,9 +142,18 @@ import UniformTypeIdentifiers
     /// Removes the copies nobody has looked at for the longest time, until everything fits again.
     func tidy(all: Bool = false) async {
         let limit = all ? 0 : automatic ? Int64(limitMB) << 20 : .max
-        usedBytes = await Task.detached(priority: .utility) { Self.sweep(limit: limit) }.value
+        let old = automatic || all
+        usedBytes = await Task.detached(priority: .utility) { if old { Self.leftovers() }; return Self.sweep(limit: limit) }.value
     }
     func clear() { memory.removeAllObjects(); Task { await tidy(all: true) } }
+    /// Copies a closed app left behind while choosing or sharing something. Nothing older than two days is still in use.
+    nonisolated static func leftovers(in folder: URL = FileManager.default.temporaryDirectory, now: Date = .now) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .creationDateKey])) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("teilen-") || UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil {
+            let facts = try? file.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
+            if let newest = [facts?.contentModificationDate, facts?.creationDate].compactMap({ $0 }).max(), now.timeIntervalSince(newest) > 172800 { try? FileManager.default.removeItem(at: file) }
+        }
+    }
     nonisolated static func sweep(limit: Int64, folders: [URL]? = nil) -> Int64 {
         let places = folders ?? [folder, FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("group-voice")]
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .totalFileAllocatedSizeKey, .fileSizeKey]

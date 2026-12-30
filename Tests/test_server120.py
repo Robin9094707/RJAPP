@@ -134,6 +134,17 @@ class Server120Tests(unittest.TestCase):
         self.assertEqual(self.raw(f'/v1/assets/{asset}', 0)[0], 200)
         self.assertFalse(self.call('/v1/chat', 0)['messages'][-1].get('deleted'), second)
 
+    def test_stickers_are_collected_and_used_by_both(self):
+        asset = self.upload(0, JPEG * 60, name='sticker.png'); item = [{'asset_id': asset, 'kind': 'sticker'}]
+        # Nobody can send a file the other one has not shared yet.
+        self.assertEqual(self.error('/v1/chat/messages', 1, 'POST', {'id': str(uuid.uuid4()), 'attachments': item}), 409)
+        first = self.say(0, attachments=item)['id']
+        self.assertEqual([m['id'] for m in self.call('/v1/chat/shared?kind=stickers', 1)['messages']], [first])
+        self.assertEqual(self.call('/v1/chat/shared?kind=media', 1)['messages'], [])
+        self.say(1, attachments=item)
+        self.call(f'/v1/chat/messages/{first}', 0, 'DELETE')
+        self.assertEqual(self.raw(f'/v1/assets/{asset}', 0)[0], 200)
+
     def test_reactions_replies_pins_search_and_typing(self):
         question = self.say(0, 'Kommst du über Köln?')['id']; answer = self.say(1, 'Ja', reply_to=question)
         self.assertEqual(answer['payload']['reply_to'], question)

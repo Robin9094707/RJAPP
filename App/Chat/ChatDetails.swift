@@ -81,11 +81,12 @@ struct ChatSearchView: View {
     @State private var found: [ChatMessage] = []
     @State private var more = false
     @State private var searched = false
+    @State private var typing = true
     var body: some View {
         NavigationStack {
             List { ForEach(found) { message in Button { jump(message.id) } label: { ChatResultRow(message: message, name: app.partner?.displayName ?? "Schatzi") }.buttonStyle(.plain) }; if more { Button("Mehr laden") { Task { await load(from: found.count) } } } }.listStyle(.plain)
                 .overlay { if found.isEmpty { if searched { ContentUnavailableView.search(text: text) } else { ContentUnavailableView("Im ganzen Verlauf suchen", systemImage: "magnifyingglass", description: Text("Auch in Nachrichten, die nicht auf diesem iPhone liegen.")) } } }
-                .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Wörter oder Dateinamen").navigationTitle("Suchen").navigationBarTitleDisplayMode(.inline)
+                .searchable(text: $text, isPresented: $typing, placement: .navigationBarDrawer(displayMode: .always), prompt: "Wörter oder Dateinamen").navigationTitle("Suchen").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
                 .task(id: text) { guard text.trimmingCharacters(in: .whitespaces).count > 1 else { found = []; searched = false; more = false; return }; try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { await load(from: 0) } }
         }

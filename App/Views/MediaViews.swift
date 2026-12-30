@@ -105,7 +105,7 @@ struct VoiceComposerView:View {
     @State private var saving=false
     private var voice:VoiceNoteService{.shared}
     var body:some View {NavigationStack{ScrollView{VStack(spacing:24){
-        Image(systemName:"waveform.and.heart").font(.system(size:70)).foregroundStyle(LovePalette.pink.gradient)
+        Image(systemName:"heart.fill").font(.system(size:70)).foregroundStyle(LovePalette.pink.gradient)
         Text("Deine Stimme. Ihr Lächeln.").font(.system(size:30,weight: .bold, design: .rounded)).multilineTextAlignment(.center)
         Text(String(format:"%.1f s",voice.duration)).font(.system(size:40,weight:.light,design:.rounded)).monospacedDigit()
         ProgressView(value:voice.level).tint(LovePalette.pink)

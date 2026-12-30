@@ -55,15 +55,16 @@ struct ChatHeader: View {
                 VStack(spacing: 5) {
                     if compact { HStack(spacing: 9) { avatar(line.date, 34); VStack(alignment: .leading, spacing: 1) { title; place(line.date) } } }
                     else { avatar(line.date, 54); VStack(spacing: 1) { title; place(line.date) }.padding(.horizontal, 15).padding(.vertical, 6).glassEffect(.regular.interactive(), in: Capsule()).padding(.top, -11) }
-                    ChatStatusStrip(presence: presence, activity: app.partner.flatMap { app.activity[$0.id] }, typing: typing, now: line.date)
+                    if hasStatus(line.date) { ChatStatusStrip(presence: presence, activity: app.partner.flatMap { app.activity[$0.id] }, typing: typing, now: line.date) }
+                    if !online { Label("Keine Verbindung", systemImage: "wifi.slash").font(.caption2.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 11).padding(.vertical, 5).background(.thinMaterial, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) }
                 }
             }.buttonStyle(.plain)
         }
         .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
-        .overlay(alignment: .bottom) { if !online { Label("Keine Verbindung · du siehst die letzten Nachrichten", systemImage: "wifi.slash").font(.caption2.weight(.semibold)).padding(.horizontal, 11).padding(.vertical, 5).glassEffect(.regular.tint(.orange.opacity(0.35)), in: Capsule()).offset(y: 28).transition(.move(edge: .top).combined(with: .opacity)) } }
         .animation(.easeOut(duration: 0.25), value: online)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Öffnet Profil, Karte und gemeinsame Medien").accessibilityIdentifier("chat-header")
     }
+    private func hasStatus(_ now: Date) -> Bool { typing != nil || presence?.batteryLevel != nil || presence?.networkType != nil || app.partner.flatMap { app.activity[$0.id]?.foregroundAt } != nil }
     private func avatar(_ now: Date, _ size: CGFloat) -> some View {
         let active = app.partner.flatMap { app.activity[$0.id] }?.recentlyActive(at: now) == true
         return PartnerAvatar(name: name, size: size)
@@ -72,7 +73,7 @@ struct ChatHeader: View {
     private var title: some View { HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) } }
     @ViewBuilder private func place(_ now: Date) -> some View {
         if presence?.locationSharing == true, let place = ChatWhereabouts.shared.place, let date = presence?.locationTimestamp?.rjDate {
-            HStack(spacing: 3) { Image(systemName: "location.fill").font(.system(size: 8)); Text(place).lineLimit(1); Text("· " + ChatWhereabouts.age(date, now: now)).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText()) }.font(.caption2.weight(.medium)).frame(maxWidth: 270)
+            HStack(spacing: 3) { Image(systemName: "location.fill").font(.system(size: 8)); Text(place).lineLimit(1); Text("· " + ChatWhereabouts.age(date, now: now)).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText()) }.font(.caption2.weight(.medium)).frame(maxWidth: 270, alignment: compact ? .leading : .center)
         } else { Text(presence?.locationSharing == true ? "Standort wird gesucht …" : "Standort nicht geteilt").font(.caption2).foregroundStyle(.secondary) }
     }
 }

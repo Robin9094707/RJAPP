@@ -16,6 +16,8 @@ struct MessengerView: View {
     @State private var position = ScrollPosition(idType: String.self)
     @State private var atBottom = true
     @State private var settled = false
+    @State private var edge = Edge.none
+    private enum Edge { case none, top, bottom }
     @State private var highlighted: String?
     @State private var held: Held?
     private struct Held: Identifiable { let row: ChatRow; let frame: CGRect; var id: String { row.id } }
@@ -36,8 +38,10 @@ struct MessengerView: View {
     var body: some View {
         conversation
             .background { ChatBackdrop(theme: store.theme).ignoresSafeArea() }
+            .overlay { if model.menu { Color.black.opacity(0.08).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.28)) { model.menu = false } }.transition(.opacity).accessibilityHidden(true) } }
+            .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.leading, 12).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
             .safeAreaBar(edge: .bottom, spacing: 0) { ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send) }
-            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy, compact: embedded) { focused = false; detailStart = nil; details = true }; pinnedBar; legacyNote }.padding(.top, embedded ? 2 : -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.regularMaterial).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
+            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy, compact: embedded) { focused = false; detailStart = nil; details = true }; pinnedBar; legacyNote }.padding(.top, embedded ? 2 : -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
             .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "") { store.effect = nil }.id(effect.id) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
             .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(embedded ? .automatic : .hidden, for: .navigationBar)
@@ -66,14 +70,14 @@ struct MessengerView: View {
     private var conversation: some View {
         ScrollView {
             LazyVStack(spacing: 2.5) {
-                if store.hasOlder { ProgressView().frame(height: 44).onAppear { if settled { Task { await store.loadOlder() } } } }
+                if store.hasOlder { ProgressView().frame(height: 44) }
                 else if !store.rows.isEmpty { VStack(spacing: 7) { Image(systemName: "heart.fill").font(.title3).foregroundStyle(store.theme.tint); Text("Hier hat euer Gespräch angefangen.").font(.footnote).foregroundStyle(.secondary) }.padding(.vertical, 26) }
                 ForEach(store.rows) { row in
                     let quoted = row.message?.payload.replyTo.flatMap(store.message)
                     ChatRowView(row: row, mine: row.message?.ownerID == store.me, theme: store.theme, quoted: quoted, quotedMine: quoted?.ownerID == store.me, partner: partner, highlighted: highlighted == row.id, actions: actions).equatable().padding(.horizontal, 16)
                         .transition(.asymmetric(insertion: .scale(scale: 0.6, anchor: row.message?.ownerID == store.me ? .bottomTrailing : .bottomLeading).combined(with: .opacity).combined(with: .offset(y: 26)), removal: .opacity))
                 }
-                if store.hasNewer { ProgressView().frame(height: 44).onAppear { Task { await store.loadNewer() } } }
+                if store.hasNewer { ProgressView().frame(height: 44) }
                 if let typing = store.typing { TypingBubble(kind: typing).padding(.top, 7).padding(.horizontal, 16).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)).id("typing") }
             }
             .scrollTargetLayout().padding(.top, 8).padding(.bottom, 6)
@@ -83,6 +87,9 @@ struct MessengerView: View {
         .scrollPosition($position).defaultScrollAnchor(.bottom).defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively).scrollEdgeEffectStyle(.soft, for: .all)
         .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY - $0.contentInsets.bottom > $0.contentSize.height - 60 } action: { _, value in atBottom = value; if value { store.seenNewest() } }
+        // The next page is fetched long before the end of the loaded part is reached, so nobody ever waits or jumps.
+        .onScrollGeometryChange(for: Edge.self) { $0.visibleRect.minY < 1800 ? .top : $0.visibleRect.maxY > $0.contentSize.height - 1200 ? .bottom : .none } action: { _, value in edge = value }
+        .task(id: "\(edge)\(settled)\(store.rows.first?.id ?? "")\(store.rows.last?.id ?? "")") { if settled { if edge == .top { await store.loadOlder() }; if store.hasNewer, edge == .bottom || store.rows.count < 60 { await store.loadNewer() } } }
         .onChange(of: store.rows.last?.id) { _, _ in follow() }
         .onChange(of: store.typing) { _, value in if value != nil, atBottom { follow() } }
         .overlay { if store.rows.isEmpty { if store.loading { ProgressView() } else { ContentUnavailableView { Label("Schreib den ersten Satz", systemImage: "heart.text.square.fill") } description: { Text("Alles hier bleibt zwischen euch beiden und auf eurem Server.") } } } }
@@ -93,8 +100,8 @@ struct MessengerView: View {
     private var newest: some View {
         Button { Task { await store.showNewest(); withAnimation(.spring(duration: 0.4)) { position.scrollTo(edge: .bottom) } } } label: { Image(systemName: "chevron.down").font(.headline).frame(width: 42, height: 42).contentShape(Circle()) }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
-            .overlay(alignment: .top) { if store.arrivals > 0 { Text("\(store.arrivals)").font(.caption2.weight(.bold)).foregroundStyle(store.theme.ink).padding(.horizontal, 7).padding(.vertical, 2).background(store.theme.tint, in: Capsule()).offset(y: -9) } }
-            .padding(14).accessibilityLabel("Zu den neuesten Nachrichten").accessibilityIdentifier("chat-newest")
+            .overlay(alignment: .top) { if store.arrivals > 0 { Text("\(store.arrivals)").font(.caption2.weight(.bold)).foregroundStyle(store.theme.ink).padding(.horizontal, 7).padding(.vertical, 2).background(store.theme.tint, in: Capsule()).offset(y: -9).accessibilityHidden(true) } }
+            .padding(14).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Zu den neuesten Nachrichten").accessibilityIdentifier("chat-newest")
     }
     @ViewBuilder private var pinnedBar: some View {
         if let id = store.pinned.first, let message = store.message(id) {
@@ -118,6 +125,7 @@ struct MessengerView: View {
         case "hold": if let row = store.rows.last(where: { $0.id == "c17" }) { actions.hold(row, CGRect(x: 148, y: 700, width: 238, height: 38)) }
         case "top": position.scrollTo(id: "c2", anchor: .top)
         case "middle": position.scrollTo(id: "c8", anchor: .center)
+        case "plus": model.menu = true
         case "details": details = true
         case "look": model.sheet = .look
         case "stickers": model.sheet = .stickers

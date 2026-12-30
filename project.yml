@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.1"
     TARGETED_DEVICE_FAMILY: "1,2"
-    MARKETING_VERSION: "11.0.0"
-    CURRENT_PROJECT_VERSION: "1101"
+    MARKETING_VERSION: "12.0.0"
+    CURRENT_PROJECT_VERSION: "1200"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -34,6 +34,7 @@ targets:
           - RJLove.entitlements
           - Resources
       - path: Shared
+      - path: ChatKit
       - path: App/Resources
         buildPhase: resources
     settings:
@@ -52,6 +53,9 @@ targets:
         embed: true
         codeSign: false
       - target: RJLoveNotifications
+        embed: true
+        codeSign: false
+      - target: RJLoveShare
         embed: true
         codeSign: false
 
@@ -93,6 +97,25 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
 
+  RJLoveShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+        excludes:
+          - Info.plist
+          - RJLoveShare.entitlements
+      - path: ChatKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.rj.love.share
+        PRODUCT_NAME: RJLoveShare
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/RJLoveShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
 schemes:
   RJLove:
     build:
@@ -100,6 +123,7 @@ schemes:
         RJLove: all
         RJLoveWidgets: all
         RJLoveNotifications: all
+        RJLoveShare: all
     run:
       config: Debug
     archive:

@@ -95,6 +95,10 @@ struct RadioDisplay: View {
             if active { meter } else {
                 HStack(spacing: 12) {
                     if let type = presence?.networkType { ConnectionLabel(type: type, detail: presence?.networkDetail) }
+                    if let audio = presence?.audio, audio.worn {
+                        HStack(spacing: 4) { Image(systemName: audio.symbol); if let volume = audio.volume { Text("\(Int((volume * 100).rounded())) %") } }
+                            .accessibilityElement(children: .ignore).accessibilityLabel("Hört über " + audio.title)
+                    }
                     if let battery = presence?.batteryLevel {
                         HStack(spacing: 4) { Image(systemName: presence?.batteryState == "charging" ? "bolt.fill" : battery <= 20 ? "battery.25percent" : "battery.75percent"); Text("\(battery) %") }
                             .accessibilityElement(children: .ignore).accessibilityLabel("Akku \(battery) Prozent")

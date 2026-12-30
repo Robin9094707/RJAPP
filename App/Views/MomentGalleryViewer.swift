@@ -179,7 +179,7 @@ private struct MomentGalleryPage:View {
         }catch{if !Task.isCancelled,generation==loadGeneration{self.error=error.localizedDescription}}
     }
 }
-private struct MomentZoomImage:UIViewRepresentable {
+struct MomentZoomImage:UIViewRepresentable {
     let image:UIImage
     func makeCoordinator()->Coordinator{Coordinator()}
     func makeUIView(context:Context)->UIScrollView {

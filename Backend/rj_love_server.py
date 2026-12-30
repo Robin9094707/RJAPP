@@ -53,13 +53,15 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "11.0.0"
+APP_VERSION = "12.0.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
 PHOTO_REQUEST_NUDGE_MINUTES = 30
 WALKIE_MAX_SECONDS = 120
 WALKIE_WAIT_SECONDS = 25
+MAX_CHUNK_BYTES = 8 * 1024 * 1024
+CHAT_MIME_TYPES = {"image/gif", "image/webp", "audio/mpeg", "audio/aac", "audio/wav", "audio/x-m4a"}
 PROTOCOL_VERSION = 5
 CONFIG_FILENAME = "rjapp_config.json"
 ALLOWED_RECORD_KINDS = {"note", "reminder", "moment", "geofence", "calendar", "chat", "wish", "milestone", "checkin", "coupon", "gratitude", "album", "instant", "photo_request", "ritual", "poop", "diary", "group"}
@@ -144,6 +146,25 @@ def clean_permissions(value: Any) -> dict[str, Any]:
     return clean
 
 
+def clean_audio(value: Any) -> dict[str, Any] | None:
+    """Where the sound of an iPhone currently goes. Only what the other person may see, nothing else."""
+    if not isinstance(value, dict) or value.get("kind") not in ("airpods", "airpods_pro", "airpods_max", "beats", "bluetooth", "hearing", "car", "airplay", "wired", "speaker"): return None
+    clean: dict[str, Any] = {"kind": value["kind"]}
+    if isinstance(value.get("name"), str) and value["name"].strip(): clean["name"] = value["name"].strip()[:80]
+    for key in ("playing", "limit_on"):
+        if isinstance(value.get(key), bool): clean[key] = value[key]
+    for key in ("volume", "limit"):
+        number = value.get(key)
+        if isinstance(number, (int, float)) and not isinstance(number, bool) and math.isfinite(number) and 0 <= number <= 1: clean[key] = round(float(number), 2)
+    if isinstance(value.get("since"), str) and parse_iso(value["since"]): clean["since"] = value["since"]
+    return clean
+
+
+def clean_music(value: Any) -> dict[str, str] | None:
+    if not isinstance(value, dict) or not isinstance(value.get("title"), str) or not value["title"].strip(): return None
+    return {key: value[key].strip()[:160] for key in ("title", "artist", "album", "source") if isinstance(value.get(key), str) and value[key].strip()}
+
+
 def network_label(presence: dict[str, Any]) -> str | None:
     kind = presence.get("network_type")
     return {"wifi": "WLAN", "cellular": presence.get("network_detail") or "Mobil", "ethernet": "LAN", "offline": "Offline"}.get(kind)
@@ -167,7 +188,7 @@ def default_actions():
 def default_tabs():
     return [{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"rjlove/tab/"+action)),"action":action,"title":title} for action,title in [("home","Wir"),("together","Für uns"),("experience","Erleben"),("map","Karte")]]
 
-BACKUP_KEYS = {"rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
+BACKUP_KEYS = {"rjlove.radio-bluetooth-limit","rjlove.radio-bluetooth-limit-on","rjlove.share-audio","rjlove.share-music","rjlove.cache-auto","rjlove.cache-limit-mb","rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
 
 
 def record_payload_wire(kind,payload):
@@ -372,7 +393,55 @@ class Database:
         connection.execute("PRAGMA busy_timeout=20000")
         return connection
 
+    SCHEMA = 1200
+
+    def secure_before_upgrade(self) -> None:
+        """A verified copy of the untouched database before 12.0 adds anything. Without it nothing is changed.
+
+        An interrupted upgrade starts again from the same untouched copy, so there is never a half-upgraded one.
+        """
+        if not self.path.exists() or not self.path.stat().st_size: return
+        with contextlib.closing(sqlite3.connect(self.path, timeout=20)) as source:
+            if source.execute("PRAGMA user_version").fetchone()[0] >= self.SCHEMA: return
+            if not source.execute("SELECT 1 FROM sqlite_master WHERE name='records'").fetchone(): return
+            folder = self.path.parent / "backups"
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if any(folder.glob("vor-12.0.0-*.sqlite3")): return
+            target = folder / ("vor-12.0.0-" + utc_now().strftime("%Y%m%dT%H%M%SZ") + ".sqlite3")
+            temporary = target.with_name(target.name + ".tmp")
+            try:
+                with contextlib.closing(sqlite3.connect(temporary)) as copy:
+                    source.backup(copy)
+                    if copy.execute("PRAGMA quick_check").fetchone()[0] != "ok": raise RuntimeError("Die Sicherung ist nicht lesbar.")
+                os.chmod(temporary, 0o600)
+                os.replace(temporary, target)
+            except (OSError, sqlite3.Error, RuntimeError) as exc:
+                raise RuntimeError(f"Vor der Umstellung auf 12.0.0 konnte die Datenbank nicht gesichert werden ({exc}). Es wurde nichts verändert. Bitte freien Speicherplatz prüfen.") from exc
+            finally:
+                for leftover in folder.glob(target.name + ".tmp*"): leftover.unlink(missing_ok=True)
+
+    def upgrade_chat(self, db) -> None:
+        """Only adds. All or nothing, and safe to run at every start."""
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in (
+                "CREATE TABLE IF NOT EXISTS chat_counter (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL, started_at TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS chat_changes (record_id TEXT PRIMARY KEY, seq INTEGER NOT NULL)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS chat_change_seq ON chat_changes(seq)",
+                "CREATE TABLE IF NOT EXISTS chat_reactions (record_id TEXT NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
+                "CREATE TABLE IF NOT EXISTS chat_pins (record_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS chat_delivered (record_id TEXT NOT NULL, user_id TEXT NOT NULL, delivered_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
+                "CREATE TABLE IF NOT EXISTS chat_theme (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
+                "CREATE INDEX IF NOT EXISTS record_timeline ON records(kind,created_at,id)",
+            ): db.execute(statement)
+            db.execute("INSERT OR IGNORE INTO chat_counter VALUES(1,1,?)", (iso_now(),))
+            if db.execute("PRAGMA user_version").fetchone()[0] < self.SCHEMA: db.execute(f"PRAGMA user_version={self.SCHEMA}")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK"); raise
+
     def initialize(self) -> None:
+        self.secure_before_upgrade()
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
@@ -579,6 +648,7 @@ class Database:
                 if name not in columns:
                     db.execute(f"ALTER TABLE fart_clips ADD COLUMN {name} {declaration}")
             db.execute("CREATE TABLE IF NOT EXISTS audio_versions (clip_id TEXT NOT NULL, revision INTEGER NOT NULL, path TEXT NOT NULL, size_bytes INTEGER NOT NULL, PRIMARY KEY(clip_id,revision))")
+            self.upgrade_chat(db)
 
 
 class LoginLimiter:
@@ -1193,7 +1263,7 @@ class NotificationHub:
             target, identifier = "fart-comments", payload.get("clip_id")
         elif kind.startswith("fart_"):
             target, identifier = "fart", payload.get("clip_id")
-        elif kind == "record_chat":
+        elif kind in {"record_chat", "chat_reaction"}:
             target, identifier = "chat", payload.get("record_id")
         elif kind == "walkie_message":
             target = "walkie"
@@ -1338,8 +1408,10 @@ class NotificationHub:
             aps["thread-id"] = "rjlove.hearts"; payload["aps"] = aps
         if kind.startswith("drive_") and details.get("trip_id"): payload["rj_trip_id"] = details["trip_id"]
         sender = next(iter(self.app.partner_ids(user_id)), None)
-        if sender and kind in {"record_chat", "record_group", "thought", "love_note", "walkie_message"}:
+        if sender and kind in {"record_chat", "chat_reaction", "record_group", "thought", "love_note", "walkie_message"}:
             payload["rj_sender"] = {"id": sender, "name": self.app.user_by_id(sender)["display_name"]}
+        if kind == "record_chat" and details.get("record_id"):
+            payload["rj_delivered"] = self.app.widget_path(user_id) + "/delivered/" + details["record_id"]
         image = self.image_url(event, user_id)
         if image:
             payload["rj_image"] = image
@@ -1369,6 +1441,8 @@ class NotificationHub:
         if not row:
             return None
         payload = json.loads(row[0])
+        if payload.get("effect") == "ink": return None  # invisible ink stays invisible on the lock screen
+        if payload.get("attachments") and payload["attachments"][0]["kind"] in {"audio", "file"}: return None
         if not payload.get("image_base64") and not payload.get("poster_base64") and not payload.get("asset_ids"):
             return None
         expires = str(int(time.time()) + 86400)
@@ -1867,6 +1941,9 @@ class RJLoveApplication:
         self.migrate_media()
         self.synchronize_credential_versions()
         self.logger = self._make_logger()
+        self.last_media_sweep = 0.0
+        self.upload_locks: dict[str, threading.Lock] = {}
+        self.upload_locks_guard = threading.Lock()
         self.login_limiter = LoginLimiter(config["security"].get("login_attempts_per_10_minutes", 10))
         self.apns = APNSProvider(self)
         self.push_setup_lock = threading.Lock()
@@ -1883,10 +1960,16 @@ class RJLoveApplication:
         self.cinema = CinemaService(self)
         self.journeys = JourneyService(self)
         self.notes = LoveNotes(self)
+        self.chat = ChatService(self)
         self.release_lock = threading.Lock()
         self._release_signature: tuple | None = None
         with contextlib.suppress(OSError):
             (self.data_directory / "updates").mkdir(parents=True, exist_ok=True)
+
+    def upload_lock(self, asset_id: str) -> threading.Lock:
+        with self.upload_locks_guard:
+            if len(self.upload_locks) > 500: self.upload_locks = {k: v for k, v in self.upload_locks.items() if v.locked()}
+            return self.upload_locks.setdefault(asset_id, threading.Lock())
 
     @staticmethod
     def atomic_write(path: Path, data: bytes) -> None:
@@ -3191,7 +3274,7 @@ class RJLoveApplication:
             presences.setdefault(row["user_id"],{}).update(status)
         return presences
 
-    def bootstrap(self, user_id: str, compact_media=False) -> dict[str, Any]:
+    def bootstrap(self, user_id: str, compact_media=False, modern_chat=False) -> dict[str, Any]:
         day = self.local_day()
         self.expire_photo_requests()
         with self.database.connect() as db:
@@ -3223,7 +3306,11 @@ class RJLoveApplication:
         ]
         if compact_media:
             for record in records:
-                if record["kind"] in {"moment", "instant"}: record["payload"].pop("poster_base64",None)
+                if record["kind"] in {"moment", "instant"} or (modern_chat and record["kind"]=="chat"): record["payload"].pop("poster_base64",None)
+        chats=[r for r in records if r["kind"]=="chat"]
+        if not modern_chat:
+            for record in chats: record["payload"]=self.chat.legacy(record["payload"])
+        self.chat.delivered(user_id,record_ids=[r["id"] for r in chats if r["owner_id"]!=user_id][:60])
         commands = [
             {
                 "id": row["id"], "owner_id": row["owner_id"], "target_id": row["target_id"],
@@ -3269,7 +3356,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -3279,16 +3366,49 @@ class RJLoveApplication:
             },
         }
 
+    @staticmethod
+    def asset_in_use(db, asset_id):
+        """Every place that may point to a medium. Whatever is found here is never cleaned up."""
+        return any(db.execute(sql, (asset_id,)).fetchone() for sql in (
+            "SELECT 1 FROM records,json_each(json_extract(payload,'$.asset_ids')) AS a WHERE deleted_at IS NULL AND a.value=? LIMIT 1",
+            "SELECT 1 FROM shared_documents WHERE asset_id=?", "SELECT 1 FROM app_releases WHERE asset_id=?",
+            "SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL",
+            "SELECT 1 FROM chat_theme WHERE json_extract(payload,'$.asset_id')=?"))
+
     def cleanup_assets(self):
-        cutoff=(utc_now()-dt.timedelta(hours=24)).isoformat().replace("+00:00","Z")
+        """Removes media nobody points to: broken uploads, recalled photos and replaced backgrounds."""
         import shutil
+        limit=utc_now()-dt.timedelta(hours=24)
+        cutoff=limit.isoformat().replace("+00:00","Z")
         with self.media_lock,self.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             for row in db.execute("SELECT * FROM assets WHERE created_at<?",(cutoff,)).fetchall():
-                referenced=db.execute("SELECT 1 FROM records,json_each(json_extract(payload,'$.asset_ids')) AS a WHERE deleted_at IS NULL AND a.value=? LIMIT 1",(row["id"],)).fetchone()
-                if not referenced and not db.execute("SELECT 1 FROM shared_documents WHERE asset_id=?",(row["id"],)).fetchone() and not db.execute("SELECT 1 FROM app_releases WHERE asset_id=?",(row["id"],)).fetchone() and not db.execute("SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL",(row["id"],)).fetchone():
-                    shutil.rmtree(self.media_path(row["path"]).parent,ignore_errors=True)
-                    db.execute("DELETE FROM assets WHERE id=?",(row["id"],))
+                if self.asset_in_use(db,row["id"]):continue
+                folder=self.media_path(row["path"]).parent
+                part=folder/"upload.part"
+                # A large video on a bad connection may take longer than a day, as long as it still moves.
+                if not row["ready"] and part.exists() and part.stat().st_mtime>limit.timestamp():continue
+                shutil.rmtree(folder,ignore_errors=True)
+                db.execute("DELETE FROM assets WHERE id=?",(row["id"],))
+            if time.monotonic()-self.last_media_sweep>6*3600 or not self.last_media_sweep:
+                self.last_media_sweep=time.monotonic();self.sweep_media(db,limit.timestamp())
+
+    def sweep_media(self,db,limit):
+        """Folders without any entry are put aside for 30 days instead of being deleted at once:
+        after restoring an older database they may be all that is left of a photo."""
+        import shutil
+        aside=self.data_directory/"aussortiert"
+        for folder in self.data_directory.glob("media/assets/*/*/*/*"):
+            if not folder.is_dir() or not re.fullmatch(r"[0-9a-f-]{36}",folder.name):continue
+            if db.execute("SELECT 1 FROM assets WHERE id=?",(folder.name,)).fetchone():
+                for part in folder.glob("*.part"):
+                    if part.name!="upload.part" and part.stat().st_mtime<limit:part.unlink(missing_ok=True)
+            elif folder.stat().st_mtime<limit:
+                aside.mkdir(exist_ok=True,mode=0o700)
+                with contextlib.suppress(OSError):
+                    os.utime(folder);os.replace(folder,aside/folder.name)
+        for folder in aside.glob("*"):
+            if folder.stat().st_mtime<time.time()-30*86400:shutil.rmtree(folder,ignore_errors=True)
 
     def expire_photo_requests(self, db=None):
         """Open photo requests expire after PHOTO_REQUEST_TTL_HOURS so a sender is never stuck.
@@ -3366,7 +3486,8 @@ class RJLoveApplication:
             db.execute("DELETE FROM nearby WHERE expires_at < ?", (iso_now(),))
             db.execute("DELETE FROM events WHERE read_at IS NOT NULL AND created_at < ?", (old_events.isoformat(),))
             db.execute("DELETE FROM commands WHERE acknowledged_at IS NOT NULL AND created_at < ?", (old_commands.isoformat(),))
-            db.execute("DELETE FROM records WHERE deleted_at IS NOT NULL AND deleted_at < ?", (old_events.isoformat(),))
+            # "Nachricht wurde gelöscht" stays in the chat; it holds no content any more.
+            db.execute("DELETE FROM records WHERE deleted_at IS NOT NULL AND deleted_at < ? AND NOT (kind='chat' AND COALESCE(json_extract(payload,'$.deleted'),0)=1)", (old_events.isoformat(),))
 
     def _cleanup_loop(self) -> None:
         while not self._cleanup_stop.wait(60):
@@ -3384,6 +3505,470 @@ class RJLoveApplication:
         for handler in list(self.logger.handlers):
             handler.close()
             self.logger.removeHandler(handler)
+
+
+class ChatService:
+    """The private messenger of the two: one shared, numbered stream of changes.
+
+    Messages stay ordinary "chat" records, so apps before 12.0 keep reading and writing them. Everything
+    new lives in extra tables. Every change to a message gives it the next number; an iPhone only
+    asks "what happened after number N" and can therefore neither miss nor repeat anything.
+    """
+    EDIT_SECONDS = 3600
+    WAIT_SECONDS = 25
+    TYPING_SECONDS = 7
+    EFFECTS = {"slam", "loud", "gentle", "ink", "confetti", "hearts", "balloons", "fireworks", "lasers", "echo", "spotlight", "kisses", "roses", "stars", "heartbeat", "together"}
+    KINDS = {"image", "video", "live", "audio", "file", "gif", "sticker"}
+
+    def __init__(self, app):
+        self.app = app
+        self.condition = threading.Condition()
+        self.typing: dict[str, tuple[float, str]] = {}
+
+    # Changes
+
+    @staticmethod
+    def touch(db, record_id):
+        """Must run inside a write transaction: SQLite then hands out the numbers in the order they become visible."""
+        db.execute("UPDATE chat_counter SET value=value+1 WHERE id=1")
+        db.execute("INSERT INTO chat_changes(record_id,seq) VALUES(?,(SELECT value FROM chat_counter WHERE id=1)) ON CONFLICT(record_id) DO UPDATE SET seq=excluded.seq", (record_id,))
+
+    def wake(self):
+        with self.condition: self.condition.notify_all()
+
+    @staticmethod
+    def identifier(value):
+        try: uuid.UUID(value); return value
+        except (ValueError, TypeError, AttributeError): raise APIError(400, "invalid_id", "Die Nachrichten-ID ist ungültig.")
+
+    # Reading
+
+    def wire(self, db, rows):
+        ids = [r["id"] for r in rows]
+        if not ids: return []
+        marks = ",".join("?" * len(ids))
+        def grouped(sql):
+            found: dict[str, list] = {}
+            for r in db.execute(sql, ids): found.setdefault(r["record_id"], []).append(r)
+            return found
+        reactions = grouped(f"SELECT * FROM chat_reactions WHERE record_id IN ({marks}) ORDER BY created_at")
+        opened = grouped(f"SELECT * FROM opened_records WHERE record_id IN ({marks})")
+        pins = grouped(f"SELECT * FROM chat_pins WHERE record_id IN ({marks})")
+        delivered = grouped(f"SELECT * FROM chat_delivered WHERE record_id IN ({marks})")
+        seqs = {r["record_id"]: r["seq"] for r in db.execute(f"SELECT * FROM chat_changes WHERE record_id IN ({marks})", ids)}
+        result = []
+        for r in rows:
+            item = {"id": r["id"], "kind": "chat", "owner_id": r["owner_id"], "created_at": r["created_at"], "updated_at": r["updated_at"], "seq": seqs.get(r["id"], 0)}
+            if r["deleted_at"]:
+                item.update(deleted=True, deleted_at=r["deleted_at"], payload={})
+            else:
+                payload = json.loads(r["payload"])
+                if payload.pop("poster_base64", None): item["has_poster"] = True
+                item["payload"] = payload
+                item["reactions"] = [{"user_id": x["user_id"], "emoji": x["emoji"], "created_at": x["created_at"]} for x in reactions.get(r["id"], [])]
+                if r["id"] in pins: item["pinned_at"] = pins[r["id"]][0]["created_at"]
+            for x in opened.get(r["id"], []):
+                if x["user_id"] != r["owner_id"]: item["read_at"] = x["opened_at"]
+            for x in delivered.get(r["id"], []):
+                if x["user_id"] != r["owner_id"]: item["delivered_at"] = x["delivered_at"]
+            result.append(item)
+        return result
+
+    # A recalled message of an older version keeps its content until the 30 day cleanup and never shows a trace.
+    VISIBLE = "kind='chat' AND (deleted_at IS NULL OR json_extract(payload,'$.deleted')=1)"
+
+    def anchor(self, db, value):
+        row = db.execute("SELECT created_at,id FROM records WHERE id=? AND kind='chat'", (value,)).fetchone()
+        if not row: raise APIError(404, "message_missing", "Diese Nachricht gibt es nicht mehr.")
+        return row["created_at"], row["id"]
+
+    def page(self, user_id, query):
+        def one(name): return query.get(name, [None])[0]
+        try: limit = min(100, max(1, int(one("limit") or 40)))
+        except ValueError: raise APIError(400, "invalid_page", "Seitengröße ungültig.")
+        with self.app.database.connect() as db:
+            older, newer = True, False
+            if one("around"):
+                at, key = self.anchor(db, one("around"))
+                before = db.execute(f"SELECT * FROM records WHERE {self.VISIBLE} AND (created_at<? OR (created_at=? AND id<=?)) ORDER BY created_at DESC,id DESC LIMIT ?", (at, at, key, limit + 1)).fetchall()
+                after = db.execute(f"SELECT * FROM records WHERE {self.VISIBLE} AND (created_at>? OR (created_at=? AND id>?)) ORDER BY created_at,id LIMIT ?", (at, at, key, limit + 1)).fetchall()
+                older, newer = len(before) > limit, len(after) > limit
+                rows = list(reversed(before[:limit])) + after[:limit]
+            elif one("newer"):
+                at, key = self.anchor(db, one("newer"))
+                rows = db.execute(f"SELECT * FROM records WHERE {self.VISIBLE} AND (created_at>? OR (created_at=? AND id>?)) ORDER BY created_at,id LIMIT ?", (at, at, key, limit + 1)).fetchall()
+                newer = len(rows) > limit; rows = rows[:limit]
+            else:
+                where, args = "", []
+                if one("before"):
+                    at, key = self.anchor(db, one("before"))
+                    where, args = " AND (created_at<? OR (created_at=? AND id<?))", [at, at, key]
+                rows = db.execute(f"SELECT * FROM records WHERE {self.VISIBLE}{where} ORDER BY created_at DESC,id DESC LIMIT ?", (*args, limit + 1)).fetchall()
+                older = len(rows) > limit; rows = list(reversed(rows[:limit]))
+            seq = db.execute("SELECT value FROM chat_counter WHERE id=1").fetchone()[0]
+            messages = self.wire(db, rows)
+            replies = self.replies(db, messages)
+            state = self.state(db, user_id)
+        self.delivered(user_id, messages)
+        return {"messages": messages, "replies": replies, "has_older": older, "has_newer": newer, "seq": seq, "server_time": iso_now(), **state}
+
+    def replies(self, db, messages):
+        """Quoted messages that are not part of the page itself."""
+        known = {m["id"] for m in messages}
+        wanted = list({m["payload"].get("reply_to") for m in messages} - known - {None})[:200]
+        if not wanted: return []
+        return self.wire(db, db.execute(f"SELECT * FROM records WHERE kind='chat' AND id IN ({','.join('?' * len(wanted))})", wanted).fetchall())
+
+    def state(self, db, user_id):
+        partner = next(iter(self.app.partner_ids(user_id)), None)
+        until, kind = self.typing.get(partner, (0, "text"))
+        theme = db.execute("SELECT * FROM chat_theme WHERE id=1").fetchone()
+        value = {"typing": kind if until > time.monotonic() else None,
+                 "theme": json.loads(theme["payload"]) | {"changed_by": theme["user_id"], "changed_at": theme["updated_at"]} if theme else None,
+                 "pinned": [r[0] for r in db.execute("SELECT p.record_id FROM chat_pins p JOIN records r ON r.id=p.record_id WHERE r.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50")]}
+        value["state"] = hashlib.sha256(json_bytes(value)).hexdigest()[:16]
+        value["unread"] = db.execute("SELECT count(*) FROM records r WHERE r.kind='chat' AND r.deleted_at IS NULL AND r.owner_id<>? AND r.created_at>? AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.unread_floor(db), user_id)).fetchone()[0]
+        return value
+
+    @staticmethod
+    def unread_floor(db):
+        """Messages from before the first start of 12.0 never appear as a mountain of unread ones."""
+        return db.execute("SELECT started_at FROM chat_counter WHERE id=1").fetchone()[0]
+
+    def changes(self, user_id, query):
+        try: after = max(0, int(query.get("after", ["0"])[0])); wait = min(self.WAIT_SECONDS, max(0, int(query.get("wait", ["0"])[0])))
+        except (ValueError, TypeError): raise APIError(400, "invalid_after", "Chatposition ungültig.")
+        known, deadline = query.get("state", [""])[0], time.monotonic() + wait
+        while True:
+            with self.condition:
+                with self.app.database.connect() as db:
+                    db.execute("BEGIN")
+                    seq = db.execute("SELECT value FROM chat_counter WHERE id=1").fetchone()[0]
+                    rows = db.execute("SELECT r.*,c.seq s FROM chat_changes c JOIN records r ON r.id=c.record_id WHERE c.seq>? AND r.kind='chat' ORDER BY c.seq LIMIT 201", (after,)).fetchall()
+                    more = len(rows) > 200; rows = rows[:200]
+                    state = self.state(db, user_id)
+                    messages = self.wire(db, rows) if rows else []
+                    replies = self.replies(db, messages) if rows else []
+                    db.execute("COMMIT")
+                # A restored backup starts counting lower again: the iPhone then loads everything afresh.
+                reset = after > seq
+                left = deadline - time.monotonic()
+                if rows or reset or (known and state["state"] != known) or left <= 0: break
+                self.condition.wait(min(left, 2 if state["typing"] else 5))
+        self.delivered(user_id, messages)
+        return {"messages": messages, "replies": replies, "seq": rows[-1]["s"] if more else seq, "more": more, "reset": reset, "server_time": iso_now(), **state}
+
+    def delivered(self, user_id, messages=None, *, record_ids=None):
+        """Remembers what reached an iPhone. Only new messages count, so opening an old chat writes nothing."""
+        if record_ids is None: record_ids = [m["id"] for m in messages or [] if m["owner_id"] != user_id and not m.get("deleted") and not m.get("delivered_at") and not m.get("read_at")]
+        if not record_ids: return
+        with self.app.database.connect() as db:
+            floor = self.unread_floor(db)
+            fresh = [i for i in record_ids[:400] if db.execute("SELECT 1 FROM records WHERE id=? AND kind='chat' AND deleted_at IS NULL AND owner_id<>? AND created_at>? AND NOT EXISTS(SELECT 1 FROM chat_delivered WHERE record_id=records.id AND user_id=?)", (i, user_id, floor, user_id)).fetchone()]
+            if not fresh: return
+            db.execute("BEGIN IMMEDIATE")
+            for i in fresh:
+                if db.execute("INSERT OR IGNORE INTO chat_delivered VALUES(?,?,?)", (i, user_id, iso_now())).rowcount: self.touch(db, i)
+            db.execute("COMMIT")
+        self.wake()
+
+    def search(self, query):
+        text = safe_text(query.get("q", [""])[0], 200).strip().casefold()
+        if not text: return {"messages": [], "has_more": False}
+        offset = RJLoveRequestHandler._page_number(query, "offset", 0, 1000000)
+        with self.app.database.connect() as db:
+            db.create_function("rj_fold", 1, lambda v: (v or "").casefold(), deterministic=True)
+            rows = db.execute("SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND (instr(rj_fold(json_extract(payload,'$.text')),?)>0 OR instr(rj_fold(json_extract(payload,'$.attachments')),?)>0 AND EXISTS(SELECT 1 FROM json_each(json_extract(payload,'$.attachments')) a WHERE instr(rj_fold(json_extract(a.value,'$.name')),?)>0)) ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?", (text, text, text, offset)).fetchall()
+            return {"messages": self.wire(db, rows[:50]), "has_more": len(rows) > 50}
+
+    def shared(self, query):
+        """Photos, videos, files, links and voice messages of the whole chat, newest first."""
+        kind = query.get("kind", ["media"])[0]
+        has = lambda names: "EXISTS(SELECT 1 FROM json_each(json_extract(payload,'$.attachments')) a WHERE json_extract(a.value,'$.kind') IN (" + names + "))"
+        where = {"media": "(" + has("'image','video','live','gif'") + " OR (json_extract(payload,'$.attachments') IS NULL AND json_extract(payload,'$.media_kind') IN ('image','video','live')))",
+                 "files": has("'file'"), "links": "(json_extract(payload,'$.text') LIKE '%http://%' OR json_extract(payload,'$.text') LIKE '%https://%')",
+                 "audio": "(" + has("'audio'") + " OR (json_extract(payload,'$.attachments') IS NULL AND json_extract(payload,'$.media_kind')='audio'))",
+                 "stickers": has("'sticker'"),
+                 "places": "json_extract(payload,'$.place') IS NOT NULL", "pinned": "id IN (SELECT record_id FROM chat_pins)"}.get(kind)
+        if not where: raise APIError(400, "invalid_kind", "Diese Sammlung gibt es nicht.")
+        offset = RJLoveRequestHandler._page_number(query, "offset", 0, 1000000)
+        with self.app.database.connect() as db:
+            rows = db.execute(f"SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND {where} ORDER BY created_at DESC,id DESC LIMIT 61 OFFSET ?", (offset,)).fetchall()
+            return {"messages": self.wire(db, rows[:60]), "has_more": len(rows) > 60}
+
+    # Writing
+
+    def clean(self, body):
+        """Checks a message from a 12.0 app. Old fields keep the rules they always had."""
+        old = {k: body[k] for k in ("text", "asset_ids", "media_kind", "poster_base64", "autoplay", "urgency", "reference_id", "notification_priority") if body.get(k) is not None}
+        extra: dict[str, Any] = {}
+        items = body.get("attachments") or []
+        if not isinstance(items, list) or len(items) > 20: raise APIError(400, "invalid_attachments", "Höchstens 20 Anhänge pro Nachricht.")
+        ids, attachments = [], []
+        for item in items:
+            if not isinstance(item, dict) or item.get("kind") not in self.KINDS: raise APIError(400, "invalid_attachments", "Dieser Anhang ist unbekannt.")
+            entry = {"asset_id": safe_text(item.get("asset_id"), 64, allow_empty=False), "kind": item["kind"]}
+            ids.append(entry["asset_id"])
+            if item.get("video_id"):
+                entry["video_id"] = safe_text(item["video_id"], 64); ids.append(entry["video_id"])
+            for key, size in (("name", 200), ("mime", 100), ("preview", 6000)):
+                if item.get(key): entry[key] = safe_text(item[key], size)
+            for key, top in (("width", 40000), ("height", 40000), ("size", 1 << 40), ("duration", 86400)):
+                value = item.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= top: entry[key] = value
+            wave = item.get("waveform")
+            if isinstance(wave, list) and wave: entry["waveform"] = [round(min(1.0, max(0.0, float(v))), 2) for v in wave[:80] if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+            attachments.append(entry)
+        if attachments:
+            extra["attachments"] = attachments; old["asset_ids"] = ids[:8]
+            old.setdefault("media_kind", {"gif": "image", "sticker": "image"}.get(attachments[0]["kind"], attachments[0]["kind"]))
+        place = body.get("place")
+        if place is not None:
+            try: lat, lon = float(place["latitude"]), float(place["longitude"])
+            except (TypeError, KeyError, ValueError): raise APIError(400, "invalid_place", "Der Standort ist ungültig.")
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180): raise APIError(400, "invalid_place", "Der Standort ist ungültig.")
+            extra["place"] = {"latitude": lat, "longitude": lon, "name": safe_text(place.get("name") or "", 160), "address": safe_text(place.get("address") or "", 240)}
+        if body.get("effect") is not None:
+            if body["effect"] not in self.EFFECTS: raise APIError(400, "invalid_effect", "Diesen Effekt kennt der Server noch nicht.")
+            extra["effect"] = body["effect"]
+        if body.get("reply_to"): extra["reply_to"] = safe_text(body["reply_to"], 64)
+        if body.get("forwarded") is True: extra["forwarded"] = True
+        if not str(old.get("text") or "").strip() and not old.get("asset_ids") and not extra.get("place") and not old.get("reference_id"):
+            raise APIError(400, "empty_message", "Die Nachricht ist leer.")
+        if extra.get("place") and not old.get("text") and not old.get("asset_ids"):
+            clean = self.app.validate_record_payload("chat", old | {"text": "·"}); clean["text"] = ""
+        else: clean = self.app.validate_record_payload("chat", old)
+        if attachments: clean["asset_ids"] = ids
+        return clean | extra
+
+    def send(self, handler, user_id, body):
+        record_id = self.identifier(body.get("id"))
+        payload = self.clean(body)
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")); size = len(raw.encode()); now = iso_now()
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            known = db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchone()
+            if known:
+                if known["owner_id"] != user_id or known["kind"] != "chat": raise APIError(409, "message_conflict", "Diese Nachrichten-ID ist schon vergeben.")
+                # The same message again after a lost answer: never a second one, never a second notification.
+                return {"message": self.wire(db, [known])[0], "server_time": now}
+            if payload.get("reply_to") and not db.execute("SELECT 1 FROM records WHERE id=? AND kind='chat'", (payload["reply_to"],)).fetchone():
+                payload.pop("reply_to"); raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            for asset_id in payload.get("asset_ids", []):
+                asset = db.execute("SELECT * FROM assets WHERE id=? AND ready=1", (asset_id,)).fetchone()
+                if not asset or (asset["owner_id"] != user_id and not handler._asset_shared(db, asset_id, user_id)):
+                    raise APIError(409, "attachment_missing", "Ein Anhang ist noch nicht vollständig auf dem Server.")
+            self.app.enforce_quota(user_id, size, 0, db)
+            db.execute("INSERT INTO records(id,kind,owner_id,payload,size_bytes,created_at,updated_at,deleted_at) VALUES(?,'chat',?,?,?,?,?,NULL)", (record_id, user_id, raw, size, now, now))
+            self.touch(db, record_id)
+            self.typing.pop(user_id, None)
+            result = self.wire(db, db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchall())[0]
+            db.execute("COMMIT")
+        self.wake()
+        try: self.notify(user_id, record_id, payload)
+        except Exception: self.app.logger.exception("Chat-Mitteilung konnte nicht erstellt werden")
+        return {"message": result, "server_time": now}
+
+    @staticmethod
+    def summary(payload):
+        """What a notification and an older app say about a message without words."""
+        text = (payload.get("text") or "").strip()
+        if payload.get("effect") == "ink": return "Nachricht mit Geheimtinte 🤫"
+        items = payload.get("attachments") or []
+        parts = []
+        for kind, one, many in (("image", "📷 Foto", "📷 {} Fotos"), ("live", "📷 Live Photo", "📷 {} Live Photos"), ("video", "🎬 Video", "🎬 {} Videos"), ("gif", "GIF", "{} GIFs"), ("sticker", "Sticker", "{} Sticker"), ("audio", "🎙️ Sprachnachricht", "🎙️ {} Sprachnachrichten")):
+            count = sum(1 for i in items if i["kind"] == kind)
+            if count: parts.append(one if count == 1 else many.format(count))
+        parts += ["📎 " + (i.get("name") or "Datei") for i in items if i["kind"] == "file"]
+        if payload.get("place"): parts.append("📍 " + (payload["place"].get("name") or "Standort"))
+        if not parts and not text: parts = [{"image": "📷 Foto", "live": "📷 Live Photo", "video": "🎬 Video", "audio": "🎙️ Sprachnachricht"}.get(payload.get("media_kind"), "💌")]
+        return " · ".join(parts + ([text] if text else []))
+
+    def notify(self, user_id, record_id, payload):
+        name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+        urgent = payload.get("notification_priority") == "urgent"
+        title = f"Dringende Nachricht von {name} ❗" if urgent else name
+        self.app.broadcast_event(user_id, "record_chat", title, self.summary(payload), {"record_id": record_id, **({"notification_priority": "urgent"} if urgent else {})})
+
+    def own_recent(self, db, user_id, record_id, action):
+        row = db.execute("SELECT * FROM records WHERE id=? AND kind='chat'", (record_id,)).fetchone()
+        if not row: raise APIError(404, "message_missing", "Diese Nachricht gibt es nicht mehr.")
+        if row["owner_id"] != user_id: raise APIError(403, "not_owner", f"Nur eigene Nachrichten lassen sich {action}.")
+        if row["deleted_at"]: return row
+        sent = parse_iso(row["created_at"])
+        if sent is None or (utc_now() - sent).total_seconds() > self.EDIT_SECONDS:
+            raise APIError(403, "too_late", f"Nachrichten lassen sich nur bis 1 Stunde nach dem Senden {action}.")
+        return row
+
+    def edit(self, user_id, record_id, body):
+        text = safe_text(body.get("text"), 4000).strip()
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self.own_recent(db, user_id, record_id, "bearbeiten")
+            if row["deleted_at"]: raise APIError(410, "message_deleted", "Diese Nachricht wurde bereits gelöscht.")
+            payload = json.loads(row["payload"])
+            if not text and not payload.get("asset_ids") and not payload.get("place") and not payload.get("reference_id"): raise APIError(400, "empty_message", "Die Nachricht ist leer.")
+            if text != (payload.get("text") or ""):
+                now = iso_now(); payload["text"] = text; payload["edited_at"] = now
+                raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                self.app.enforce_quota(user_id, len(raw.encode()), row["size_bytes"], db)
+                db.execute("UPDATE records SET payload=?,size_bytes=?,updated_at=? WHERE id=?", (raw, len(raw.encode()), now, record_id))
+                self.touch(db, record_id)
+                self.forget_words(db, record_id)
+            result = self.wire(db, db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchall())[0]
+            db.execute("COMMIT")
+        self.wake()
+        return {"message": result, "server_time": iso_now()}
+
+    @staticmethod
+    def forget_words(db, record_id):
+        """Waiting or stored notifications must not keep a text that no longer exists."""
+        for row in db.execute("SELECT id FROM events WHERE kind IN ('record_chat','chat_reaction') AND json_extract(payload,'$.record_id')=?", (record_id,)).fetchall():
+            db.execute("UPDATE push_jobs SET stopped=1,reason='Nachricht geändert',event=json_set(event,'$.body','') WHERE json_extract(event,'$.id')=?", (row["id"],))
+            db.execute("UPDATE events SET body='',read_at=COALESCE(read_at,?) WHERE id=?", (iso_now(), row["id"]))
+
+    def delete(self, user_id, record_id):
+        import shutil
+        folders = []
+        with self.app.media_lock, self.app.database.connect() as db:
+            db.execute("PRAGMA secure_delete=ON")  # overwritten in the file, not just unlinked
+            db.execute("BEGIN IMMEDIATE")
+            row = self.own_recent(db, user_id, record_id, "löschen")
+            if row["deleted_at"]: return {"message": self.wire(db, [row])[0], "server_time": iso_now()}
+            payload, now = json.loads(row["payload"]), iso_now()
+            db.execute("UPDATE records SET payload='{\"deleted\":true}',size_bytes=0,deleted_at=?,updated_at=? WHERE id=?", (now, now, record_id))
+            for table in ("chat_reactions", "chat_pins"): db.execute(f"DELETE FROM {table} WHERE record_id=?", (record_id,))
+            self.forget_words(db, record_id)
+            for asset_id in set(payload.get("asset_ids") or []):
+                asset = db.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
+                if asset and asset["owner_id"] == user_id and not self.app.asset_in_use(db, asset_id):
+                    db.execute("DELETE FROM media_tickets WHERE asset_id=?", (asset_id,)); db.execute("DELETE FROM assets WHERE id=?", (asset_id,))
+                    folders.append(self.app.media_path(asset["path"]).parent)
+            self.touch(db, record_id)
+            result = self.wire(db, db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchall())[0]
+            db.execute("COMMIT")
+            for folder in folders: shutil.rmtree(folder, ignore_errors=True)  # a leftover after a crash is found by the cleanup
+        self.wake()
+        return {"message": result, "server_time": now}
+
+    def existing(self, db, record_id):
+        row = db.execute("SELECT * FROM records WHERE id=? AND kind='chat' AND deleted_at IS NULL", (record_id,)).fetchone()
+        if not row: raise APIError(404, "message_missing", "Diese Nachricht wurde gelöscht.")
+        return row
+
+    def react(self, user_id, record_id, body):
+        emoji = body.get("emoji")
+        if emoji is not None:
+            emoji = safe_text(emoji, 32, allow_empty=False).strip()
+            # One emoji, however many code points it is made of: no words, no digits alone.
+            if not emoji or any(c.isspace() or c.isalpha() for c in emoji) or not any(ord(c) > 0x203B for c in emoji): raise APIError(400, "invalid_emoji", "Bitte ein Emoji auswählen.")
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self.existing(db, record_id)
+            old = db.execute("SELECT emoji FROM chat_reactions WHERE record_id=? AND user_id=?", (record_id, user_id)).fetchone()
+            changed = (old["emoji"] if old else None) != emoji
+            if changed:
+                db.execute("DELETE FROM chat_reactions WHERE record_id=? AND user_id=?", (record_id, user_id))
+                if emoji: db.execute("INSERT INTO chat_reactions VALUES(?,?,?,?)", (record_id, user_id, emoji, iso_now()))
+                self.touch(db, record_id)
+            result = self.wire(db, [row])[0]
+            db.execute("COMMIT")
+        if changed:
+            self.wake()
+            if emoji and not old and row["owner_id"] != user_id:
+                name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+                words = self.summary(json.loads(row["payload"]))
+                self.app.create_event(row["owner_id"], "chat_reaction", name, f"{emoji} zu „{words[:80]}{'…' if len(words) > 80 else ''}“", {"record_id": record_id})
+        return {"message": result, "server_time": iso_now()}
+
+    def pin(self, user_id, record_id, body):
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self.existing(db, record_id)
+            if body.get("pinned") is False: db.execute("DELETE FROM chat_pins WHERE record_id=?", (record_id,))
+            else: db.execute("INSERT OR IGNORE INTO chat_pins VALUES(?,?,?)", (record_id, user_id, iso_now()))
+            self.touch(db, record_id)
+            result = self.wire(db, [row])[0]
+            db.execute("COMMIT")
+        self.wake()
+        return {"message": result, "server_time": iso_now()}
+
+    def read(self, user_id, body):
+        """Everything up to this message was seen."""
+        with self.app.database.connect() as db:
+            at, key = self.anchor(db, safe_text(body.get("through"), 64, allow_empty=False))
+            db.execute("BEGIN IMMEDIATE"); now = iso_now()
+            rows = db.execute("SELECT id FROM records r WHERE kind='chat' AND deleted_at IS NULL AND owner_id<>? AND created_at>? AND (created_at<? OR (created_at=? AND id<=?)) AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.unread_floor(db), at, at, key, user_id)).fetchall()
+            for row in rows:
+                db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)", (row["id"], user_id, now)); self.touch(db, row["id"])
+            db.execute("UPDATE events SET read_at=? WHERE target_id=? AND kind='record_chat' AND read_at IS NULL AND json_extract(payload,'$.record_id') IN (SELECT id FROM records WHERE kind='chat' AND created_at<=?)", (now, user_id, at))
+            db.execute("COMMIT")
+        if rows: self.wake()
+        return {"read": len(rows)}
+
+    def set_typing(self, user_id, body):
+        if body.get("active") is False: self.typing.pop(user_id, None)
+        else: self.typing[user_id] = (time.monotonic() + self.TYPING_SECONDS, "audio" if body.get("kind") == "audio" else "text")
+        self.wake()
+
+    THEMES = {"classic", "rose", "sunset", "ocean", "forest", "midnight", "aurora", "lavender", "gold", "custom"}
+    BACKDROPS = {"none", "rose", "sunset", "ocean", "forest", "midnight", "aurora", "lavender", "hearts", "stars", "clouds", "photo"}
+
+    def set_theme(self, user_id, body):
+        theme, backdrop = body.get("theme", "classic"), body.get("backdrop", "none")
+        if theme not in self.THEMES or backdrop not in self.BACKDROPS: raise APIError(400, "invalid_theme", "Dieses Design kennt der Server noch nicht.")
+        value = {"theme": theme, "backdrop": backdrop}
+        for key in ("bubble", "bubble2"):
+            if body.get(key):
+                if not isinstance(body[key], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", body[key]): raise APIError(400, "invalid_theme", "Die Farbe ist ungültig.")
+                value[key] = body[key].lower()
+        for key in ("dim", "blur"):
+            number = body.get(key)
+            if isinstance(number, (int, float)) and not isinstance(number, bool) and 0 <= number <= 1: value[key] = round(float(number), 2)
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if backdrop == "photo":
+                asset = db.execute("SELECT * FROM assets WHERE id=? AND ready=1", (body.get("asset_id"),)).fetchone()
+                current = db.execute("SELECT payload FROM chat_theme WHERE id=1").fetchone()
+                if not asset or not asset["mime_type"].startswith("image/") or (asset["owner_id"] != user_id and (not current or json.loads(current[0]).get("asset_id") != asset["id"])): raise APIError(400, "invalid_theme", "Das Hintergrundbild fehlt.")
+                value["asset_id"] = asset["id"]
+            db.execute("INSERT INTO chat_theme VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,user_id=excluded.user_id,updated_at=excluded.updated_at", (json.dumps(value), user_id, iso_now()))
+            state = self.state(db, user_id)
+            db.execute("COMMIT")
+        self.wake()
+        return state
+
+    def legacy(self, payload):
+        """Older apps show at least words for what they cannot draw."""
+        if payload.get("attachments") or payload.get("place"):
+            value = dict(payload); items = payload.get("attachments") or []
+            plain = len(items) == 1 and items[0]["kind"] in {"image", "video", "live", "audio"} and not payload.get("place")
+            if not plain and not payload.get("text"): value["text"] = self.summary(payload)
+            if any(i["kind"] == "file" for i in items): value.pop("asset_ids", None); value.pop("media_kind", None)
+            return value
+        return payload
+
+    # Routes
+
+    def get(self, handler, user_id, parts, query):
+        if parts == ["v1", "chat"]: return self.changes(user_id, query) if "after" in query else self.page(user_id, query)
+        if parts == ["v1", "chat", "search"]: return self.search(query)
+        if parts == ["v1", "chat", "shared"]: return self.shared(query)
+        if len(parts) == 5 and parts[2] == "messages" and parts[4] == "poster":
+            with self.app.database.connect() as db: poster = json.loads(self.existing(db, parts[3])["payload"]).get("poster_base64")
+            if not poster: raise APIError(404, "no_preview", "Keine Vorschau vorhanden.")
+            raw = base64.b64decode(poster); handler.push_bytes(raw, "image/png" if raw.startswith(b"\x89PNG") else "image/jpeg"); return None
+        raise APIError(404, "not_found", "Route nicht gefunden.")
+
+    def post(self, handler, user_id, parts, body):
+        if parts == ["v1", "chat", "messages"]: return self.send(handler, user_id, body)
+        if parts == ["v1", "chat", "read"]: return self.read(user_id, body)
+        if parts == ["v1", "chat", "typing"]: self.set_typing(user_id, body); return {}
+        if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
+        if len(parts) == 5 and parts[2] == "messages":
+            action = {"edit": self.edit, "react": self.react, "pin": self.pin}.get(parts[4])
+            if action: return action(user_id, parts[3], body)
+        raise APIError(404, "not_found", "Route nicht gefunden.")
 
 
 class TVSharedService:
@@ -4303,9 +4888,16 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     raise APIError(404, "not_found", "Medium zurückgerufen.")
                 p = json.loads(row[0])
                 encoded = p.get("poster_base64") or p.get("image_base64")
+                small = None
+                for aid in p.get("asset_ids", [])[:1]:
+                    found = db.execute("SELECT path FROM assets WHERE id=? AND ready=1", (aid,)).fetchone()
+                    if found: small = self.app.media_path(found["path"]).with_name("thumb.jpg")
+                if p.get("effect") == "ink": raise APIError(404, "not_found", "Keine Bildvorschau.")
                 if encoded:
                     raw = base64.b64decode(encoded)
                     mime = "image/png" if raw.startswith(b"\x89PNG") else "image/jpeg"
+                elif small and small.is_file():
+                    raw = small.read_bytes(); mime = "image/jpeg"
                 else:
                     asset = next((db.execute("SELECT path,mime_type,size_bytes FROM assets WHERE id=? AND ready=1 AND mime_type IN ('image/jpeg','image/png')", (aid,)).fetchone() for aid in p.get("asset_ids", [])[:1]), None)
                     if not asset or asset["size_bytes"] > 5 * 1024 * 1024:
@@ -4324,6 +4916,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.push_bytes(raw, "image/png" if raw.startswith(b"\x89PNG") else "image/jpeg"); return True
             if parts[3:] == ["token"] and self.command == "POST":
                 body = self.read_json(); self.app.notes.register(user_id, body.get("token"), body.get("environment", "production")); self.send_empty(); return True
+            if len(parts) == 5 and parts[3] == "delivered" and self.command == "POST":
+                self.read_json(); self.app.chat.delivered(user_id, record_ids=[parts[4]]); self.send_empty(); return True
             if parts[3:] == ["signal"] and self.command == "POST":
                 self.app.push_limiter.check("signal:" + user_id); self.app.push_limiter.fail("signal:" + user_id)
                 body = self.read_json(); self.send_json(201, self.app.notes.add(user_id, {"kind": "signal", "signal": body.get("signal"), "id": body.get("id")})); return True
@@ -4481,6 +5075,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self._partner_presence(self.current_user(), query);return
             if path == "/v1/walkie":
                 self._walkie_list(self.current_user(), query);return
+            if parts[:2] == ["v1","chat"]:
+                answer=self.app.chat.get(self,self.current_user(),parts,query)
+                if answer is not None:self.send_json(200,answer)
+                return
             if path == "/v1/group":
                 self._group_list(self.current_user(), query);return
             if path == "/v1/daily-question":
@@ -4515,7 +5113,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ready": not issues and devices > 0, "issues": issues, "bundle_id": self.app.config["apns"].get("bundle_id", ""), "registered_devices": devices, "attempts": attempts, "automatic_setup": self.app.push_setup_status})
                 return
             if path == "/v1/bootstrap":
-                self.send_json(HTTPStatus.OK, self.app.bootstrap(self.current_user(), compact_media=version_tuple(self.headers.get("X-RJ-App-Version","")) >= (3,9,2)))
+                self.send_json(HTTPStatus.OK, self.app.bootstrap(self.current_user(), compact_media=version_tuple(self.headers.get("X-RJ-App-Version","")) >= (3,9,2), modern_chat=version_tuple(self.headers.get("X-RJ-App-Version","")) >= (12,0,0)))
                 return
             if len(parts)==4 and parts[:2]==["v1","farts"] and parts[3]=="comments":
                 self.current_user()
@@ -4568,6 +5166,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 return
 
             user_id = self.current_user()
+            if parts[:2] == ["v1","chat"]:
+                self.send_json(200,self.app.chat.post(self,user_id,parts,self.read_json()));return
+            if len(parts) == 4 and parts[:2] == ["v1","assets"] and parts[3] in {"chunk","thumbnail"}:
+                self._asset_part(user_id,parts[2],parts[3],query);return
             if path == "/v1/settings":
                 self.send_json(200,self.app.save_settings(user_id,self.read_json()));return
             if path.startswith("/v1/documents/"):
@@ -4747,6 +5349,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         try:
             _, parts, _ = self.route()
             user_id = self.current_user()
+            if len(parts)==4 and parts[:3]==["v1","chat","messages"]:
+                self.send_json(200,self.app.chat.delete(user_id,parts[3]));return
             if len(parts)==3 and parts[:2]==["v1","love-notes"]:
                 self.app.notes.delete(user_id,parts[2]);self.send_empty();return
             if len(parts)==4 and parts[:2]==["v1","documents"]:
@@ -4773,7 +5377,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     asset=db.execute("SELECT * FROM assets WHERE id=? AND owner_id=?",(parts[2],user_id)).fetchone()
                     if not asset:raise APIError(404,"asset_missing","Upload nicht gefunden.")
                     referenced=db.execute("SELECT 1 FROM records,json_each(json_extract(payload,'$.asset_ids')) AS a WHERE deleted_at IS NULL AND a.value=? LIMIT 1",(parts[2],)).fetchone()
-                    if referenced or db.execute("SELECT 1 FROM shared_documents WHERE asset_id=?",(parts[2],)).fetchone() or db.execute("SELECT 1 FROM app_releases WHERE asset_id=?",(parts[2],)).fetchone() or db.execute("SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL",(parts[2],)).fetchone():raise APIError(409,"asset_in_use","Geteilte Medien über den zugehörigen Eintrag entfernen.")
+                    if self.app.asset_in_use(db,parts[2]) or referenced or db.execute("SELECT 1 FROM shared_documents WHERE asset_id=?",(parts[2],)).fetchone() or db.execute("SELECT 1 FROM app_releases WHERE asset_id=?",(parts[2],)).fetchone() or db.execute("SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL",(parts[2],)).fetchone():raise APIError(409,"asset_in_use","Geteilte Medien über den zugehörigen Eintrag entfernen.")
                     db.execute("DELETE FROM assets WHERE id=?",(parts[2],))
                     import shutil
                     shutil.rmtree(self.app.media_path(asset["path"]).parent,ignore_errors=True)
@@ -4912,9 +5516,18 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             offset=self._page_number(query,"offset",0,10000000)
             with self.app.database.connect() as db:
                 rows=db.execute("SELECT * FROM records WHERE kind=? AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 200 OFFSET ?",(kind,offset)).fetchall()
-            self.send_json(200,{"records":[self._record_dict(r) for r in rows]});return True
+            records=[self._record_dict(r) for r in rows]
+            if kind=="chat" and version_tuple(self.headers.get("X-RJ-App-Version",""))<(12,0,0):
+                for record in records:record["payload"]=self.app.chat.legacy(record["payload"])
+            self.send_json(200,{"records":records});return True
         if len(parts)==3 and parts[:2]==["v1","assets"]:
             user_id=self.current_user();self._asset_bytes(parts[2],user_id=user_id);return True
+        if len(parts)==4 and parts[:2]==["v1","assets"] and parts[3]=="thumbnail":
+            row=self._authorized_asset(parts[2],self.current_user());file=self.app.media_path(row["path"]).with_name("thumb.jpg")
+            if not file.is_file():raise APIError(404,"no_preview","Keine Vorschau vorhanden.")
+            self.push_bytes(file.read_bytes(),"image/jpeg");return True
+        if len(parts)==4 and parts[:2]==["v1","assets"] and parts[3]=="upload":
+            row=self._own_upload(self.current_user(),parts[2]);self.send_json(200,self._upload_state(row));return True
         if path=="/v1/app-release/ipa":
             self.current_user();self.app.safe_import_bundled_releases()
             with self.app.database.connect() as db:row=db.execute("SELECT asset_id FROM app_releases ORDER BY created_at DESC LIMIT 1").fetchone()
@@ -4944,11 +5557,64 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         row=self._asset_row(asset_id)
         if not public and row["owner_id"]!=user_id:
             with self.app.database.connect() as db:
-                shared=db.execute("SELECT 1 FROM records,json_each(json_extract(records.payload,'$.asset_ids')) AS a WHERE records.deleted_at IS NULL AND a.value=? LIMIT 1",(asset_id,)).fetchone()
-                shared = shared or db.execute("SELECT 1 FROM shared_documents WHERE asset_id=?",(asset_id,)).fetchone()
-                shared = shared or db.execute("SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL AND (sender_id=? OR target_id=?)",(asset_id,user_id,user_id)).fetchone()
+                shared=self._asset_shared(db,asset_id,user_id)
             if not shared:raise APIError(404,"asset_missing","Medium zurückgerufen oder noch nicht geteilt.")
         return row
+
+    def _asset_shared(self,db,asset_id,user_id):
+        return (db.execute("SELECT 1 FROM records,json_each(json_extract(records.payload,'$.asset_ids')) AS a WHERE records.deleted_at IS NULL AND a.value=? LIMIT 1",(asset_id,)).fetchone()
+            or db.execute("SELECT 1 FROM shared_documents WHERE asset_id=?",(asset_id,)).fetchone()
+            or db.execute("SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL AND (sender_id=? OR target_id=?)",(asset_id,user_id,user_id)).fetchone()
+            or db.execute("SELECT 1 FROM chat_theme WHERE json_extract(payload,'$.asset_id')=?",(asset_id,)).fetchone())
+
+    def _own_upload(self,user_id,asset_id):
+        with self.app.database.connect() as db:row=db.execute("SELECT * FROM assets WHERE id=? AND owner_id=?",(asset_id,user_id)).fetchone()
+        if not row:raise APIError(404,"asset_missing","Upload nicht gefunden.")
+        return row
+
+    def _upload_state(self,row):
+        part=self.app.media_path(row["path"]).with_name("upload.part")
+        return {"id":row["id"],"size":row["size_bytes"],"ready":bool(row["ready"]),"received":row["size_bytes"] if row["ready"] else part.stat().st_size if part.exists() else 0}
+
+    def _asset_part(self,user_id,asset_id,action,query):
+        """One piece of an upload. After a broken connection the iPhone asks how far it got and goes on from there."""
+        try:length=int(self.headers.get("Content-Length","0"))
+        except ValueError:length=0
+        if not 0<length<=(MAX_CHUNK_BYTES if action=="chunk" else 600_000):raise APIError(413,"invalid_chunk","Dieses Stück ist leer oder zu groß.")
+        row=self._own_upload(user_id,asset_id)
+        self.connection.settimeout(120)
+        data=self.rfile.read(length)
+        if len(data)!=length:raise APIError(400,"incomplete_upload","Upload unterbrochen.")
+        destination=self.app.media_path(row["path"])
+        if action=="thumbnail":
+            if not data.startswith(b"\xff\xd8"):raise APIError(400,"invalid_preview","Vorschaubilder müssen JPEG sein.")
+            with self.app.media_lock:self.app.atomic_write(destination.with_name("thumb.jpg"),data)
+            self.send_json(200,{"id":asset_id});return
+        try:offset=int(query.get("offset",["0"])[0])
+        except ValueError:raise APIError(400,"invalid_offset","Uploadposition ungültig.")
+        part=destination.with_name("upload.part")
+        with self.app.upload_lock(asset_id):
+            state=self._upload_state(self._own_upload(user_id,asset_id))
+            if state["ready"]:self.send_json(200,state);return
+            if offset<0 or offset>state["received"] or offset+length>row["size_bytes"]:
+                self.send_json(409,{"error":"upload_position","message":"Der Upload wird an der richtigen Stelle fortgesetzt.",**state});return
+            fresh=data[state["received"]-offset:]
+            if fresh:
+                part.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+                with part.open("ab") as stream:
+                    os.chmod(part,0o600);stream.write(fresh);stream.flush();os.fsync(stream.fileno())
+            received=part.stat().st_size
+            if received==row["size_bytes"]:
+                digest=hashlib.sha256()
+                with part.open("rb") as stream:
+                    while block:=stream.read(1024*1024):digest.update(block)
+                if digest.hexdigest()!=row["sha256"]:
+                    part.unlink(missing_ok=True);raise APIError(422,"hash_mismatch","Der Upload war beschädigt und beginnt neu.")
+                with self.app.media_lock:
+                    os.replace(part,destination)
+                    with self.app.database.connect() as db:db.execute("UPDATE assets SET ready=1 WHERE id=?",(asset_id,))
+                    self.app.atomic_write(destination.parent/"metadata.json",json.dumps({k:row[k] for k in row.keys() if k!="ready"},ensure_ascii=False,indent=2).encode())
+            self.send_json(200,{"id":asset_id,"size":row["size_bytes"],"received":received,"ready":received==row["size_bytes"]})
 
     def _asset_bytes(self,asset_id,user_id=None,public=False):
         row=self._authorized_asset(asset_id,user_id,public)
@@ -4999,17 +5665,23 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             with self.app.database.connect() as db:
                 row=db.execute("SELECT 1 FROM records WHERE id=? AND deleted_at IS NULL",(parts[2],)).fetchone()
                 if not row:raise APIError(404,"record_missing","Nachricht wurde zurückgerufen.")
-                db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)",(parts[2],user_id,iso_now()))
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)",(parts[2],user_id,iso_now())).rowcount and db.execute("SELECT 1 FROM records WHERE id=? AND kind='chat'",(parts[2],)).fetchone():self.app.chat.touch(db,parts[2])
+                db.execute("COMMIT")
+            self.app.chat.wake()
             self.send_empty();return True
         if path=="/v1/assets":
-            body=self.read_json();mime=safe_text(body.get("mime_type",""),80,allow_empty=False)
-            if mime not in {"image/jpeg","image/png","image/heic","image/heif","video/mp4","video/quicktime","audio/mp4","audio/m4a","application/octet-stream","application/pdf","text/plain","text/csv","application/zip","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}:raise APIError(400,"invalid_media","Medienformat nicht unterstützt.")
+            body=self.read_json();mime=safe_text(body.get("mime_type",""),100,allow_empty=False).lower();chunked=body.get("chunked") is True
+            known={"image/jpeg","image/png","image/heic","image/heif","video/mp4","video/quicktime","audio/mp4","audio/m4a","application/octet-stream","application/pdf","text/plain","text/csv","application/zip","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}|CHAT_MIME_TYPES
+            # From a 12.0 app every file is welcome; unknown kinds are kept as plain bytes and never run anywhere.
+            if mime not in known and chunked:mime="application/octet-stream"
+            if mime not in known:raise APIError(400,"invalid_media","Medienformat nicht unterstützt.")
             size=body.get("size_bytes");digest=body.get("sha256","")
-            if isinstance(size,bool) or not isinstance(size,int) or not 0<size<=int(self.app.config["server"].get("max_media_mb",256))*1024*1024:raise APIError(413,"media_too_large","Datei zu groß oder leer. Standardlimit: 256 MB.")
+            if isinstance(size,bool) or not isinstance(size,int) or not 0<size<=int(self.app.config["server"].get("max_chunked_mb",4096) if chunked else self.app.config["server"].get("max_media_mb",256))*1024*1024:raise APIError(413,"media_too_large","Datei zu groß oder leer. Höchstens "+("4 GB." if chunked else "256 MB."))
             if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):raise APIError(400,"invalid_hash","Prüfsumme fehlt.")
             filename=Path(safe_text(body.get("filename","medium"),200,allow_empty=False)).name
             asset_id=str(uuid.uuid4());now=iso_now();owner=re.sub(r"[^a-zA-Z0-9_-]","_",user_id)
-            suffix={"image/jpeg":".jpg","image/png":".png","image/heic":".heic","image/heif":".heic","video/mp4":".mp4","video/quicktime":".mov","audio/mp4":".m4a","audio/m4a":".m4a","application/octet-stream":".ipa"}.get(mime,".bin")
+            suffix={"image/jpeg":".jpg","image/png":".png","image/heic":".heic","image/heif":".heic","video/mp4":".mp4","video/quicktime":".mov","audio/mp4":".m4a","audio/m4a":".m4a","image/gif":".gif","image/webp":".webp","application/octet-stream":".ipa"}.get(mime,".bin")
             if mime == "application/octet-stream" or suffix == ".bin":
                 ext=Path(filename).suffix.lower()
                 suffix=ext if re.fullmatch(r"\.[a-z0-9]{1,12}",ext) else ".bin"
@@ -5156,7 +5828,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         """Background location: merges position, battery and app state into the last full presence,
         so a short background wake never erases Health or status values."""
         body=self.read_json()
-        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version"}
+        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio"}
         update={k:v for k,v in body.items() if k in allowed}
         try:
             latitude=float(update["latitude"]);longitude=float(update["longitude"])
@@ -5173,6 +5845,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if "network_detail" in update and update["network_detail"] not in NETWORK_DETAILS:update.pop("network_detail")
         if "permissions" in update:update["permissions"]=clean_permissions(update["permissions"])
         if "focused" in update and not isinstance(update["focused"],bool):update.pop("focused")
+        if "audio" in update:
+            update["audio"]=clean_audio(update["audio"])
+            if update["audio"] is None:update.pop("audio")
         if version_tuple(update.get("app_version",""))==(0,0,0):update.pop("app_version",None)
         points=body.get("points") if isinstance(body.get("points"),list) else []
         points=[v for v in points[:400] if isinstance(v,dict)]
@@ -5694,7 +6369,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             "course", "location_timestamp", "battery_level", "battery_state",
             "low_power_mode", "network_type", "network_detail", "wifi_name",
             "motion", "motion_confidence", "motion_updated_at", "steps", "sleep_minutes", "sleep_score", "health_updated_at", "health_metrics", "health_metric_dates", "sleep_summary",
-            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused",
+            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused", "audio", "music",
         }
         payload = {key: value for key, value in body.items() if key in allowed}
         if "latitude" in payload or "longitude" in payload:
@@ -5718,6 +6393,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if "network_detail" in payload and payload["network_detail"] not in NETWORK_DETAILS:payload.pop("network_detail")
         if "permissions" in payload:payload["permissions"]=clean_permissions(payload["permissions"])
         if "focused" in payload and not isinstance(payload["focused"],bool):payload.pop("focused")
+        for key,check in (("audio",clean_audio),("music",clean_music)):
+            if key in payload:
+                payload[key]=check(payload[key])
+                if payload[key] is None:payload.pop(key)
         if "wifi_name" in payload and payload["wifi_name"] is not None:
             payload["wifi_name"] = safe_text(str(payload["wifi_name"]), 80)
         if "health_metrics" in payload:
@@ -5858,6 +6537,14 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 )
             owner_id = str(old["owner_id"]) if old else user_id
             prior_payload=json.loads(old["payload"]) if old else {}
+            if old and kind=="chat" and owner_id==user_id:
+                if prior_payload.get("deleted"):raise APIError(410,"message_deleted","Diese Nachricht wurde bereits gelöscht.")
+                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","reply_to","forwarded","edited_at"}):
+                    row=db.execute("SELECT * FROM records WHERE id=?",(record_id,)).fetchone();db.execute("ROLLBACK")
+                    self.send_json(200,self._record_dict(row));return  # sent twice after a lost answer
+                self.app.chat.own_recent(db,user_id,record_id,"bearbeiten")
+                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","reply_to","forwarded") if k in prior_payload},**payload,"edited_at":now}
+                raw_payload=json.dumps(payload,ensure_ascii=False,separators=(",",":"));size=len(raw_payload.encode())
             if old and kind in {"moment","instant"} and "poster_base64" not in payload and prior_payload.get("poster_base64"):
                 payload["poster_base64"]=prior_payload["poster_base64"];raw_payload=json.dumps(payload,ensure_ascii=False);size=len(raw_payload.encode())
             if kind=="ritual":
@@ -5899,7 +6586,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 "size_bytes=excluded.size_bytes,updated_at=excluded.updated_at,deleted_at=NULL",
                 (record_id, kind, owner_id, raw_payload, size, created_at, now),
             )
+            if kind=="chat":self.app.chat.touch(db,record_id)
             db.execute("COMMIT")
+        if kind=="chat":self.app.chat.wake()
 
         sender = self.app.user_by_id(user_id) or {"display_name": "Schatzi"}
         labels = {
@@ -5938,7 +6627,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
     def _delete_record(self, user_id: str, record_id: str) -> None:
         with self.app.database.connect() as db:
             is_request=db.execute("SELECT 1 FROM records WHERE id=? AND kind='photo_request'",(record_id,)).fetchone()
+            is_chat=db.execute("SELECT 1 FROM records WHERE id=? AND kind='chat' AND deleted_at IS NULL",(record_id,)).fetchone()
         if is_request:self._recall_photo_request(user_id,record_id);return
+        if is_chat:self.app.chat.delete(user_id,record_id);self.send_empty();return
         now = iso_now()
         with self.app.database.connect() as db:
             row = db.execute("SELECT kind,owner_id FROM records WHERE id=? AND deleted_at IS NULL", (record_id,)).fetchone()

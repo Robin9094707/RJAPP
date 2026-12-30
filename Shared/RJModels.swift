@@ -58,6 +58,8 @@ struct PresencePayload: Codable, Hashable, Sendable {
     var radioPauseMessage: String?
     /// An iOS Focus is switched on. iOS never tells which one.
     var focused: Bool?
+    var audio: AudioPresence?
+    var music: MusicPresence?
     var deviceName: String?
     var appVersion: String?
     var reportedAt: String?
@@ -82,7 +84,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version"
@@ -342,13 +344,14 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     let lowBatteryThreshold: Int
     let maxRequestMB: Int
     var journeyEnabled: Bool? = nil
+    var messengerEnabled: Bool? = nil
     var loveNotesEnabled: Bool? = nil
     var profileRefreshEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
+        case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"

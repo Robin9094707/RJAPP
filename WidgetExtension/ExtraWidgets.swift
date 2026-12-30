@@ -5,19 +5,19 @@ struct RJLoveHealthWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "RJLoveHealthWidget", provider: LoveTimelineProvider()) { entry in
             VStack(alignment: .leading, spacing: 12) {
-                Label(entry.snapshot.partnerName, systemImage: "heart.text.square.fill").font(.headline).foregroundStyle(.pink)
+                Label(entry.snapshot.partnerName, systemImage: "heart.text.square.fill").font(.headline).foregroundStyle(.pink).widgetAccentable()
                 HStack(spacing: 18) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Label("Schritte", systemImage: "figure.walk").font(.caption).foregroundStyle(.secondary)
+                        Label("Schritte", systemImage: "figure.walk").font(.caption).widgetNote()
                         Text(entry.snapshot.partnerSteps?.formatted() ?? "–").font(.title2.bold().monospacedDigit())
                     }
                     Spacer()
                     VStack(alignment: .leading, spacing: 5) {
-                        Label("Schlaf · 24 Std.", systemImage: "moon.zzz.fill").font(.caption).foregroundStyle(.secondary)
+                        Label("Schlaf · 24 Std.", systemImage: "moon.zzz.fill").font(.caption).widgetNote()
                         Text(entry.snapshot.partnerSleepMinutes.map { "\($0 / 60) h \($0 % 60)" } ?? "–").font(.title2.bold().monospacedDigit())
                     }
                 }
-                if let date = entry.snapshot.lastSync?.rjDate { Text("App-Abgleich \(date, style: .relative)").font(.caption2).foregroundStyle(.secondary) }
+                if let date = entry.snapshot.lastSync?.rjDate { Text("App-Abgleich \(date, style: .relative)").font(.caption2).widgetNote() }
             }.modifier(WidgetConnectionStatus()).containerBackground(.fill.tertiary, for: .widget).widgetURL(URL(string: "rjlove://health"))
         }.configurationDisplayName("Euer Wohlgefühl").description("Bewusst geteilte Schritte und Schlafdauer. Zeigt den letzten App-Abgleich.").supportedFamilies([.systemMedium])
     }

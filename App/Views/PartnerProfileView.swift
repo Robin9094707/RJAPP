@@ -23,6 +23,7 @@ struct PartnerProfileView: View {
                 }.frame(maxWidth: .infinity).padding(.top, 8)
                 PhonePair(mine: app.myStatus, partner: presence, partnerName: name)
                 live
+                if let audio = presence?.audio { AudioDeviceCard(audio: audio, music: presence?.music, name: name, updated: presence?.updatedAt?.rjDate) }
                 pauses
                 PartnerNotice()
                 details

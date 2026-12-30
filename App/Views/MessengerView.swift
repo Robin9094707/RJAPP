@@ -1,190 +1,241 @@
-import AVKit
-import Photos
-import PhotosUI
 import SwiftUI
 
-struct MessengerView:View {
+/// The conversation of the two.
+struct MessengerView: View {
     var initialMessageID: String? = nil
-    @FocusState private var messageFocused: Bool
+    /// Shown inside another screen with its own title and tabs.
+    var embedded = false
+    @Environment(AppState.self) private var app
+    @Environment(\.isPresented) private var presented
+    @Environment(\.scenePhase) private var phase
+    @State private var store = ChatStore.shared
+    @State private var model = ChatDraftModel()
+    @AppStorage("rjlove.chat-draft") private var text = ""
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
-    @State private var positioned = false
-    @State private var urgent=false
-    @Environment(AppState.self) private var app
-    @AppStorage("rjlove.chat-draft") private var text=""
-    @State private var queuedMedia:SelectedMedia?
-    @State private var picker=false
-    @State private var selected:SelectedMedia?
-    @State private var voice=false
-    @State private var planning=false
-    @State private var sending=false
-    @State private var deleting:SharedRecord?
-    private var messages:[SharedRecord]{app.records.filter{$0.kind == .chat}.sorted{$0.createdAt<$1.createdAt}}
-    var body:some View {
-        VStack(spacing:0){
-            VStack(spacing:4){Text(app.partner?.displayName ?? "Dein Lieblingsmensch").font(.headline).accessibilityIdentifier("rj-messenger-title");if let date=app.partner.flatMap({app.lastOpened[$0.id]})?.rjDate{Text("App geöffnet: "+date.formatted(.dateTime.day().month().year().hour().minute().second())).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)}}.padding(9)
-            ScrollViewReader{proxy in ScrollView{LazyVStack(spacing:14){
-                Text("Ein Gespräch, das bei uns bleibt.").font(.system(.title3,design: .rounded).weight(.semibold)).foregroundStyle(.secondary).padding(.vertical,22)
-                ForEach(messages){record in message(record).id(record.id)}
-            }.padding(16)}.defaultScrollAnchor(.bottom)
-                .task(id:messages.map(\.id)){if !positioned,let id=initialMessageID,messages.contains(where:{$0.id==id}){await Task.yield();proxy.scrollTo(id,anchor:.center);positioned=true}}
-                .onChange(of:messages.count){_,_ in if initialMessageID == nil || positioned,let last=messages.last{withAnimation{proxy.scrollTo(last.id,anchor:.bottom)}}}}
-            if MediaTransfer.shared.busy{VStack{ProgressView(value:MediaTransfer.shared.progress);Text("\(MediaTransfer.shared.stage) · \(Int(MediaTransfer.shared.progress*100)) %").font(.caption)}.padding(12)}
-            if urgent{HStack{Label("Dringend · kurzer Hinweis, kein Weckruf",systemImage:"exclamationmark.bubble.fill").font(.caption).foregroundStyle(.orange);Spacer();Button("Normal"){urgent=false}}.padding(.horizontal,16)}
-            HStack(alignment:.bottom,spacing:10){
-                Menu{Toggle("Wichtig: kommt auch bei Fokus und Ruhe an",isOn:$urgent);Divider();Toggle("Tastatur nach dem Senden schließen",isOn:$closeKeyboardAfterSend);Divider();Button("Foto, Video oder Live Photo",systemImage:"photo"){picker=true};Button("Sprachnachricht",systemImage:"mic.fill"){voice=true};Button("Termin mit optionalem Wecker",systemImage:"alarm.fill"){planning=true}}label:{Image(systemName:"plus.circle.fill").font(.title2)}.accessibilityLabel("Nachricht hinzufügen")
-                TextField("Eine Nachricht nur für dich …",text:$text,axis:.vertical).focused($messageFocused).accessibilityIdentifier("chat-message-input").lineLimit(1...5).padding(12).background(.thinMaterial,in:RoundedRectangle(cornerRadius:22))
-                Button{messageFocused=false}label:{Image(systemName:"keyboard.chevron.compact.down").font(.title3)}.accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").disabled(!messageFocused)
-                Button{Task{await sendText()}}label:{Image(systemName:"arrow.up.circle.fill").font(.system(size:34)).foregroundStyle(LovePalette.pink)}.disabled(sending || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || text.count>4000).accessibilityLabel("Nachricht senden")
-            }.padding(.horizontal,16).padding(.vertical,10).background(.ultraThinMaterial)
-        }.background(LoveBackground()).scrollDismissesKeyboard(.interactively)
-            .task{await app.loadRecordArchive(kind:.chat)}
-            .sheet(isPresented:$picker,onDismiss:{selected=queuedMedia;queuedMedia=nil}){MediaPicker{result in picker=false;switch result{case .success(let media):queuedMedia=media;case .failure(let error):if error is CancellationError{return};app.alert=AppAlert(title:"Medium",message:error.localizedDescription)}}}
-            .sheet(item:$selected){MediaComposer(media:$0,kind:.chat)}
-            .sheet(isPresented:$voice){VoiceComposerView()}
-            .sheet(isPresented:$planning){PlannerEditor(initial:nil,initialDate:.now,onSaved:{record in Task{var payload=RecordPayload(text:"Ein gemeinsamer Plan: "+(record.payload.title ?? "Unsere Zeit"));payload.referenceID=record.id;_ = await app.saveRecord(kind:.chat,payload:payload)}})}
-            .alert("Nachricht für beide zurückrufen?",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}})){Button("Zurückrufen",role:.destructive){if let record=deleting{Task{_ = await app.deleteRecord(record)}};deleting=nil};Button("Abbrechen",role:.cancel){deleting=nil}}
+    @State private var focused = false
+    @State private var position = ScrollPosition(idType: String.self)
+    @State private var atBottom = true
+    @State private var settled = false
+    @State private var edge = Edge.none
+    private enum Edge { case none, top, bottom }
+    @State private var highlighted: String?
+    @State private var held: Held?
+    private struct Held: Identifiable { let row: ChatRow; let frame: CGRect; var id: String { row.id } }
+    @State private var actions = ChatActions()
+    @State private var viewing: ChatViewerItem?
+    @State private var document: ChatDocument?
+    @State private var details = false
+    @State private var detailStart: ChatDetailsView.Tab?
+    @State private var searching = false
+    @State private var info: ChatMessage?
+    @State private var selecting: ChatMessage?
+    @State private var forwarding: ChatMessage?
+    @State private var deleting: ChatMessage?
+    @State private var failed: ChatRow?
+    @State private var toast: String?
+    private var partner: String { app.partner?.displayName ?? "Schatzi" }
+
+    var body: some View {
+        conversation
+            .background { ChatBackdrop(theme: store.theme).ignoresSafeArea() }
+            .overlay { if model.menu { Color.black.opacity(0.08).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.28)) { model.menu = false } }.transition(.opacity).accessibilityHidden(true) } }
+            .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.leading, 12).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
+            .safeAreaBar(edge: .bottom, spacing: 0) { ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send) }
+            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy, compact: embedded) { focused = false; detailStart = nil; details = true }; pinnedBar; legacyNote }.padding(.top, embedded ? 2 : -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
+            .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "") { store.effect = nil }.id(effect.id) } }
+            .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
+            .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(embedded ? .automatic : .hidden, for: .navigationBar)
+            // A pushed chat uses the whole screen; as its own tab it must not lock anyone in.
+            .toolbar(presented && !embedded ? .hidden : .automatic, for: .tabBar)
+            .toolbar { if !embedded { ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { focused = false; searching = true } } } }
+            .modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say))
+            .sheet(isPresented: $details) { ChatDetailsView(jump: { go($0) }, start: detailStart) }
+            .sheet(isPresented: $searching) { ChatSearchView { id in searching = false; go(id) } }
+            .fullScreenCover(item: $held) { held in ChatFocusView(row: held.row, frame: held.frame, mine: held.row.message?.ownerID == store.me, theme: store.theme, partner: partner, act: { perform($0, held.row.message!) }, react: { store.react(held.row.message!, $0) }, close: { quietly { self.held = nil } }).presentationBackground(.clear) }
+            .alert("Für beide löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { message in Button("Löschen", role: .destructive) { Task { _ = await store.delete(message) } }; Button("Abbrechen", role: .cancel) {} } message: { _ in Text("Bei euch beiden steht danach „Nachricht wurde gelöscht“. Inhalt und Anhänge verschwinden auch vom Server.") }
+            .confirmationDialog("Nachricht nicht gesendet", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } }), titleVisibility: .visible, presenting: failed) { row in Button("Erneut senden") { ChatSender.shared.retry(row.id) }; Button("Nicht senden und löschen", role: .destructive) { ChatSender.shared.discard(row.id) } } message: { Text($0.outgoing?.failure ?? "Die Nachricht wartet auf eine Verbindung und wird dann von selbst gesendet.") }
+            .alert("Das hat nicht geklappt", isPresented: Binding(get: { store.error != nil || model.note != nil }, set: { if !$0 { store.error = nil; model.note = nil } })) { Button("OK", role: .cancel) {} } message: { Text(store.error ?? model.note ?? "") }
+            .onAppear { wire(); store.appear(app); store.greet() }
+            .onDisappear { store.disappear(); ChatAudio.shared.stop() }
+            .task { if let id = initialMessageID { try? await Task.sleep(for: .milliseconds(250)); go(id) } }
+            #if DEBUG
+            .task { await preview() }
+            #endif
+            .task(id: phase) { if phase == .active { await store.readThrough() } }
+            .onChange(of: text) { _, value in if !value.isEmpty { store.type() } else { store.stopTyping() } }
     }
-    private func message(_ record:SharedRecord)->some View {
-        let mine=record.ownerID==app.me?.id
-        return HStack{if mine{Spacer(minLength:35)};VStack(alignment:mine ? .trailing:.leading,spacing:6){
-            VStack(alignment:.leading,spacing:10){
-                if record.payload.assetIDs?.isEmpty==false{MediaAttachmentView(record:record)}
-                if record.payload.notificationPriority=="urgent"{Label("Dringend",systemImage:"exclamationmark.bubble.fill").font(.caption.bold())}
-                if let text=record.payload.text,!text.isEmpty{Text(text).textSelection(.enabled)}
-                if record.payload.referenceID != nil{NavigationLink{PlannerView()}label:{Label("Gemeinsamen Plan öffnen",systemImage:"alarm.fill")}.tint(mine ? .white:LovePalette.pink)}
-                if record.payload.autoplay==true{Label("Süße Nachricht · beim Öffnen",systemImage:"heart.fill").font(.caption2)}
-            }.padding(14).foregroundStyle(mine ? .white:.primary).background(mine ? LovePalette.pink:LovePalette.violet.opacity(0.12),in:RoundedRectangle(cornerRadius:23))
-            if let date=record.createdAt.rjDate{Text(date.formatted(.dateTime.day().month().year().hour().minute().second())).font(.system(size:10)).foregroundStyle(.secondary)}
-            if mine,let opened=app.openedRecords.first(where:{$0.recordID==record.id && $0.userID != app.me?.id})?.openedAt.rjDate{Text("Geöffnet "+opened.formatted(.dateTime.day().month().hour().minute().second())).font(.system(size:10)).foregroundStyle(.secondary)}
-        };if !mine{Spacer(minLength:35)}}.contextMenu{if mine{Button("Zurückrufen",systemImage:"trash",role:.destructive){deleting=record}}}.task{if !mine,!UserDefaults.standard.bool(forKey:"rjlove.opened."+record.id){await app.markOpened(record)}}
-    }
-    private func sendText() async {let submitted=text;sending=true;defer{sending=false};var payload=RecordPayload(text:submitted.trimmingCharacters(in:.whitespacesAndNewlines));payload.notificationPriority=urgent ? "urgent":"normal";if await app.saveRecord(kind:.chat,payload:payload) != nil{if text==submitted{text="";urgent=false};if closeKeyboardAfterSend{messageFocused=false}}}
-}
-struct MediaComposer:View {
-    @Environment(AppState.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    let media:SelectedMedia
-    let kind:RecordKind
-    @State private var caption=""
-    @State private var capturedAt=Date.now
-    @State private var albumID=""
-    @State private var saving=false
-    @State private var assets:[String]?
-    @State private var saved=false
-    @State private var sharePlace=true
-    @State private var compact=false
-    @State private var prepared:SelectedMedia?
-    @State private var uploadError:String?
-    var body:some View {NavigationStack{Form{
-        if let data=media.poster,let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:20))}
-        if let uploadError{Text(uploadError).font(.footnote).foregroundStyle(.orange)}
-        if saved{Text("Moment geteilt").accessibilityIdentifier("media-upload-complete")}
-        Label(media.kind=="live" ? "Live Photo · Bild und Bewegung":media.kind=="video" ? "Video":"Foto",systemImage:media.kind=="video" ? "video.fill":"photo.fill")
-        TextField("Ein paar Worte dazu",text:$caption,axis:.vertical)
-        if kind == .moment {DatePicker("Aufgenommen am",selection:$capturedAt);Picker("Album",selection:$albumID){Text("Alle Momente").tag("");ForEach(app.records.filter{$0.kind == .album}){Text($0.payload.title ?? "Album").tag($0.id)}}}
-        if kind == .moment {
-            if media.latitude != nil { Toggle("Aufnahmeort mit Schatzi teilen",isOn:$sharePlace) }
-            else { Label("Kein Aufnahmeort in diesem Medium verfügbar",systemImage:"location.slash").font(.caption).foregroundStyle(.secondary) }
+
+    // MARK: List
+
+    private var conversation: some View {
+        ScrollView {
+            LazyVStack(spacing: 2.5) {
+                if store.hasOlder { ProgressView().frame(height: 44) }
+                else if !store.rows.isEmpty { VStack(spacing: 7) { Image(systemName: "heart.fill").font(.title3).foregroundStyle(store.theme.tint); Text("Hier hat euer Gespräch angefangen.").font(.footnote).foregroundStyle(.secondary) }.padding(.vertical, 26) }
+                ForEach(store.rows) { row in
+                    let quoted = row.message?.payload.replyTo.flatMap(store.message)
+                    ChatRowView(row: row, mine: row.message?.ownerID == store.me, theme: store.theme, quoted: quoted, quotedMine: quoted?.ownerID == store.me, partner: partner, highlighted: highlighted == row.id, actions: actions).equatable().padding(.horizontal, 16)
+                        .transition(.asymmetric(insertion: .scale(scale: 0.6, anchor: row.message?.ownerID == store.me ? .bottomTrailing : .bottomLeading).combined(with: .opacity).combined(with: .offset(y: 26)), removal: .opacity))
+                }
+                if store.hasNewer { ProgressView().frame(height: 44) }
+                if let typing = store.typing { TypingBubble(kind: typing).padding(.top, 7).padding(.horizontal, 16).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)).id("typing") }
+            }
+            .scrollTargetLayout().padding(.top, 8).padding(.bottom, 6)
+            .modifier(ChatRevealShift())
+            .animation(settled ? .spring(duration: 0.4, bounce: 0.22) : nil, value: store.rows.last?.id)
         }
-        if saving{ProgressView(value:MediaTransfer.shared.progress);Text("\(Int(MediaTransfer.shared.progress*100)) % · \(MediaTransfer.shared.stage)")}
-        if media.kind != "live" {Toggle("Platzsparend teilen",isOn:$compact).disabled(saving || assets != nil);Text("Optional: Fotos bis 3200 Pixel mit hoher JPEG-Qualität, Videos bis 1080p. Nur wenn die neue Datei kleiner ist. Aufnahmezeit und freigegebener Ort bleiben im Moment erhalten; die Datei in Apple Fotos bleibt unverändert.").font(.caption).foregroundStyle(.secondary)}
-        Text("Standardmäßig bleiben die Originaldateien auf eurem Server. Sie können eigene Metadaten enthalten. Standardlimit: 256 MB pro Datei. Ein Live Photo wird mit beiden Originalbestandteilen gespeichert.").font(.footnote).foregroundStyle(.secondary)
-    }.navigationTitle(kind == .chat ? "In unserem Gespräch":"Unser Moment").toolbar{
-        ToolbarItem(placement:.cancellationAction){Button("Abbrechen"){dismiss()}.disabled(saving)}
-        ToolbarItem(placement:.confirmationAction){Button("Teilen"){Task{await save()}}.disabled(saving)}
-    }.onAppear{capturedAt=media.capturedAt;sharePlace=LocationService.shared.photoLocationEnabled}.onDisappear{if !saving{for file in Set(media.files+(prepared?.files ?? [])){try? FileManager.default.removeItem(at:file)}}}.interactiveDismissDisabled(saving)}}
-    private func save() async {
-        saving=true;uploadError=nil;defer{saving=false}
-        do {
-            if assets==nil{if prepared==nil{prepared=compact ? try await MomentPreparation.compact(media):media};assets=try await MediaTransfer.shared.upload(prepared ?? media,api:app.api)}
-            var payload=RecordPayload();payload.assetIDs=assets;payload.mediaKind=media.kind;payload.posterBase64=media.poster?.base64EncodedString()
-            if kind == .moment{if sharePlace{payload.latitude=media.latitude;payload.longitude=media.longitude};payload.caption=caption;payload.capturedAt=capturedAt.rjISO8601;payload.albumID=albumID.isEmpty ? nil:albumID;payload.comments=[];payload.reactions=[]}else{payload.text=caption}
-            if await app.saveRecord(kind:kind,payload:payload) != nil{saved=true;dismiss()}else{uploadError=app.alert?.message ?? "Der Moment konnte nicht gespeichert werden."}
-        }catch{uploadError=error.localizedDescription}
+        .scrollPosition($position).defaultScrollAnchor(.bottom).defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .scrollDismissesKeyboard(.interactively).scrollEdgeEffectStyle(.soft, for: .all)
+        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY - $0.contentInsets.bottom > $0.contentSize.height - 60 } action: { _, value in atBottom = value; if value { store.seenNewest() } }
+        // The next page is fetched long before the end of the loaded part is reached, so nobody ever waits or jumps.
+        .onScrollGeometryChange(for: Edge.self) { $0.visibleRect.minY < 1800 ? .top : $0.visibleRect.maxY > $0.contentSize.height - 1200 ? .bottom : .none } action: { _, value in edge = value }
+        .task(id: "\(edge)\(settled)\(store.rows.first?.id ?? "")\(store.rows.last?.id ?? "")") { if settled { if edge == .top { await store.loadOlder() }; if store.hasNewer, edge == .bottom || store.rows.count < 60 { await store.loadNewer() } } }
+        .onChange(of: store.rows.last?.id) { _, _ in follow() }
+        .onChange(of: store.typing) { _, value in if value != nil, atBottom { follow() } }
+        .overlay { if store.rows.isEmpty { if store.loading { ProgressView() } else { ContentUnavailableView { Label("Schreib den ersten Satz", systemImage: "heart.text.square.fill") } description: { Text("Alles hier bleibt zwischen euch beiden und auf eurem Server.") } } } }
+        .overlay(alignment: .bottomTrailing) { if !atBottom, !store.rows.isEmpty { newest.transition(.scale(scale: 0.5).combined(with: .opacity)) } }
+        .animation(.spring(duration: 0.3), value: atBottom)
+        .task { try? await Task.sleep(for: .milliseconds(500)); settled = true }
+    }
+    private var newest: some View {
+        Button { Task { await store.showNewest(); withAnimation(.spring(duration: 0.4)) { position.scrollTo(edge: .bottom) } } } label: { Image(systemName: "chevron.down").font(.headline).frame(width: 42, height: 42).contentShape(Circle()) }
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
+            .overlay(alignment: .top) { if store.arrivals > 0 { Text("\(store.arrivals)").font(.caption2.weight(.bold)).foregroundStyle(store.theme.ink).padding(.horizontal, 7).padding(.vertical, 2).background(store.theme.tint, in: Capsule()).offset(y: -9).accessibilityHidden(true) } }
+            .padding(14).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Zu den neuesten Nachrichten").accessibilityIdentifier("chat-newest")
+    }
+    @ViewBuilder private var pinnedBar: some View {
+        if let id = store.pinned.first, let message = store.message(id) {
+            HStack(spacing: 10) {
+                Button { go(id) } label: { HStack(spacing: 9) { Image(systemName: "pin.fill").font(.caption).foregroundStyle(store.theme.tint).rotationEffect(.degrees(40)); Text(message.payload.effect == "ink" ? "Geheimtinte" : message.payload.summary).font(.footnote.weight(.medium)).lineLimit(1); Spacer(minLength: 0) }.contentShape(Rectangle()) }
+                if store.pinned.count > 1 { Button { detailStart = .pinned; details = true } label: { Text("\(store.pinned.count)").font(.caption.weight(.bold)).monospacedDigit().frame(width: 26, height: 22).background(.quaternary, in: Capsule()) }.accessibilityLabel("Alle angehefteten Nachrichten") }
+            }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8).glassEffect(.regular, in: Capsule()).padding(.horizontal, 20)
+        }
+    }
+    @ViewBuilder private var legacyNote: some View { if store.legacy { Label("Für Fotos, Reaktionen und Effekte braucht euer Server noch das Update auf 12.0.0.", systemImage: "server.rack").font(.caption.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 9).glassEffect(.regular.tint(.orange.opacity(0.25)), in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 20) } }
+
+    // MARK: Behaviour
+
+    #if DEBUG
+    /// Opens a screen for pictures, without a finger.
+    private func preview() async {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let show = arguments.first(where: { $0.hasPrefix("--chat-show=") })?.dropFirst(12) else { return }
+        try? await Task.sleep(for: .seconds(1.6))
+        switch show {
+        case "hold": if let row = store.rows.last(where: { $0.id == "c17" }) { actions.hold(row, CGRect(x: 148, y: 700, width: 238, height: 38)) }
+        case "top": position.scrollTo(id: "c2", anchor: .top)
+        case "middle": position.scrollTo(id: "c8", anchor: .center)
+        case "plus": model.menu = true
+        case "details": details = true
+        case "look": model.sheet = .look
+        case "stickers": model.sheet = .stickers
+        case "place": model.sheet = .place
+        case "viewer": viewing = pictures.first
+        case "info": info = store.message("c17")
+        case "forward": forwarding = store.message("c17")
+        case "search": searching = true
+        case "reply": actions.reply(store.message("c7")!); model.urgent = true; text = "Ja, unbedingt! Ich freu mich so"
+        default: if let kind = ChatEffect(rawValue: String(show)) { store.effect = ("x", kind.rawValue) }
+        }
+    }
+    #endif
+
+    private var pictures: [ChatViewerItem] { store.rows.compactMap { $0.outgoing == nil ? $0.message : nil }.flatMap { message in message.deleted ? [] : message.payload.items.indices.filter { message.payload.items[$0].visual }.map { ChatViewerItem(message: message, index: $0) } } }
+    private func follow() {
+        guard settled else { return }
+        if atBottom || store.rows.last?.message?.ownerID == store.me { withAnimation(.spring(duration: 0.4, bounce: 0.12)) { position.scrollTo(edge: .bottom) }; store.seenNewest() }
+        Task { await store.readThrough() }
+    }
+    private func go(_ id: String) {
+        Task {
+            guard await store.bring(id) else { say("Nachricht ist nicht mehr da"); return }
+            try? await Task.sleep(for: .milliseconds(60))
+            withAnimation(.spring(duration: 0.5)) { position.scrollTo(id: id, anchor: .center) }
+            try? await Task.sleep(for: .milliseconds(250)); withAnimation { highlighted = id }
+            try? await Task.sleep(for: .seconds(1.4)); withAnimation(.easeOut(duration: 0.6)) { if highlighted == id { highlighted = nil } }
+        }
+    }
+    private func say(_ words: String) { withAnimation(.spring(duration: 0.3)) { toast = words }; Task { try? await Task.sleep(for: .seconds(1.5)); withAnimation { if toast == words { toast = nil } } } }
+    private func quietly(_ change: () -> Void) { var transaction = Transaction(); transaction.disablesAnimations = true; withTransaction(transaction, change) }
+    private func wire() {
+        actions.open = { message, index in
+            guard let item = message.payload.items[safe: index], !item.assetID.isEmpty else { return }
+            if item.visual { viewing = ChatViewerItem(message: message, index: index) }
+            else { Task { do { say("Wird geöffnet …"); document = ChatDocument(url: try await ChatMedia.shared.named(item, api: app.api)) } catch { store.error = error.localizedDescription } } }
+        }
+        actions.hold = { row, frame in focused = false; quietly { held = Held(row: row, frame: frame) } }
+        actions.reply = { message in model.editing = nil; model.reply = message; focused = true }
+        actions.jump = { go($0) }
+        actions.replay = { message in if let name = message.payload.effect { store.effect = (message.id + UUID().uuidString, name) } }
+        actions.failed = { failed = $0 }
+    }
+    private func perform(_ action: ChatFocusView.Action, _ message: ChatMessage) {
+        switch action {
+        case .reply: actions.reply(message)
+        case .copy: UIPasteboard.general.string = message.payload.words; say("Kopiert")
+        case .select: selecting = message
+        case .edit: model.reply = nil; model.editing = message; text = message.payload.words; focused = true
+        case .delete: deleting = message
+        case .forward: forwarding = message
+        case .pin: Task { await store.pin(message, message.pinnedAt == nil) }
+        case .info: info = message
+        case .share: forwarding = message
+        case .save: Task { do { for item in message.payload.items where item.visual { try await ChatSaver.photos(item, api: app.api) }; Haptics.success(); say("In Fotos gesichert") } catch { store.error = error.localizedDescription } }
+        }
+    }
+    private func send(_ effect: ChatEffect?) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let message = model.editing {
+            Task { if words == message.payload.words { model.editing = nil; text = "" } else if await store.edit(message, text: words) { model.editing = nil; text = "" } }
+            return
+        }
+        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.replyTo = model.reply?.id; payload.effect = effect?.rawValue; payload.notificationPriority = model.urgent ? "urgent" : nil
+        let drafts = model.drafts, compact = model.compact
+        text = ""; withAnimation(.spring(duration: 0.3)) { model.clear() }
+        if closeKeyboardAfterSend { focused = false }
+        Haptics.impact(.light)
+        guard compact else { store.send(payload, drafts: drafts); return }
+        model.preparing += 1
+        Task { var smaller: [ChatDraft] = []; for draft in drafts { smaller.append(await draft.compacted()) }; model.preparing -= 1; store.send(payload, drafts: smaller) }
     }
 }
-struct MediaAttachmentView:View {
-    @Environment(AppState.self) private var app
-    let record:SharedRecord
-    @State private var files:[URL]=[]
-    @State private var streaming=false
-    @State private var showing=false
-    @State private var loading=false
-    var body:some View {Button{Task{await open()}}label:{VStack(spacing:9){
-        if let data=record.payload.posterBase64.flatMap({Data(base64Encoded:$0)}),let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:240).clipShape(RoundedRectangle(cornerRadius:16))}
-        if loading{ProgressView()}else{Label(record.payload.mediaKind=="audio" ? "Sprachnachricht anhören":record.payload.mediaKind=="video" ? "Video öffnen":record.payload.mediaKind=="live" ? "Live Photo öffnen":"Foto öffnen",systemImage:record.payload.mediaKind=="audio" ? "play.circle.fill":record.payload.mediaKind=="video" ? "play.rectangle.fill":"photo.fill").font(.subheadline.bold())}
-    }}.buttonStyle(.lovePress).fullScreenCover(isPresented:$streaming){MomentGalleryViewer(records:[record],initialID:record.id)}.sheet(isPresented:$showing,onDismiss:{for url in files{try? FileManager.default.removeItem(at:url)};files=[]}){MediaViewer(files:files,kind:record.payload.mediaKind ?? "image")}}
-    private func open() async {
-        if !["audio","live"].contains(record.payload.mediaKind ?? "image"){streaming=true;return}
-        loading=true;defer{loading=false}
-        do {var loaded:[URL]=[];for (index,id) in (record.payload.assetIDs ?? []).enumerated(){loaded.append(try await app.api.assetFile(id:id,mime:index>0 || record.payload.mediaKind=="video" ? "video/quicktime":record.payload.mediaKind=="audio" ? "audio/mp4":"image/jpeg"))};files=loaded;showing=true;await app.markOpened(record)}catch{app.alert=AppAlert(title:"Medium",message:error.localizedDescription)}
+private struct ChatRevealShift: ViewModifier { func body(content: Content) -> some View { content.offset(x: ChatReveal.shared.offset) } }
+extension ChatDraft {
+    /// Smaller only when it really saves space; the original stays in Photos.
+    func compacted() async -> ChatDraft {
+        guard kind == .image || kind == .video, let result = try? await MomentPreparation.compact(SelectedMedia(files: [file], mimeTypes: [mime], kind: kind.rawValue, capturedAt: .now, poster: thumb)), let smaller = result.files.first, smaller != file else { return self }
+        var copy = self; copy.file = smaller; copy.mime = result.mimeTypes.first ?? mime; copy.name = (name as NSString).deletingPathExtension + "." + smaller.pathExtension; if kind == .image, let size = ChatDrafts.measure(smaller) { copy.width = size.width; copy.height = size.height }; return copy
     }
-}
-struct MediaViewer:View {
-    @Environment(\.dismiss) private var dismiss
-    let files:[URL]
-    let kind:String
-    @State private var share=false
-    @State private var player:AVPlayer?
-    @State private var videoAudioOwner=UUID()
-    @State private var saveMessage:String?
-    var body:some View {NavigationStack{VStack(spacing:16){
-        if kind=="live",files.count==2{LivePhotoDisplay(files:files).frame(maxHeight:.infinity)}
-        else if kind=="video"{VideoPlayer(player:player).onAppear{startVideo()}}
-        else if kind=="audio"{Image(systemName:"waveform.circle.fill").font(.system(size:80)).foregroundStyle(LovePalette.pink);Button(VoiceNoteService.shared.playing ? "Stoppen":"Abspielen"){if VoiceNoteService.shared.playing{VoiceNoteService.shared.stop()}else if let file=files.first{try? VoiceNoteService.shared.play(file)}}.buttonStyle(.borderedProminent)}
-        else if let file=files.first,let image=MediaPicker.Coordinator.displayImage(file:file){Image(uiImage:image).resizable().scaledToFit()}
-        if kind != "audio"{Button("In Apple Fotos sichern",systemImage:"square.and.arrow.down"){Task{await saveToPhotos()}}.buttonStyle(.bordered)}
-        if let saveMessage{Text(saveMessage).font(.footnote)}
-    }.padding(18).background(LoveBackground()).navigationTitle(kind=="audio" ? "Für dich":"Unser Moment").toolbar{ToolbarItem(placement:.cancellationAction){Button("Fertig"){dismiss()}};ToolbarItem(placement:.topBarTrailing){Button("Teilen",systemImage:"square.and.arrow.up"){share=true}}}.sheet(isPresented:$share){FileShareView(urls:files)}.onDisappear{player?.pause();MomentVideoAudio.shared.release(owner:videoAudioOwner);player=nil;VoiceNoteService.shared.stop()}}}
-    private func startVideo(){
-        guard let file=files.first else{return}
-        do{let video=AVPlayer(url:file);try MomentVideoAudio.shared.activate(video,owner:videoAudioOwner);player=video;video.play()}
-        catch{saveMessage=error.localizedDescription}
-    }
-    private func saveToPhotos() async {
-        let status=await PHPhotoLibrary.requestAuthorization(for:.addOnly);guard status == .authorized || status == .limited else{saveMessage="Speichern in Fotos wurde nicht erlaubt.";return}
-        do {try await PHPhotoLibrary.shared().performChanges{
-            if kind=="live",files.count==2{let request=PHAssetCreationRequest.forAsset();request.addResource(with:.photo,fileURL:files[0],options:nil);request.addResource(with:.pairedVideo,fileURL:files[1],options:nil)}else if let file=files.first{if kind=="video"{PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL:file)}else{PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL:file)}}
-        };saveMessage="In Fotos gesichert."}catch{saveMessage=error.localizedDescription}
-    }
-}
-struct LivePhotoDisplay:UIViewRepresentable {
-    let files:[URL]
-    func makeUIView(context:Context)->PHLivePhotoView {let view=PHLivePhotoView();view.contentMode = .scaleAspectFit;PHLivePhoto.request(withResourceFileURLs:files,placeholderImage:nil,targetSize:.zero,contentMode:.aspectFit){photo,_ in DispatchQueue.main.async{view.livePhoto=photo;view.startPlayback(with:.full)}};return view}
-    func updateUIView(_ uiView:PHLivePhotoView,context:Context){}
-}
-struct VoiceComposerView:View {
-    @Environment(AppState.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var sweet=true
-    @State private var urgency=0.7
-    @State private var text=""
-    @State private var saving=false
-    @State private var asset:String?
-    private var voice:VoiceNoteService{.shared}
-    var body:some View {NavigationStack{ScrollView{VStack(spacing:24){
-        Image(systemName:"waveform.and.heart").font(.system(size:70)).foregroundStyle(LovePalette.pink.gradient)
-        Text("Deine Stimme. Ihr Lächeln.").font(.system(size:30,weight: .bold, design: .rounded)).multilineTextAlignment(.center)
-        Text(String(format:"%.1f s",voice.duration)).font(.system(size:40,weight:.light,design:.rounded)).monospacedDigit()
-        ProgressView(value:voice.level).tint(LovePalette.pink)
-        Button(voice.recording ? "Aufnahme stoppen":"Aufnehmen",systemImage:voice.recording ? "stop.circle.fill":"mic.fill"){if voice.recording{voice.stopRecording()}else{asset=nil;Task{await voice.record()}}}.buttonStyle(.borderedProminent).controlSize(.large)
-        if let file=voice.file,!voice.recording{Button("Vorschau anhören",systemImage:"play.fill"){try? voice.play(file,volume:0.15+0.85*urgency)}}
-        TextField("Eine kleine Botschaft dazu",text:$text,axis:.vertical).textFieldStyle(.roundedBorder)
-        Toggle("Beim nächsten Öffnen süß begrüßen",isOn:$sweet)
-        VStack(alignment:.leading){Text("Leise bis deutlich").font(.headline);Slider(value:$urgency,in:0...1);Text("Abspielpegel innerhalb der aktuellen Medienlautstärke. Die iPhone-Lautstärke wird nicht verändert.").font(.caption).foregroundStyle(.secondary)}.loveCard()
-        if let error=voice.error{Text(error).foregroundStyle(.orange)}
-        if saving{ProgressView(value:MediaTransfer.shared.progress)}
-        Button("Süße Nachricht senden",systemImage:"heart.fill"){Task{await send()}}.buttonStyle(.borderedProminent).controlSize(.large).disabled(voice.recording || voice.file==nil || voice.duration<0.2 || saving)
-    }.padding(24)}.background(LoveBackground()).navigationTitle("Eine Stimme für dich").toolbar{ToolbarItem(placement:.cancellationAction){Button("Schließen"){dismiss()}.disabled(saving)}}.onDisappear{voice.stop()}}
-    }
-    private func send() async {guard let file=voice.file else{return};saving=true;defer{saving=false};voice.stop();do{if asset==nil{asset=try await MediaTransfer.shared.upload(SelectedMedia(files:[file],mimeTypes:["audio/mp4"],kind:"audio",capturedAt:.now,poster:nil),api:app.api).first};var payload=RecordPayload(text:text);payload.assetIDs=asset.map{[$0]};payload.mediaKind="audio";payload.autoplay=sweet;payload.urgency=urgency;if await app.saveRecord(kind:.chat,payload:payload) != nil{dismiss()}}catch{app.alert=AppAlert(title:"Sprachnachricht",message:error.localizedDescription)}}
-}
-struct SweetPlaybackView:View {
-    @Environment(AppState.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    let record:SharedRecord
-    @State private var file:URL?
-    @State private var error:String?
-    var body:some View {VStack(spacing:24){Image(systemName:"heart.circle.fill").font(.system(size:85)).foregroundStyle(LovePalette.pink.gradient);Text("Eine Stimme nur für dich.").font(.system(size:31,weight: .bold, design: .rounded));Text(record.payload.text ?? "Dein Lieblingsmensch hat dir etwas dagelassen.").multilineTextAlignment(.center);if let date=record.createdAt.rjDate{Text(date.formatted(.dateTime.day().month().year().hour().minute().second())).font(.caption)};if let error{Text(error).foregroundStyle(.orange)}else{Label("Wiedergabe mit deiner Medienlautstärke",systemImage:"speaker.wave.2.fill").font(.caption)};Button("Stoppen & schließen"){VoiceNoteService.shared.stop();dismiss()}.buttonStyle(.borderedProminent)}.padding(28).background(LoveBackground()).task{await app.markOpened(record);do{if let id=record.payload.assetIDs?.first{let url=try await app.api.assetFile(id:id,mime:"audio/mp4");guard !Task.isCancelled else{return};file=url;try VoiceNoteService.shared.play(url,volume:0.15+0.85*(record.payload.urgency ?? 1)){dismiss()}}else{VoiceNoteService.shared.speak(record.payload.text ?? "",volume:record.payload.urgency ?? 1)}}catch{self.error=error.localizedDescription}}.onDisappear{VoiceNoteService.shared.stop();if let file{try? FileManager.default.removeItem(at:file)}}}
 }
 
+/// Sheets live here, so the conversation itself stays readable.
+private struct ChatSheets: ViewModifier {
+    @Bindable var model: ChatDraftModel
+    @Binding var viewing: ChatViewerItem?
+    @Binding var document: ChatDocument?
+    @Binding var info: ChatMessage?
+    @Binding var selecting: ChatMessage?
+    @Binding var forwarding: ChatMessage?
+    let partner: String
+    let pictures: [ChatViewerItem]
+    let done: (String) -> Void
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $model.sheet) { sheet in
+                switch sheet {
+                case .photos: ChatPhotoPicker { results in model.sheet = nil; model.add(results) }.ignoresSafeArea()
+                case .camera: MomentCameraView { result in model.sheet = nil; switch result { case .success(let media): model.add(media); case .failure(let error): if !(error is CancellationError) { model.note = error.localizedDescription } } }.ignoresSafeArea()
+                case .place: ChatPlacePicker { place in var payload = ChatPayload(); payload.place = place; payload.replyTo = model.reply?.id; model.reply = nil; ChatStore.shared.send(payload) }
+                case .stickers: ChatStickerSheet { payload, drafts in var payload = payload; payload.replyTo = model.reply?.id; model.reply = nil; ChatStore.shared.send(payload, drafts: drafts) }
+                case .voice: VoiceComposerView()
+                case .plan: PlannerEditor(initial: nil, initialDate: .now, onSaved: { record in var payload = ChatPayload(); payload.text = "Ein gemeinsamer Plan: " + (record.payload.title ?? "Unsere Zeit"); payload.referenceID = record.id; ChatStore.shared.send(payload) })
+                case .look: NavigationStack { ChatLookView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { model.sheet = nil } } } }
+                }
+            }
+            .fullScreenCover(item: $viewing) { item in ChatViewer(items: pictures.contains(item) ? pictures : [item], selection: item.id) }
+            .sheet(item: $document) { ChatDocumentView(url: $0.url).ignoresSafeArea() }
+            .sheet(item: $info) { ChatInfoSheet(message: $0, partner: partner) }
+            .sheet(item: $selecting) { ChatSelectSheet(text: $0.payload.words) }
+            .sheet(item: $forwarding) { ChatForwardSheet(message: $0, done: done) }
+    }
+}

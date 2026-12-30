@@ -22,15 +22,15 @@ private struct FartQuickWidgetView: View {
             VStack(alignment: .leading, spacing: 4) { Label("Duftpost", systemImage: "wind").font(.headline); Text("Aufnehmen").font(.caption) }
         } else if family == .systemSmall {
             VStack(alignment: .leading, spacing: 10) {
-                HStack { Image(systemName: "wind").foregroundStyle(.white.opacity(0.7)); Spacer(); Text("RJ").font(.caption.bold()).foregroundStyle(.white.opacity(0.5)) }
+                HStack { Image(systemName: "wind").foregroundStyle(.white.opacity(0.8)); Spacer(); Text("RJ").font(.caption.bold()).foregroundStyle(.white.opacity(0.78)) }
                 Spacer(minLength: 0)
-                Image(systemName: "mic.fill").font(.system(size: 30)).foregroundStyle(.white)
+                Image(systemName: "mic.fill").font(.system(size: 30)).foregroundStyle(.white).widgetAccentable()
                 Text("Lass es raus.").font(.headline).foregroundStyle(.white)
-                Text("Duftstudio öffnen").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                Text("Duftstudio öffnen").font(.caption2).foregroundStyle(.white.opacity(0.8))
             }
         } else {
             HStack(spacing: 18) {
-                Image(systemName: "mic.fill").font(.system(size: 32)).foregroundStyle(.white).frame(width: 70, height: 70).background(.white.opacity(0.13), in: Circle())
+                Image(systemName: "mic.fill").font(.system(size: 32)).foregroundStyle(.white).widgetAccentable().frame(width: 70, height: 70).background(.white.opacity(0.13), in: Circle())
                 VStack(alignment: .leading, spacing: 7) {
                     Text("Fürzeinander da.").font(.title3.bold()).foregroundStyle(.white)
                     Text("Ein Tipp öffnet die Sofortaufnahme.").font(.caption).foregroundStyle(.white.opacity(0.8))

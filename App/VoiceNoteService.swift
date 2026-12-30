@@ -14,7 +14,10 @@ import Observation
     private var player:AVAudioPlayer?
     private var timer:Task<Void,Never>?
     private var onFinish:(()->Void)?
-    func record() async {
+    /// The loudness over time, for the picture of the voice in the chat.
+    private(set) var levels:[Double]=[]
+    var waveform:[Double] {guard levels.count>60 else {return levels};return (0..<60).map{i in levels[(i*levels.count/60)..<max(i*levels.count/60+1,(i+1)*levels.count/60)].max() ?? 0}}
+    func record(limit:TimeInterval=60) async {
         EveningPlaylistService.shared.stop()
         guard await AVAudioApplication.requestRecordPermission() else{error="Bitte Mikrofonzugriff erlauben.";return}
         MomentVideoAudio.shared.stop();stop();error=nil
@@ -22,8 +25,8 @@ import Observation
             let session=AVAudioSession.sharedInstance();try session.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker]);try session.setActive(true)
             let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".m4a")
             let recorder=try AVAudioRecorder(url:url,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44100,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:96000]);recorder.delegate=self;recorder.isMeteringEnabled=true
-            guard recorder.record(forDuration:60) else{throw MediaError.unreadable};self.recorder=recorder;file=url;recording=true;duration=0
-            timer=Task{[weak self] in while !Task.isCancelled {guard let self,let recorder=self.recorder else{return};self.duration=recorder.currentTime;recorder.updateMeters();self.level=max(0,min(1,pow(10,Double(recorder.averagePower(forChannel:0))/35)));try? await Task.sleep(for:.milliseconds(80))}}
+            guard recorder.record(forDuration:limit) else{throw MediaError.unreadable};self.recorder=recorder;file=url;recording=true;duration=0;levels=[]
+            timer=Task{[weak self] in while !Task.isCancelled {guard let self,let recorder=self.recorder else{return};self.duration=recorder.currentTime;recorder.updateMeters();self.level=max(0,min(1,pow(10,Double(recorder.averagePower(forChannel:0))/35)));self.levels.append(self.level);try? await Task.sleep(for:.milliseconds(80))}}
         }catch{self.error=error.localizedDescription}
     }
     func stopRecording(){if let recorder{duration=recorder.currentTime;recorder.stop()};recorder=nil;recording=false;timer?.cancel();timer=nil;if !EveningPlaylistService.shared.active && !MomentVideoAudio.shared.active {AudioSessionGate.release()}}

@@ -7,7 +7,8 @@ root = Path(__file__).resolve().parents[1]
 source = Image.open(root / 'Design/RJ-AppIcon-3.4.png').convert('RGB')
 icons = root / 'App/Resources/Assets.xcassets/AppIcon.appiconset'
 for entry in json.loads((icons / 'Contents.json').read_text())['images']:
-    pixels = round(float(entry['size'].split('x')[0]) * float(entry['scale'].replace('x', '')))
+    if entry.get('appearances'): continue  # dark and tinted versions are drawn separately
+    pixels = round(float(entry['size'].split('x')[0]) * float(entry.get('scale', '1x').replace('x', '')))
     source.resize((pixels, pixels), Image.Resampling.LANCZOS).save(icons / entry['filename'])
 brand = icons.parent / 'BrandMark.imageset'
 brand.mkdir(exist_ok=True)

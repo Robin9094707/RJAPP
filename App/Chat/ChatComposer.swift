@@ -1,0 +1,204 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Everything that belongs to the message being written.
+@MainActor @Observable final class ChatDraftModel {
+    var drafts: [ChatDraft] = []
+    var preparing = 0
+    var reply: ChatMessage?
+    var editing: ChatMessage?
+    var urgent = false
+    var compact = false
+    var sheet: Sheet?
+    var note: String?
+    var menu = false
+    var importing = false
+    enum Sheet: String, Identifiable { case photos, camera, place, stickers, voice, plan, look; var id: String { rawValue } }
+
+    func add(_ results: [PHPickerResult]) {
+        for result in results { preparing += 1; Task { if let draft = await ChatPhotoPicker.load(result) { withAnimation(.spring(duration: 0.3)) { drafts.append(draft) } } else { note = "Ein Bild konnte nicht geladen werden." }; preparing -= 1 } }
+    }
+    func add(files: [URL]) { for file in files { preparing += 1; Task { if let draft = await ChatDrafts.file(file) { withAnimation { drafts.append(draft) } } else { note = "„\(file.lastPathComponent)“ konnte nicht gelesen werden." }; preparing -= 1 } } }
+    func add(_ media: SelectedMedia) {
+        guard let file = media.files.first else { return }
+        preparing += 1
+        Task { let draft = media.kind == "video" ? await ChatDrafts.video(file) : ChatDrafts.image(file, kind: media.kind == "live" && media.files.count > 1 ? .live : .image, video: media.kind == "live" ? media.files.last : nil); withAnimation { drafts.append(draft) }; preparing -= 1 }
+    }
+    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false }
+}
+
+struct ChatComposer: View {
+    @Bindable var model: ChatDraftModel
+    @Binding var text: String
+    @Binding var focused: Bool
+    let theme: ChatTheme
+    let partner: String
+    let send: (ChatEffect?) -> Void
+    @State private var effects = false
+    @State private var recording = false
+    @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
+    private var voice: VoiceNoteService { .shared }
+    private var ready: Bool { model.preparing == 0 && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.drafts.isEmpty) && text.count <= 4000 }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 9) {
+                Button { withAnimation(.spring(duration: 0.38, bounce: 0.22)) { model.menu.toggle() }; if model.menu { focused = false }; Haptics.impact(.light) } label: { Image(systemName: "plus").font(.title3.weight(.medium)).rotationEffect(.degrees(model.menu ? 45 : 0)).frame(width: 40, height: 40).contentShape(Circle()) }
+                    .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).accessibilityLabel(model.menu ? "Auswahl schließen" : "Nachricht hinzufügen").disabled(recording || model.editing != nil)
+                VStack(spacing: 0) {
+                    if let message = model.editing { banner("Nachricht bearbeiten", message.payload.summary, "pencil") { model.editing = nil; text = "" } }
+                    else if let message = model.reply { banner("Antwort an " + (message.ownerID == ChatStore.shared.me ? "dich selbst" : partner), message.payload.summary, "arrowshape.turn.up.left.fill") { model.reply = nil } }
+                    if model.urgent { banner("Wichtig", "Kommt auch bei Fokus und Ruhe an", "exclamationmark.bubble.fill", .orange) { model.urgent = false } }
+                    if !model.drafts.isEmpty || model.preparing > 0 { tray }
+                    if recording { recorder } else { field }
+                }.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
+        .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: recording).animation(.spring(duration: 0.3), value: model.urgent)
+        .fileImporter(isPresented: $model.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let files) = $0 { model.add(files: files) } }
+        .fullScreenCover(isPresented: $effects) { ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first) { effect in effects = false; send(effect) } }
+        .onChange(of: focused) { _, on in if on { withAnimation { model.menu = false } } }
+        .onDisappear { if recording { cancelRecording() } }
+    }
+
+    private var field: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint) { model.drafts.append($0) }.padding(.leading, 9)
+            if focused, text.isEmpty { Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width: 34, height: 40) }.buttonStyle(.plain).accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").transition(.opacity) }
+            if ready || model.editing != nil {
+                Image(systemName: model.editing != nil ? "checkmark" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).opacity(ready ? 1 : 0.4)
+                    .padding(4).contentShape(Circle())
+                    .gesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in if ready, model.editing == nil { Haptics.impact(.medium); focused = false; effects = true } }.exclusively(before: TapGesture().onEnded { if ready { send(nil) } }))
+                    .transition(.scale(scale: 0.3).combined(with: .opacity))
+                    .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel("Nachricht senden").accessibilityHint("Gedrückt halten für Effekte").accessibilityAction { if ready { send(nil) } }.accessibilityAction(named: "Mit Effekt senden") { effects = true }
+            } else if model.preparing > 0 { ProgressView().frame(width: 40, height: 40) }
+            else { Button { startRecording() } label: { Image(systemName: "waveform").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 40, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Sprachnachricht aufnehmen") }
+        }.animation(.spring(duration: 0.28, bounce: 0.3), value: ready).frame(minHeight: 40)
+    }
+    private func banner(_ title: String, _ detail: String, _ symbol: String, _ tint: Color? = nil, close: @escaping () -> Void) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(tint ?? theme.tint)
+            VStack(alignment: .leading, spacing: 0) { Text(title).font(.caption.weight(.semibold)); Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            Spacer(minLength: 0)
+            Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 30, height: 30) }.buttonStyle(.plain).accessibilityLabel("Entfernen")
+        }.padding(.leading, 14).padding(.trailing, 6).padding(.top, 6).transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+    private var tray: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(model.drafts) { draft in
+                        ZStack {
+                            if draft.kind == .sticker, let image = UIImage(contentsOfFile: draft.file.path) { Image(uiImage: image).resizable().scaledToFit().frame(width: 92, height: 92) }
+                            else if let image = draft.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: image).resizable().scaledToFill().frame(width: 92 * min(1.5, max(0.7, (draft.width ?? 1) / max(1, draft.height ?? 1))), height: 92).clipped() }
+                            else { VStack(spacing: 6) { Image(systemName: draft.kind == .audio ? "waveform" : "doc.fill").font(.title2); Text(draft.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center) }.padding(7).frame(width: 104, height: 92).background(.quaternary) }
+                            if draft.kind == .video { Image(systemName: "play.fill").foregroundStyle(.white).padding(9).background(.black.opacity(0.4), in: Circle()) }
+                        }.clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .overlay(alignment: .topTrailing) { Button { withAnimation(.spring(duration: 0.3)) { model.drafts.removeAll { $0.id == draft.id } } } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 22, height: 22).background(.black.opacity(0.55), in: Circle()).padding(5) }.buttonStyle(.plain).accessibilityLabel("Anhang entfernen") }
+                    }
+                    if model.preparing > 0 { ProgressView().frame(width: 60, height: 92) }
+                }.padding(.horizontal, 9).padding(.top, 9)
+            }.scrollIndicators(.hidden)
+            if model.drafts.contains(where: { $0.kind == .image || $0.kind == .video }) {
+                Button { model.compact.toggle(); Haptics.selection() } label: { Label(model.compact ? "Platzsparend" : "Originalqualität", systemImage: model.compact ? "arrow.down.right.and.arrow.up.left" : "checkmark.seal.fill").font(.caption2.weight(.semibold)) }.tint(.secondary).padding(.leading, 14).padding(.top, 3)
+            }
+        }
+    }
+
+    // MARK: Voice
+
+    private func startRecording() {
+        focused = false; withAnimation { model.menu = false }
+        Task { ChatAudio.shared.stop(); await voice.record(limit: 600); if voice.recording { recording = true; Haptics.impact(.medium); while recording, voice.recording { ChatStore.shared.type("audio"); try? await Task.sleep(for: .seconds(1)) } } else if let error = voice.error { model.note = error } }
+    }
+    private func cancelRecording() { voice.stop(); if let file = voice.file { try? FileManager.default.removeItem(at: file) }; voice.file = nil; recording = false; ChatStore.shared.stopTyping() }
+    private func finishRecording() {
+        let seconds = voice.duration, wave = voice.waveform; voice.stopRecording(); recording = false
+        guard let file = voice.file, seconds > 0.4 else { cancelRecording(); return }
+        voice.file = nil
+        var payload = ChatPayload(); payload.replyTo = model.reply?.id; payload.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false
+        ChatStore.shared.send(payload, drafts: [ChatDraft(kind: .audio, file: file, mime: "audio/mp4", name: "Sprachnachricht.m4a", duration: seconds, waveform: wave)]); Haptics.impact(.light)
+    }
+    private var recorder: some View {
+        HStack(spacing: 10) {
+            Button(action: cancelRecording) { Image(systemName: "trash.fill").foregroundStyle(.red).frame(width: 40, height: 40) }.buttonStyle(.plain).accessibilityLabel("Aufnahme verwerfen")
+            Circle().fill(.red).frame(width: 8, height: 8).phaseAnimator([1, 0.25]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.7) }
+            Text(Duration.seconds(voice.duration).formatted(.time(pattern: .minuteSecond))).font(.subheadline.monospacedDigit().weight(.medium))
+            HStack(spacing: 2) { let recent = Array(voice.levels.suffix(32)); ForEach(0..<32, id: \.self) { index in Capsule().fill(theme.tint).frame(width: 2.6, height: 3 + 24 * (index >= 32 - recent.count ? recent[index - 32 + recent.count] : 0)) } }.frame(maxWidth: .infinity).frame(height: 28).accessibilityHidden(true)
+            Button(action: finishRecording) { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).padding(4) }.buttonStyle(.plain).accessibilityLabel("Sprachnachricht senden")
+        }.frame(minHeight: 40)
+    }
+}
+
+struct ChatPlusMenu: View {
+    @Bindable var model: ChatDraftModel
+    let theme: ChatTheme
+    @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
+    private struct Item: Identifiable { let id: String; let symbol: String; let color: Color; let act: () -> Void }
+    private var items: [Item] { [
+        Item(id: "Fotos & Videos", symbol: "photo.on.rectangle.angled", color: Color(chatRGB: 0xE8315F)) { model.sheet = .photos },
+        Item(id: "Kamera", symbol: "camera.fill", color: Color(chatRGB: 0x5E6472)) { model.sheet = .camera },
+        Item(id: "Dateien", symbol: "folder.fill", color: Color(chatRGB: 0x2F7DE8)) { model.importing = true },
+        Item(id: "Standort", symbol: "location.fill", color: Color(chatRGB: 0x25A562)) { model.sheet = .place },
+        Item(id: "Sticker", symbol: "face.smiling.inverse", color: Color(chatRGB: 0xF08A24)) { model.sheet = .stickers },
+        Item(id: "Süße Sprachnachricht", symbol: "heart.fill", color: Color(chatRGB: 0xD13C8A)) { model.sheet = .voice },
+        Item(id: "Termin mit Wecker", symbol: "alarm.fill", color: Color(chatRGB: 0x7B4FE0)) { model.sheet = .plan },
+        Item(id: "Hintergrund & Farben", symbol: "paintpalette.fill", color: Color(chatRGB: 0x1C9DB0)) { model.sheet = .look }] }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(items) { item in
+                Button { withAnimation(.spring(duration: 0.28)) { model.menu = false }; item.act() } label: {
+                    HStack(spacing: 14) { Image(systemName: item.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 34, height: 34).background(item.color.gradient, in: Circle()); Text(item.id).font(.body); Spacer(minLength: 0) }.padding(.vertical, 5).contentShape(Rectangle())
+                }.buttonStyle(.lovePress)
+            }
+            Divider().padding(.vertical, 5)
+            Toggle(isOn: $model.urgent) { Label("Wichtig, trotz Fokus", systemImage: "exclamationmark.bubble.fill").font(.subheadline) }.tint(.orange).padding(.vertical, 5)
+            Toggle(isOn: $closeKeyboardAfterSend) { Label("Tastatur danach zu", systemImage: "keyboard.chevron.compact.down").font(.subheadline) }.tint(theme.tint)
+        }.padding(16).frame(width: 304).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous)).fixedSize()
+    }
+}
+
+/// "Mit Effekt senden": every effect can be tried before it goes out.
+struct ChatEffectPicker: View {
+    let text: String
+    let theme: ChatTheme
+    let attachment: ChatDraft?
+    let send: (ChatEffect) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var choice = ChatEffect.slam
+    @State private var group = 0
+    @State private var arrival = 1
+    @State private var playing: UUID?
+    private let groups = [("Blase", ChatEffect.bubble), ("Bildschirm", ChatEffect.screen), ("Für uns", ChatEffect.love)]
+    var body: some View {
+        ZStack {
+            ChatBackdrop(theme: theme).ignoresSafeArea()
+            if let playing, choice.fullScreen { ChatScreenEffect(effect: choice, text: text) { self.playing = nil }.id(playing) }
+            VStack(spacing: 18) {
+                ZStack { Text("Mit Effekt senden").font(.headline); HStack { Button("Schließen", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large); Spacer() } }.padding(.horizontal)
+                Spacer()
+                HStack { Spacer(minLength: 60); preview.modifier(ChatArrival(effect: choice, trigger: arrival, mine: true)).id(choice) }.padding(.horizontal, 22)
+                VStack(spacing: 14) {
+                    Picker("Art", selection: $group) { ForEach(0..<3, id: \.self) { Text(groups[$0].0).tag($0) } }.pickerStyle(.segmented)
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) { ForEach(groups[group].1) { effect in
+                            Button { choice = effect; play() } label: { VStack(spacing: 7) { Image(systemName: effect.symbol).font(.title2).frame(width: 58, height: 58).foregroundStyle(choice == effect ? AnyShapeStyle(theme.ink) : AnyShapeStyle(theme.tint)).background { Circle().fill(choice == effect ? AnyShapeStyle(theme.gradient) : AnyShapeStyle(.thinMaterial)) }; Text(effect.title).font(.caption.weight(.medium)).fixedSize() }.frame(minWidth: 76) }.buttonStyle(.lovePress).accessibilityAddTraits(choice == effect ? .isSelected : [])
+                        } }
+                    }.scrollIndicators(.hidden)
+                    Button { send(choice) } label: { Label("Mit \(choice.title) senden", systemImage: "arrow.up").font(.headline).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(theme.tint).controlSize(.large)
+                }.padding(18).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 34, style: .continuous)).padding(.horizontal, 12)
+            }.padding(.vertical, 8)
+        }
+        .onAppear { play() }.onChange(of: group) { _, value in choice = groups[value].1[0]; play() }
+    }
+    @ViewBuilder private var preview: some View {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .trailing, spacing: 4) {
+            if let image = attachment?.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 190, maxHeight: 200).clipShape(BubbleShape(mine: true, tail: words.isEmpty)).modifier(ChatInk(active: choice == .ink, dust: .white)) }
+            if !words.isEmpty || attachment == nil { Text(words.isEmpty ? "💗" : words).lineLimit(6).foregroundStyle(theme.ink).padding(.horizontal, 13).padding(.vertical, 8).modifier(ChatInk(active: choice == .ink, dust: theme.ink)).background { BubbleShape(mine: true).fill(theme.gradient) } }
+        }
+    }
+    private func play() { Haptics.selection(); arrival += 1; playing = choice.fullScreen ? UUID() : nil }
+}

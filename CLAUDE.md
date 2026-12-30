@@ -7,7 +7,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps.
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server121`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server130`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -31,3 +31,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Der OpenAI-Schlüssel für Sprache zu Text liegt in `openai.key` im Datenordner des Servers und darf in keine Antwort, kein Log und kein Backup.
 - `installTap` und ähnliche Audioaufrufe werfen Objective-C-Ausnahmen; dafür gibt es `App/ObjC/RJTry`.
 - Die App kann vor dem Server aktualisiert werden. Ohne `messenger_enabled` läuft der Chat im Altmodus und schaltet nach dem Serverupdate von selbst um. Neue Serverfunktionen immer so prüfen.
+- Die App hat keine untere Leiste mehr: ein `NavigationStack` mit `AppPlace`, der Chat ist die Wurzel. Wo jede Funktion liegt, steht in `FUNKTIONSLISTE-13.0.0.md`.
+- iOS-Uploads im Hintergrund (`BGContinuedProcessingTask`) vibrieren von selbst und lassen sich nicht stumm schalten; deshalb nur beim Verlassen der App anfordern.
+- Mitteilungen mit `passive` schalten das Display nicht ein. In der Ruhezeit deshalb `active` ohne Ton.
+- Neue gesicherte Einstellungen gehören in `BACKUP_KEYS` (Server) und in `newKeys` (`SettingsBackup.swift`), sonst lehnen ältere Server die Sicherung ab.

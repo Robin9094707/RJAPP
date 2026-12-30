@@ -111,6 +111,19 @@ struct HomeLayout: Codable, Hashable, Sendable {
         shortcuts=try c.decodeIfPresent([HomeShortcut].self,forKey:.shortcuts) ?? HomeShortcut.standard
     }
 }
+extension HomeLayout {
+    private static let chatTabKey = "rjlove.chat-tab-removed"
+    var hasChatTab: Bool { tabs.contains { $0.action == .messenger } }
+    /// 12.1.0: the chat has its own tab. It joins layouts saved earlier unless there is no room or it was removed on purpose.
+    /// Kept on this iPhone, because older servers do not store new layout versions.
+    var withChatTab: Self {
+        guard !hasChatTab, tabs.count < 5, !UserDefaults.standard.bool(forKey: Self.chatTabKey) else { return self }
+        var layout = self
+        layout.tabs.insert(.chatTab, at: min(1, tabs.count))
+        return layout
+    }
+    func rememberChatTab() { UserDefaults.standard.set(!hasChatTab, forKey: Self.chatTabKey) }
+}
 struct UserPreferences: Codable, Sendable {
     var dashboard: HomeLayout
     var revision: Int

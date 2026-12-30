@@ -42,11 +42,13 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var referenceID: String?
     var autoplay: Bool?
     var urgency: Double?
+    /// The words of a voice message, written by the server.
+    var transcript: String?
     /// Written by versions before 12.0.
     var assetIDs: [String]?
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
-        case text, attachments, place, effect, forwarded, autoplay, urgency
+        case text, attachments, place, effect, forwarded, autoplay, urgency, transcript
         case replyTo = "reply_to", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }

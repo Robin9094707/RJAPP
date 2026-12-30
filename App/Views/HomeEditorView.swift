@@ -28,7 +28,7 @@ struct HomeEditorView: View {
                     if draft.tabs.count < 5 {
                         Menu("Schaltfläche hinzufügen",systemImage:"plus.circle") {
                             ForEach(HomeQuickAction.allCases.filter { action in !draft.tabs.contains { $0.action == action } }) { action in
-                                Button(action.title,systemImage:action.symbol) { draft.tabs.append(HomeShortcut(action:action)) }
+                                Button(action.title,systemImage:action.symbol) { draft.tabs.append(action == .messenger ? .chatTab:HomeShortcut(action:action)) }
                             }
                         }
                     }
@@ -91,14 +91,14 @@ struct HomeEditorView: View {
         }
     }
     private func reload() async {
-        do { let value = try await app.api.preferences(); app.applyPreferences(value); draft = value.dashboard; revision = value.revision; error = nil }
+        do { let value = try await app.api.preferences(); app.applyPreferences(value); draft = app.homeLayout; revision = value.revision; error = nil }
         catch { self.error = error.localizedDescription }
     }
     private func save() async {
         saving = true; defer { saving = false }
         do {
             let value = try await app.api.savePreferences(draft, revision: revision)
-            app.applyPreferences(value); dismiss()
+            draft.rememberChatTab(); app.applyPreferences(value); dismiss()
         } catch { self.error = error.localizedDescription }
     }
 }

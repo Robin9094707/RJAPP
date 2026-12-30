@@ -26,5 +26,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Der Simulator liefert keine stillen Pushes und kein PushToTalk. Hintergrundfunk, Ortung und Fahrterkennung nur auf echten iPhones prüfen.
 - Aus der App-Übersicht weggewischte Apps bekommen keine stillen Pushes; sichtbare Mitteilungen und Funk schon.
 - Widget-Häkchen erscheinen im Simulator verspätet, obwohl die Daten stimmen.
+- `CGAnimateImageAtURLWithBlock` zeigt Dateien mit nur einem Bild nicht an; vorher immer das Standbild setzen.
+- Lange drücken auf Chatblasen läuft über `ChatHold` (UIKit). `onLongPressGesture` verliert gegen Knöpfe in der Blase.
+- Der OpenAI-Schlüssel für Sprache zu Text liegt in `openai.key` im Datenordner des Servers und darf in keine Antwort, kein Log und kein Backup.
 - `installTap` und ähnliche Audioaufrufe werfen Objective-C-Ausnahmen; dafür gibt es `App/ObjC/RJTry`.
 - Die App kann vor dem Server aktualisiert werden. Ohne `messenger_enabled` läuft der Chat im Altmodus und schaltet nach dem Serverupdate von selbst um. Neue Serverfunktionen immer so prüfen.

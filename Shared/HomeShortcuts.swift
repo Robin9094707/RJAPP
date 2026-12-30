@@ -17,6 +17,8 @@ struct HomeShortcut:Codable,Hashable,Identifiable,Sendable {
     var title:String
     init(action:HomeQuickAction){self.action=action;title=action.title}
     static let standardActions:[Self]=[HomeQuickAction.nearby,.messenger,.wake,.status].map{Self(action:$0)}
-    static let standardTabs:[Self]=[HomeQuickAction.home,.together,.experience,.map].map{Self(action:$0)}
+    static let standardTabs:[Self]=[HomeQuickAction.home].map{Self(action:$0)}+[chatTab]+[HomeQuickAction.together,.experience,.map].map{Self(action:$0)}
+    /// A fixed id: the tab must stay the same one after every sync.
+    static var chatTab:Self {var tab=Self(action:.messenger);tab.id="7C0B4E52-3F0A-4C11-9B1E-5A2D0C120001";tab.title="Chat";return tab}
     static let standard:[Self]=[HomeQuickAction.moments,.captureMoment,.playlist,.instant,.status,.journal].map{Self(action:$0)}
 }

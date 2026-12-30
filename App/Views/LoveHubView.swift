@@ -1,27 +1,23 @@
 import SwiftUI
 
 private enum HubSection: String, CaseIterable, Identifiable {
-    case chat = "Worte", wishes = "Wünsche", milestones = "Unsere Zeit", checkin = "Gefühle"
+    case wishes = "Wünsche", milestones = "Unsere Zeit", checkin = "Gefühle"
     var id: String { rawValue }
 }
 
 struct LoveHubView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var section: HubSection = .chat
-    @AppStorage("rjlove.chat-draft") private var draft = ""
-    @State private var sending = false
+    @State private var section: HubSection = .wishes
     @State private var composing: RecordKind?
     @State private var deleting: SharedRecord?
-    private var chats: [SharedRecord] { appState.records.filter { $0.kind == .chat }.sorted { $0.createdAt < $1.createdAt } }
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("Für uns", selection: $section) {
                 ForEach(HubSection.allCases) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).padding(.horizontal, 18).padding(.vertical, 10)
-            if section == .chat { chatContent }
-            else if section == .milestones {CountdownHubView()}
+            if section == .milestones {CountdownHubView()}
             else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
@@ -37,12 +33,15 @@ struct LoveHubView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: section)
-        .background(LoveBackground()).navigationTitle("Nur wir zwei").navigationBarTitleDisplayMode(section == .chat ? .inline : .large)
+        .background(LoveBackground()).navigationTitle("Nur wir zwei").navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement:.principal){NavigationLink{EveningRitualView()}label:{Label("Unser Ritual",systemImage:"moon.stars.fill").font(.caption.bold())}}
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink { PlannerView() } label: { Image(systemName:"calendar.badge.clock") }
                     .accessibilityLabel("Gemeinsame Planung")
+            }
+            if !appState.homeLayout.hasChatTab {
+                ToolbarItem(placement: .topBarTrailing) { NavigationLink { MessengerView() } label: { Image(systemName: "bubble.left.and.bubble.right.fill") }.accessibilityLabel("Chat") }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink { TogetherView() } label: { Image(systemName: "tray.full") }
@@ -58,7 +57,6 @@ struct LoveHubView: View {
         }
     }
 
-    private var chatContent: some View { MessengerView(embedded: true) }
     private var question: String {
         let questions = ["Welcher kleine Moment mit mir macht dich glücklich?", "Was möchtest du dieses Jahr mit mir erleben?", "Wobei kann ich dich gerade unterstützen?", "Was war heute dein schönster Gedanke?", "Welchen Ort würdest du mir gern zeigen?", "Wann fühlst du dich mir besonders nah?", "Worauf freust du dich bei unserem nächsten Treffen?"]
         let day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0

@@ -30,7 +30,7 @@ struct ChatInput: UIViewRepresentable {
             takeStickers(view)
             (view as? Field)?.hint.isHidden = !view.text.isEmpty
             if parent.text != view.text { parent.text = view.text }
-            view.invalidateIntrinsicContentSize()
+            view.invalidateIntrinsicContentSize(); ChatInput.settle(view)
         }
         func textViewDidBeginEditing(_ view: UITextView) { if !parent.focused { parent.focused = true } }
         func textViewDidEndEditing(_ view: UITextView) { if parent.focused { parent.focused = false } }
@@ -48,9 +48,9 @@ struct ChatInput: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> Field {
         let view = Field(); view.delegate = context.coordinator; view.backgroundColor = .clear
-        view.font = .preferredFont(forTextStyle: .body); view.adjustsFontForContentSizeCategory = true
+        view.font = .preferredFont(forTextStyle: .body); view.textColor = .label; view.adjustsFontForContentSizeCategory = true
         view.textContainerInset = UIEdgeInsets(top: 9, left: 4, bottom: 9, right: 0); view.textContainer.lineFragmentPadding = 1
-        view.supportsAdaptiveImageGlyph = true; view.isScrollEnabled = true; view.showsVerticalScrollIndicator = false
+        view.supportsAdaptiveImageGlyph = true; view.isScrollEnabled = false; view.showsVerticalScrollIndicator = false
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); view.accessibilityIdentifier = "chat-message-input"
         view.hint.font = view.font; view.hint.adjustsFontForContentSizeCategory = true; view.hint.textColor = .placeholderText; view.addSubview(view.hint)
         return view
@@ -58,14 +58,21 @@ struct ChatInput: UIViewRepresentable {
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
         view.received = received; view.tintColor = UIColor(tint); view.hint.text = placeholder; view.accessibilityLabel = placeholder
-        if view.text != text { view.text = text; view.typingAttributes = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]; view.invalidateIntrinsicContentSize() }
-        view.textColor = .label; view.hint.isHidden = !text.isEmpty
+        if view.text != text { view.text = text; view.typingAttributes = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]; view.textColor = .label; view.invalidateIntrinsicContentSize(); Self.settle(view) }
+        view.hint.isHidden = !text.isEmpty
         if focused, !view.isFirstResponder { DispatchQueue.main.async { if self.focused { view.becomeFirstResponder() } } }
         else if !focused, view.isFirstResponder { DispatchQueue.main.async { if !self.focused { view.resignFirstResponder() } } }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Field, context: Context) -> CGSize? {
         let width = proposal.width ?? 200, wanted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: min(wanted, 148))
+        return CGSize(width: width, height: min(wanted, Self.tallest))
+    }
+    private static let tallest: CGFloat = 148
+    /// While everything fits there is nothing to scroll. Otherwise the first line slips away for a moment whenever a new one begins.
+    static func settle(_ view: UITextView) {
+        guard view.bounds.width > 0 else { return }
+        let scrolls = view.sizeThatFits(CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude)).height > tallest
+        if view.isScrollEnabled != scrolls { view.isScrollEnabled = scrolls; if !scrolls { view.contentOffset = .zero } }
     }
 }
 

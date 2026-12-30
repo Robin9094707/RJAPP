@@ -40,6 +40,7 @@ import sqlite3
 import ssl
 import subprocess
 import sys
+import queue
 import threading
 import time
 import uuid
@@ -53,7 +54,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "12.0.0"
+APP_VERSION = "12.1.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -432,6 +433,8 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS chat_pins (record_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS chat_delivered (record_id TEXT NOT NULL, user_id TEXT NOT NULL, delivered_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
                 "CREATE TABLE IF NOT EXISTS chat_theme (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS speech_settings (id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS speech_usage (day TEXT PRIMARY KEY, requests INTEGER NOT NULL)",
                 "CREATE INDEX IF NOT EXISTS record_timeline ON records(kind,created_at,id)",
             ): db.execute(statement)
             db.execute("INSERT OR IGNORE INTO chat_counter VALUES(1,1,?)", (iso_now(),))
@@ -1898,7 +1901,7 @@ class LoveNotes:
         return {"partner_name": self.app.user_by_id(partner)["display_name"], "note": self.latest(user_id),
                 "battery_level": presence.get("battery_level"), "battery_state": presence.get("battery_state"), "low_power_mode": presence.get("low_power_mode"),
                 "network": network_label(presence), "motion": presence.get("motion"), "status": presence.get("status_message") or None, "focused": presence.get("focused"),
-                "updated_at": presence.get("updated_at"), "server_time": iso_now()}
+                "updated_at": presence.get("updated_at"), "chat": self.app.chat.feed(user_id), "server_time": iso_now()}
 
     def register(self, user_id, token, environment):
         if environment not in {"sandbox", "production"} or not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F]{32,256}", token): raise APIError(400, "invalid_widget_token", "Ungültiger Widget-Token.")
@@ -1960,6 +1963,7 @@ class RJLoveApplication:
         self.cinema = CinemaService(self)
         self.journeys = JourneyService(self)
         self.notes = LoveNotes(self)
+        self.speech = SpeechService(self)
         self.chat = ChatService(self)
         self.release_lock = threading.Lock()
         self._release_signature: tuple | None = None
@@ -3356,7 +3360,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -3500,11 +3504,157 @@ class RJLoveApplication:
 
     def close(self) -> None:
         self.cinema.bridge_stop.set()
+        self.speech.close()
+        if self.chat.widget_timer: self.chat.widget_timer.cancel()
         self.notification_hub.close()
         self._cleanup_stop.set()
         for handler in list(self.logger.handlers):
             handler.close()
             self.logger.removeHandler(handler)
+
+
+class SpeechService:
+    """Voice messages as text, with one OpenAI key for both. The key stays on this server: no app ever gets it back.
+
+    It lies in a file of its own, readable only by the server, so it is in no database copy and no backup archive."""
+
+    LIMIT = 25 * 1000 * 1000  # what OpenAI accepts per recording
+    DAILY = 400
+    MODEL = "gpt-transcribe"  # follows whisper-1, which OpenAI switches off on 26 February 2027
+    BASE = "https://api.openai.com/v1/"
+    ENDINGS = {"audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/aac": "m4a", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav",
+               "audio/ogg": "ogg", "audio/webm": "webm", "audio/flac": "flac", "audio/x-flac": "flac"}
+
+    def __init__(self, app):
+        self.app = app
+        self.file = app.data_directory / "openai.key"
+        self.queue: queue.Queue = queue.Queue(200)
+        self.busy: set[str] = set()
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self._work, daemon=True); self.thread.start()
+
+    def close(self):
+        with contextlib.suppress(queue.Full): self.queue.put_nowait(None)
+        self.thread.join(timeout=2)
+
+    def key(self):
+        """The one entered in the app comes first, then the one from the server's own configuration."""
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            if value := self.file.read_text().strip(): return value
+        return os.environ.get("OPENAI_API_KEY", "").strip() or str(self.app.config.get("openai", {}).get("api_key", "")).strip()
+
+    def row(self):
+        with self.app.database.connect() as db: return db.execute("SELECT * FROM speech_settings WHERE id=1").fetchone()
+
+    def automatic(self, row):
+        """A key that was put on the server for something else must not start sending recordings by itself."""
+        return bool(row["automatic"]) if row else self.file.exists()
+
+    def status(self, user_id):
+        key, row = self.key(), self.row()
+        return {"ready": bool(key), "automatic": self.automatic(row), "hint": key[-4:] if len(key) > 20 else "", "own_key": self.file.exists(),
+                "changed_by": row["user_id"] if row else None, "changed_at": row["updated_at"] if row else None}
+
+    def save(self, user_id, body):
+        if not set(body) <= {"api_key", "automatic"}: raise APIError(400, "invalid_speech", "Diese Einstellung ist unbekannt.")
+        key, automatic = body.get("api_key"), body.get("automatic")
+        if automatic is not None and type(automatic) is not bool: raise APIError(400, "invalid_speech", "Diese Einstellung ist ungültig.")
+        if key is not None:
+            key = safe_text(key, 400)
+            if key:
+                if not re.fullmatch(r"sk-[A-Za-z0-9_\-]{16,390}", key): raise APIError(400, "invalid_key", "Das sieht nicht nach einem OpenAI-Schlüssel aus. Er beginnt mit „sk-“.")
+                self.check(key)
+                self.app.atomic_write(self.file, key.encode())
+            else: self.file.unlink(missing_ok=True)
+        with self.app.database.connect() as db:
+            db.execute("INSERT INTO speech_settings VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET automatic=CASE WHEN ? THEN excluded.automatic ELSE automatic END,user_id=excluded.user_id,updated_at=excluded.updated_at",
+                       (int(automatic if automatic is not None else True), user_id, iso_now(), automatic is not None))
+        return self.status(user_id)
+
+    def check(self, key):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.BASE + "models", headers={"Authorization": "Bearer " + key}), timeout=15) as answer: answer.read(1)
+        except urllib.error.HTTPError as error:
+            # A key limited to audio may not list models; only 401 says that the key itself is wrong.
+            if error.code == 401: raise APIError(400, "invalid_key", "OpenAI kennt diesen Schlüssel nicht. Bitte noch einmal kopieren.") from None
+        except (OSError, ValueError): raise APIError(502, "speech_offline", "Der Server erreicht OpenAI gerade nicht. Bitte später noch einmal.") from None
+
+    def recognize(self, data, mime):
+        key = self.key()
+        if not key: raise APIError(409, "speech_missing", "Dafür fehlt noch der OpenAI-Schlüssel. Ihr könnt ihn in den Einstellungen unter „Sprache zu Text“ eintragen.")
+        ending = self.ENDINGS.get(str(mime).split(";")[0].strip().lower())
+        if not ending: raise APIError(415, "speech_format", "Dieses Tonformat lässt sich nicht in Text umwandeln.")
+        if len(data) > self.LIMIT: raise APIError(413, "audio_too_large", "Diese Aufnahme ist zu lang für die Umwandlung.")
+        with self.app.database.connect() as db:
+            today = utc_now().date().isoformat()
+            db.execute("INSERT INTO speech_usage VALUES(?,1) ON CONFLICT(day) DO UPDATE SET requests=requests+1", (today,))
+            db.execute("DELETE FROM speech_usage WHERE day<?", ((utc_now() - dt.timedelta(days=60)).date().isoformat(),))
+            if db.execute("SELECT requests FROM speech_usage WHERE day=?", (today,)).fetchone()[0] > self.DAILY: raise APIError(429, "speech_limit", "Für heute sind genug Aufnahmen umgewandelt. Morgen geht es weiter.")
+        edge = "rj" + secrets.token_hex(16)
+        model = str(self.app.config.get("openai", {}).get("transcribe_model") or self.MODEL)
+        body = b"".join(f'--{edge}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode() for name, value in (("model", model), ("response_format", "json")))
+        kind = "audio/mp4" if ending == "m4a" else "audio/" + ending
+        body += f'--{edge}\r\nContent-Disposition: form-data; name="file"; filename="aufnahme.{ending}"\r\nContent-Type: {kind}\r\n\r\n'.encode() + data + f"\r\n--{edge}--\r\n".encode()
+        request = urllib.request.Request(self.BASE + "audio/transcriptions", data=body, method="POST", headers={"Authorization": "Bearer " + key, "Content-Type": "multipart/form-data; boundary=" + edge})
+        try:
+            with urllib.request.urlopen(request, timeout=90) as answer: value = json.loads(answer.read(2_000_001))
+            return str(value["text"]).strip()[:8000]
+        except urllib.error.HTTPError as error:
+            # Never pass on what the provider writes: it may contain parts of the key.
+            words = {401: "OpenAI nimmt den Schlüssel nicht mehr an. Bitte in den Einstellungen neu eintragen.", 429: "Das OpenAI-Guthaben ist aufgebraucht oder es kamen zu viele Anfragen. Bitte bei OpenAI prüfen.", 400: "OpenAI konnte diese Aufnahme nicht lesen."}
+            raise APIError(502, "speech_refused", words.get(error.code, "OpenAI konnte die Aufnahme gerade nicht umwandeln.")) from None
+        except (OSError, ValueError, KeyError, TypeError): raise APIError(502, "speech_offline", "OpenAI antwortet gerade nicht. Bitte später noch einmal.") from None
+
+    @staticmethod
+    def recordings(payload):
+        items = payload.get("attachments")
+        if items: return [i["asset_id"] for i in items if i.get("kind") == "audio"]
+        return list(payload.get("asset_ids") or [])[:1] if payload.get("media_kind") == "audio" else []
+
+    def arrived(self, record_id, payload):
+        """New voice messages get their words by themselves, after the message itself has long arrived."""
+        try:
+            if not self.recordings(payload) or not self.key(): return
+            if self.automatic(self.row()): self.queue.put_nowait(record_id)
+        except queue.Full: pass
+        except Exception: self.app.logger.exception("Abschrift konnte nicht vorgemerkt werden")
+
+    def _work(self):
+        while (record_id := self.queue.get()) is not None:
+            try: self.transcribe(record_id)
+            except APIError as error: self.app.logger.info("Keine Abschrift: %s", error.message)
+            except Exception: self.app.logger.exception("Abschrift fehlgeschlagen")
+
+    def transcribe(self, record_id):
+        chat = self.app.chat
+        with self.app.database.connect() as db:
+            row = chat.existing(db, record_id); payload = json.loads(row["payload"])
+            if payload.get("transcript"): return {"message": chat.wire(db, [row])[0], "server_time": iso_now()}
+            files = [db.execute("SELECT * FROM assets WHERE id=? AND ready=1", (i,)).fetchone() for i in self.recordings(payload)]
+        files = [f for f in files if f]
+        if not files: raise APIError(400, "no_recording", "In dieser Nachricht ist keine Aufnahme.")
+        with self.lock:
+            if record_id in self.busy: raise APIError(409, "speech_busy", "Diese Aufnahme wird gerade umgewandelt.")
+            self.busy.add(record_id)
+        try:
+            words = []
+            for asset in files:
+                if asset["size_bytes"] > self.LIMIT: raise APIError(413, "audio_too_large", "Diese Aufnahme ist zu lang für die Umwandlung.")
+                words.append(self.recognize(self.app.media_path(asset["path"]).read_bytes(), asset["mime_type"]))
+            text = "\n".join(w for w in words if w) or "(Keine Worte erkannt)"
+            with self.app.database.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = chat.existing(db, record_id)  # deleted in the meantime: the words must not come back
+                payload = json.loads(row["payload"]); payload["transcript"] = text
+                raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                db.execute("UPDATE records SET payload=?,size_bytes=? WHERE id=?", (raw, len(raw.encode()), record_id))
+                chat.touch(db, record_id)
+                result = chat.wire(db, db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchall())[0]
+                db.execute("COMMIT")
+        finally:
+            with self.lock: self.busy.discard(record_id)
+        chat.wake()
+        return {"message": result, "server_time": iso_now()}
 
 
 class ChatService:
@@ -3524,6 +3674,8 @@ class ChatService:
         self.app = app
         self.condition = threading.Condition()
         self.typing: dict[str, tuple[float, str]] = {}
+        self.widget_timer: threading.Timer | None = None
+        self.widget_time = -1000.0
 
     # Changes
 
@@ -3678,7 +3830,7 @@ class ChatService:
         offset = RJLoveRequestHandler._page_number(query, "offset", 0, 1000000)
         with self.app.database.connect() as db:
             db.create_function("rj_fold", 1, lambda v: (v or "").casefold(), deterministic=True)
-            rows = db.execute("SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND (instr(rj_fold(json_extract(payload,'$.text')),?)>0 OR instr(rj_fold(json_extract(payload,'$.attachments')),?)>0 AND EXISTS(SELECT 1 FROM json_each(json_extract(payload,'$.attachments')) a WHERE instr(rj_fold(json_extract(a.value,'$.name')),?)>0)) ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?", (text, text, text, offset)).fetchall()
+            rows = db.execute("SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND (instr(rj_fold(json_extract(payload,'$.text')),?)>0 OR instr(rj_fold(json_extract(payload,'$.transcript')),?)>0 OR instr(rj_fold(json_extract(payload,'$.attachments')),?)>0 AND EXISTS(SELECT 1 FROM json_each(json_extract(payload,'$.attachments')) a WHERE instr(rj_fold(json_extract(a.value,'$.name')),?)>0)) ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?", (text, text, text, text, offset)).fetchall()
             return {"messages": self.wire(db, rows[:50]), "has_more": len(rows) > 50}
 
     def shared(self, query):
@@ -3767,6 +3919,8 @@ class ChatService:
         self.wake()
         try: self.notify(user_id, record_id, payload)
         except Exception: self.app.logger.exception("Chat-Mitteilung konnte nicht erstellt werden")
+        self.app.speech.arrived(record_id, payload)
+        self.widgets()
         return {"message": result, "server_time": now}
 
     @staticmethod
@@ -3789,6 +3943,30 @@ class ChatService:
         urgent = payload.get("notification_priority") == "urgent"
         title = f"Dringende Nachricht von {name} ❗" if urgent else name
         self.app.broadcast_event(user_id, "record_chat", title, self.summary(payload), {"record_id": record_id, **({"notification_priority": "urgent"} if urgent else {})})
+
+    def widgets(self):
+        """The chat widget follows, but not more often than every 20 seconds: iOS allows only a few of these a day."""
+        with self.condition:
+            if self.widget_timer: return
+            wait = max(0.5, 20 - (time.monotonic() - self.widget_time))
+            self.widget_timer = threading.Timer(wait, self._widgets); self.widget_timer.daemon = True; self.widget_timer.start()
+
+    def _widgets(self):
+        with self.condition: self.widget_timer = None; self.widget_time = time.monotonic()
+        try: self.app.notes.push_widgets()
+        except Exception: self.app.logger.exception("Widgets konnten nicht erneuert werden")
+
+    def short(self, payload):
+        spoken = payload.get("transcript") if payload.get("effect") != "ink" and not payload.get("text") else None
+        return ("🎙️ " + spoken if spoken else self.summary(payload))[:160]
+
+    def feed(self, user_id):
+        """The end of the conversation for the Home Screen: a few short lines, nothing hidden is given away."""
+        with self.app.database.connect() as db:
+            rows = db.execute("SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 5").fetchall()
+            unread = self.state(db, user_id)["unread"]
+        lines = [{"id": r["id"], "mine": r["owner_id"] == user_id, "text": self.short(json.loads(r["payload"])), "created_at": r["created_at"]} for r in reversed(rows)]
+        return {"messages": lines, "unread": unread}
 
     def own_recent(self, db, user_id, record_id, action):
         row = db.execute("SELECT * FROM records WHERE id=? AND kind='chat'", (record_id,)).fetchone()
@@ -3817,7 +3995,7 @@ class ChatService:
                 self.forget_words(db, record_id)
             result = self.wire(db, db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchall())[0]
             db.execute("COMMIT")
-        self.wake()
+        self.wake(); self.widgets()
         return {"message": result, "server_time": iso_now()}
 
     @staticmethod
@@ -3848,7 +4026,7 @@ class ChatService:
             result = self.wire(db, db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchall())[0]
             db.execute("COMMIT")
             for folder in folders: shutil.rmtree(folder, ignore_errors=True)  # a leftover after a crash is found by the cleanup
-        self.wake()
+        self.wake(); self.widgets()
         return {"message": result, "server_time": now}
 
     def existing(self, db, record_id):
@@ -3903,7 +4081,7 @@ class ChatService:
                 db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)", (row["id"], user_id, now)); self.touch(db, row["id"])
             db.execute("UPDATE events SET read_at=? WHERE target_id=? AND kind='record_chat' AND read_at IS NULL AND json_extract(payload,'$.record_id') IN (SELECT id FROM records WHERE kind='chat' AND created_at<=?)", (now, user_id, at))
             db.execute("COMMIT")
-        if rows: self.wake()
+        if rows: self.wake(); self.widgets()
         return {"read": len(rows)}
 
     def set_typing(self, user_id, body):
@@ -3966,6 +4144,7 @@ class ChatService:
         if parts == ["v1", "chat", "typing"]: self.set_typing(user_id, body); return {}
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
         if len(parts) == 5 and parts[2] == "messages":
+            if parts[4] == "transcribe": return self.app.speech.transcribe(parts[3])
             action = {"edit": self.edit, "react": self.react, "pin": self.pin}.get(parts[4])
             if action: return action(user_id, parts[3], body)
         raise APIError(404, "not_found", "Route nicht gefunden.")
@@ -5075,6 +5254,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self._partner_presence(self.current_user(), query);return
             if path == "/v1/walkie":
                 self._walkie_list(self.current_user(), query);return
+            if path == "/v1/speech":
+                self.send_json(200,self.app.speech.status(self.current_user()));return
             if parts[:2] == ["v1","chat"]:
                 answer=self.app.chat.get(self,self.current_user(),parts,query)
                 if answer is not None:self.send_json(200,answer)
@@ -5168,6 +5349,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             user_id = self.current_user()
             if parts[:2] == ["v1","chat"]:
                 self.send_json(200,self.app.chat.post(self,user_id,parts,self.read_json()));return
+            if path == "/v1/speech":
+                self.send_json(200,self.app.speech.save(user_id,self.read_json()));return
+            if path == "/v1/speech/dictate":
+                self._dictate();return
             if len(parts) == 4 and parts[:2] == ["v1","assets"] and parts[3] in {"chunk","thumbnail"}:
                 self._asset_part(user_id,parts[2],parts[3],query);return
             if path == "/v1/settings":
@@ -5575,6 +5760,16 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
     def _upload_state(self,row):
         part=self.app.media_path(row["path"]).with_name("upload.part")
         return {"id":row["id"],"size":row["size_bytes"],"ready":bool(row["ready"]),"received":row["size_bytes"] if row["ready"] else part.stat().st_size if part.exists() else 0}
+
+    def _dictate(self):
+        """Spoken words become text for the input field. The recording is passed on and never stored here."""
+        try:length=int(self.headers.get("Content-Length","0"))
+        except ValueError:length=0
+        if not 0<length<=SpeechService.LIMIT:raise APIError(413,"audio_too_large","Diese Aufnahme ist leer oder zu lang.")
+        self.connection.settimeout(60)
+        data=self.rfile.read(length)
+        if len(data)!=length:raise APIError(400,"incomplete_upload","Upload unterbrochen.")
+        self.send_json(200,{"text":self.app.speech.recognize(data,self.headers.get("Content-Type","audio/mp4"))})
 
     def _asset_part(self,user_id,asset_id,action,query):
         """One piece of an upload. After a broken connection the iPhone asks how far it got and goes on from there."""

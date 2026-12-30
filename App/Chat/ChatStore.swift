@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 struct ChatPage: Decodable {
     let messages: [ChatMessage]
@@ -83,6 +84,9 @@ struct ChatRow: Identifiable, Equatable {
     @ObservationIgnored private var lastTyping = Date.distantPast
     @ObservationIgnored private var played: Set<String> = []
     @ObservationIgnored private var generation = 0
+    /// Older servers only: words on their way, and the row a sent message keeps so that it does not blink.
+    @ObservationIgnored private var underway: [ChatMessage] = []
+    @ObservationIgnored private var shownAs: [String: String] = [:]
     /// The server answers this line only when something happens, so it may stay silent for 25 seconds. A dead connection is reported at once.
     private static let line: URLSession = { let setup = URLSessionConfiguration.default; setup.timeoutIntervalForRequest = 40; setup.timeoutIntervalForResource = 60; setup.waitsForConnectivity = false; return URLSession(configuration: setup) }()
     static let editSeconds: TimeInterval = 3600
@@ -185,11 +189,18 @@ struct ChatRow: Identifiable, Equatable {
         if let date = ChatClock.date(page.serverTime) { clockOffset = date.timeIntervalSinceNow }
         for message in page.replies ?? [] { quoted[message.id] = message }
         if position { seq = page.seq; state = page.state ?? "" }
-        withAnimation(.spring(duration: 0.35, bounce: 0.2)) { typing = page.typing }
         let look = page.theme ?? ChatTheme()
         if look != theme { withAnimation(.easeInOut(duration: 0.6)) { theme = look } }
-        pinned = page.pinned ?? pinned; unread = page.unread ?? unread
-        rebuild(); save()
+        pinned = page.pinned ?? pinned; unread = isVisible && UIApplication.shared.applicationState == .active ? 0 : page.unread ?? unread  // whoever looks at the chat has read it
+        if typing != nil, page.typing == nil, page.messages.contains(where: { $0.ownerID != me }) {
+            // The words take the place of the dots at once. Animated, both need room for a moment and the list jumps up and back.
+            var swap = Transaction(); swap.disablesAnimations = true
+            withTransaction(swap) { typing = nil; rebuild() }
+        } else {
+            if typing != page.typing { withAnimation(.smooth(duration: 0.3)) { typing = page.typing } }
+            rebuild()
+        }
+        save()
     }
     private func merge(_ incoming: [ChatMessage], live: Bool) {
         guard !incoming.isEmpty else { return }
@@ -255,6 +266,7 @@ struct ChatRow: Identifiable, Equatable {
             let known = Set(messages.map(\.id))
             for item in sender.items where !known.contains(item.id) { list.append((ChatMessage(id: item.id, ownerID: me, date: item.date.addingTimeInterval(clockOffset), payload: item.payload), .init(failure: item.failure, hasFiles: !item.files.isEmpty))) }
         }
+        if legacy { list += underway.map { ($0, .init(failure: nil, hasFiles: false)) } }
         var result: [ChatRow] = []; result.reserveCapacity(list.count + 20)
         let lastRead = list.last { $0.0.ownerID == me && !$0.0.deleted && $0.0.readAt != nil }?.0.id
         let lastMine = list.last { $0.0.ownerID == me && !$0.0.deleted && $0.1 == nil }?.0
@@ -265,7 +277,7 @@ struct ChatRow: Identifiable, Equatable {
             let pause = gap > 1800 || (before.map { !Calendar.current.isDate($0.date, inSameDayAs: message.date) } ?? true)
             if pause { result.append(ChatRow(id: "day-" + message.id, kind: .day(message.date))) }
             let ends = after.map { $0.ownerID != message.ownerID || $0.date.timeIntervalSince(message.date) > 120 || !Calendar.current.isDate($0.date, inSameDayAs: message.date) } ?? true
-            var row = ChatRow(id: message.id, kind: .message, message: message, first: pause || before?.ownerID != message.ownerID || gap > 120, last: ends, outgoing: outgoing)
+            var row = ChatRow(id: shownAs[message.id] ?? message.id, kind: .message, message: message, first: pause || before?.ownerID != message.ownerID || gap > 120, last: ends, outgoing: outgoing)
             if message.id == lastRead, let read = message.readAt.flatMap(ChatClock.date) { row.status = "Gelesen " + Self.when(read) }
             else if message.id == lastMine?.id { row.status = message.deliveredAt != nil ? "Zugestellt" : "Gesendet" }
             result.append(row)
@@ -305,7 +317,12 @@ struct ChatRow: Identifiable, Equatable {
         if done { ChatMedia.shared.forget(message) }
         return done
     }
+    func transcribe(_ message: ChatMessage) async {
+        guard let app, !legacy else { return }
+        _ = await change { try await app.api.chatPost("/messages/\(message.id)/transcribe", [:], as: ChatAnswer.self) }
+    }
     func react(_ message: ChatMessage, _ emoji: String?) {
+        if legacy { error = "Reaktionen brauchen das neue Server-Update. Danach geht es sofort."; return }
         guard let app, !legacy, let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
         // Visible at once; the server's answer replaces it.
         withAnimation(.spring(duration: 0.4, bounce: 0.45)) {
@@ -372,9 +389,19 @@ struct ChatRow: Identifiable, Equatable {
     }
     private func sendLegacy(_ payload: ChatPayload, _ drafts: [ChatDraft]) async {
         guard let app else { return }
-        guard drafts.isEmpty, payload.place == nil else { error = "Anhänge brauchen das neue Server-Update 12.0.0."; return }
+        guard drafts.isEmpty, payload.place == nil else { error = "Anhänge brauchen das neue Server-Update 12.1.0."; return }
         var old = RecordPayload(text: payload.text); old.referenceID = payload.referenceID; old.notificationPriority = payload.notificationPriority
-        if await app.saveRecord(kind: .chat, payload: old) != nil { adoptLegacy() }
+        // Visible at once, not only after the answer of the server.
+        let id = "local-" + UUID().uuidString, message = ChatMessage(id: id, ownerID: me, date: .now, payload: payload)
+        underway.append(message); rebuild()
+        let saved = await app.saveRecord(kind: .chat, payload: old)
+        underway.removeAll { $0.id == id }
+        if let saved { shownAs[saved.id] = id; adoptLegacy() }
+        else {
+            rebuild()
+            let words = UserDefaults.standard.string(forKey: "rjlove.chat-draft") ?? ""
+            UserDefaults.standard.set([payload.text ?? "", words].filter { !$0.isEmpty }.joined(separator: "\n"), forKey: "rjlove.chat-draft")
+        }
     }
 
     private func save() {
@@ -382,7 +409,7 @@ struct ChatRow: Identifiable, Equatable {
         saver?.cancel()
         saver = Task { try? await Task.sleep(for: .seconds(0.8)); guard !Task.isCancelled else { return }
             let recent = Array(messages.suffix(250)), needed = Set(recent.compactMap(\.payload.replyTo))
-            ChatArchive.save(.init(scope: scope, messages: recent, quoted: quoted.values.filter { needed.contains($0.id) }, seq: seq, theme: theme, pinned: pinned)) }
+            ChatArchive.save(.init(scope: scope, messages: recent, quoted: quoted.values.filter { needed.contains($0.id) }, seq: seq, theme: theme, pinned: pinned)); WidgetCenter.shared.reloadTimelines(ofKind: LoveWidgetLink.chatKind) }
     }
     #if DEBUG
     func loadPreview() { let sample = ChatSamples.make(); messages = sample.messages; theme = sample.theme; typing = ProcessInfo.processInfo.arguments.contains("--typing") ? "text" : nil; pinned = sample.pinned; rebuild() }

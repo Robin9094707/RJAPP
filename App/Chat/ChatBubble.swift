@@ -1,6 +1,7 @@
 import AVFoundation
 import MapKit
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 
 /// What a row can ask the conversation to do.
 @MainActor final class ChatActions {
@@ -64,7 +65,11 @@ struct ChatRowView: View, Equatable {
     @State private var pull: CGFloat = 0
     @State private var arrival = 0
     @State private var born = Date.now
-    private final class FrameBox { var rect = CGRect.zero }
+    private final class FrameBox {
+        var rect = CGRect.zero, size = CGSize.zero
+        /// The bubble shrinks a little under the finger; lifted out it needs its full size, or its words would wrap anew.
+        var full: CGRect { CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height) }
+    }
 
     var body: some View {
         switch row.kind {
@@ -89,8 +94,11 @@ struct ChatRowView: View, Equatable {
                     .modifier(ChatArrival(effect: effect, trigger: arrival, mine: mine))
                     .overlay(alignment: mine ? .topLeading : .topTrailing) { if !message.reactions.isEmpty { ReactionBadge(reactions: message.reactions, own: ChatStore.shared.me, theme: theme).offset(x: mine ? -15 : 15, y: -19) } }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [frame] value in frame.rect = value }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { [frame] value in frame.size = value }
                     .scaleEffect(pressed ? 0.955 : 1).animation(.spring(duration: 0.3, bounce: 0.3), value: pressed)
-                    .onLongPressGesture(minimumDuration: 0.32, maximumDistance: 12) { pressed = false; if !message.deleted, row.outgoing == nil { Haptics.impact(.medium); actions.hold(row, frame.rect) } else if row.outgoing != nil { actions.failed(row) } } onPressingChanged: { pressed = $0 && !message.deleted }
+                    .gesture(ChatHold(pressing: { pressed = $0 && !message.deleted }) {
+                        if row.outgoing != nil { actions.failed(row) } else if !message.deleted { Haptics.impact(.medium); actions.hold(row, frame.full) }
+                    })
                 if !mine { Spacer(minLength: 58) }
             }
             if effect != nil, !message.deleted { Button { replay(message, effect!) } label: { Label("Mit \(effect!.title) gesendet", systemImage: "arrow.counterclockwise").font(.caption2.weight(.semibold)) }.tint(theme.tint).padding(.horizontal, 6).padding(.top, 1) }
@@ -109,7 +117,7 @@ struct ChatRowView: View, Equatable {
         .onAppear { if effect != nil, Date.now.timeIntervalSince(message.date) < 20, arrival == 0 { arrival = 1 } }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Antworten") { actions.reply(message) }
-        .accessibilityAction(named: "Reaktion und mehr") { actions.hold(row, frame.rect) }
+        .accessibilityAction(named: "Reaktion und mehr") { actions.hold(row, frame.full) }
     }
     private func replay(_ message: ChatMessage, _ effect: ChatEffect) { if effect.fullScreen { actions.replay(message) } else { arrival += 1 } }
     @ViewBuilder private func sending(_ message: ChatMessage) -> some View {
@@ -161,6 +169,31 @@ struct ReactionBadge: View {
             }
         }.accessibilityElement(children: .ignore).accessibilityLabel("Reaktionen: " + reactions.map(\.emoji).joined(separator: ", "))
     }
+}
+
+/// Holding a bubble. A SwiftUI long press loses against buttons inside, so holding a picture opened it instead of the menu.
+struct ChatHold: UIGestureRecognizerRepresentable {
+    let pressing: (Bool) -> Void
+    let held: () -> Void
+    final class Recognizer: UILongPressGestureRecognizer {
+        var pressing: ((Bool) -> Void)?
+        private var soon: DispatchWorkItem?
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesBegan(touches, with: event)
+            // Not at once: a finger that only scrolls should not make bubbles twitch.
+            let work = DispatchWorkItem { [weak self] in if self?.state == .possible { self?.pressing?(true) } }
+            soon?.cancel(); soon = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+        }
+        override func reset() { super.reset(); soon?.cancel(); pressing?(false) }
+    }
+    final class Judge: NSObject, UIGestureRecognizerDelegate {
+        /// Buttons and links wait until the finger is lifted early; scrolling and swiping do not.
+        func gestureRecognizer(_ hold: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { !(other is UIPanGestureRecognizer) }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Judge { Judge() }
+    func makeUIGestureRecognizer(context: Context) -> Recognizer { let hold = Recognizer(); hold.delegate = context.coordinator; hold.minimumPressDuration = 0.34; hold.allowableMovement = 12; hold.pressing = pressing; return hold }
+    func updateUIGestureRecognizer(_ recognizer: Recognizer, context: Context) { recognizer.pressing = pressing }
+    func handleUIGestureRecognizerAction(_ recognizer: Recognizer, context: Context) { if recognizer.state == .began { pressing(false); held() } }
 }
 
 /// Horizontal only: scrolling stays untouched, and going back from the very edge as well.
@@ -225,7 +258,7 @@ struct ChatBubbleContent: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     switch item.kind {
                     case .sticker: ChatSticker(item: item, message: message)
-                    case .audio: ChatVoiceBubble(item: item, message: message, mine: mine, ink: ink).padding(.horizontal, 11).padding(.vertical, 8).background { BubbleFill(mine: mine, theme: theme, tail: row.last && words.isEmpty) }
+                    case .audio: VStack(alignment: .leading, spacing: 0) { ChatVoiceBubble(item: item, message: message, mine: mine, ink: ink); if row.outgoing == nil, item.assetID == items.first(where: { $0.kind == .audio })?.assetID { ChatTranscript(message: message, ink: ink) } }.padding(.horizontal, 11).padding(.vertical, 8).background { BubbleFill(mine: mine, theme: theme, tail: row.last && words.isEmpty) }
                     case .file: Button { actions.open(message, index) } label: { ChatFileLabel(item: item, ink: ink) }.buttonStyle(.plain).padding(.horizontal, 11).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: theme, tail: row.last && words.isEmpty && index == items.count - 1) }
                     default: EmptyView()
                     }
@@ -345,11 +378,14 @@ struct ChatGIF: View {
     var fit = false
     @Environment(AppState.self) private var app
     @State private var file: URL?
+    /// The small preview has a white ground, so a sticker shows it only when the real picture cannot be loaded.
+    @State private var missing = false
     var body: some View {
-        ZStack { if file == nil { ChatThumb(item: item, message: message, fit: fit) }; if let file { AnimatedPicture(file: file, fit: fit) } }
+        ZStack { if file == nil, item.kind != .sticker || missing { ChatThumb(item: item, message: message, fit: fit) }; if let file { AnimatedPicture(file: file, fit: fit).allowsHitTesting(false) } }.contentShape(Rectangle())
             .task(id: item.assetID) {
                 if item.assetID.isEmpty { file = ChatSender.shared.items.first { $0.id == message.id }?.files.first { !$0.isVideo && message.payload.attachments?[safe: $0.index] == item }.map { ChatOutbox.home(message.id).appendingPathComponent($0.file) } }
                 else { file = try? await ChatMedia.shared.file(item, api: app.api) }
+                missing = file == nil
             }
     }
 }
@@ -362,7 +398,10 @@ private struct AnimatedPicture: UIViewRepresentable {
         view.contentMode = fit ? .scaleAspectFit : .scaleAspectFill
         guard view.shown != file else { return }
         view.shown = file
-        guard !UIAccessibility.isReduceMotionEnabled else { view.image = UIImage(contentsOfFile: file.path); return }
+        // The still picture comes first: the player below refuses files with a single picture, and an ordinary sticker stayed invisible.
+        view.image = UIImage(contentsOfFile: file.path)
+        let source = CGImageSourceCreateWithURL(file as CFURL, nil)
+        guard !UIAccessibility.isReduceMotionEnabled, let source, CGImageSourceGetCount(source) > 1 else { return }
         let current = file
         CGAnimateImageAtURLWithBlock(file as CFURL, nil) { [weak view] _, image, stop in
             guard let view, !view.stop, view.shown == current else { stop.pointee = true; return }

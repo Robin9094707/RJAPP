@@ -4,7 +4,6 @@ import SwiftUI
 struct MessengerView: View {
     var initialMessageID: String? = nil
     /// Shown inside another screen with its own title and tabs.
-    var embedded = false
     @Environment(AppState.self) private var app
     @Environment(\.isPresented) private var presented
     @Environment(\.scenePhase) private var phase
@@ -41,13 +40,13 @@ struct MessengerView: View {
             .overlay { if model.menu { Color.black.opacity(0.08).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.28)) { model.menu = false } }.transition(.opacity).accessibilityHidden(true) } }
             .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.leading, 12).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
             .safeAreaBar(edge: .bottom, spacing: 0) { ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send) }
-            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy, compact: embedded) { focused = false; detailStart = nil; details = true }; pinnedBar; legacyNote }.padding(.top, embedded ? 2 : -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
+            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; detailStart = nil; details = true }; pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
             .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "") { store.effect = nil }.id(effect.id) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
-            .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(embedded ? .automatic : .hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             // A pushed chat uses the whole screen; as its own tab it must not lock anyone in.
-            .toolbar(presented && !embedded ? .hidden : .automatic, for: .tabBar)
-            .toolbar { if !embedded { ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { focused = false; searching = true } } } }
+            .toolbar(presented ? .hidden : .automatic, for: .tabBar)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { focused = false; searching = true } } }
             .modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say))
             .sheet(isPresented: $details) { ChatDetailsView(jump: { go($0) }, start: detailStart) }
             .sheet(isPresented: $searching) { ChatSearchView { id in searching = false; go(id) } }
@@ -57,6 +56,7 @@ struct MessengerView: View {
             .alert("Das hat nicht geklappt", isPresented: Binding(get: { store.error != nil || model.note != nil }, set: { if !$0 { store.error = nil; model.note = nil } })) { Button("OK", role: .cancel) {} } message: { Text(store.error ?? model.note ?? "") }
             .onAppear { wire(); store.appear(app); store.greet() }
             .onDisappear { store.disappear(); ChatAudio.shared.stop() }
+            .task(id: app.chatJump) { if !presented, let id = app.chatJump { app.chatJump = nil; Task { await store.refresh(); try? await Task.sleep(for: .milliseconds(250)); go(id) } } }
             .task { if let id = initialMessageID { try? await Task.sleep(for: .milliseconds(250)); go(id) } }
             #if DEBUG
             .task { await preview() }
@@ -75,23 +75,23 @@ struct MessengerView: View {
                 ForEach(store.rows) { row in
                     let quoted = row.message?.payload.replyTo.flatMap(store.message)
                     ChatRowView(row: row, mine: row.message?.ownerID == store.me, theme: store.theme, quoted: quoted, quotedMine: quoted?.ownerID == store.me, partner: partner, highlighted: highlighted == row.id, actions: actions).equatable().padding(.horizontal, 16)
-                        .transition(.asymmetric(insertion: .scale(scale: 0.6, anchor: row.message?.ownerID == store.me ? .bottomTrailing : .bottomLeading).combined(with: .opacity).combined(with: .offset(y: 26)), removal: .opacity))
+                        .transition(.asymmetric(insertion: .scale(scale: 0.86, anchor: row.message?.ownerID == store.me ? .bottomTrailing : .bottomLeading).combined(with: .opacity), removal: .identity))
                 }
                 if store.hasNewer { ProgressView().frame(height: 44) }
-                if let typing = store.typing { TypingBubble(kind: typing).padding(.top, 7).padding(.horizontal, 16).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)).id("typing") }
+                if let typing = store.typing { TypingBubble(kind: typing).padding(.top, 7).padding(.horizontal, 16).transition(.asymmetric(insertion: .scale(scale: 0.7, anchor: .bottomLeading).combined(with: .opacity), removal: .opacity.animation(.easeOut(duration: 0.1)))).id("typing") }
             }
             .scrollTargetLayout().padding(.top, 8).padding(.bottom, 6)
             .modifier(ChatRevealShift())
-            .animation(settled ? .spring(duration: 0.4, bounce: 0.22) : nil, value: store.rows.last?.id)
+            .animation(settled ? .smooth(duration: 0.3) : nil, value: (store.rows.last?.id ?? "") + (store.typing ?? ""))
         }
         .scrollPosition($position).defaultScrollAnchor(.bottom).defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively).scrollEdgeEffectStyle(.soft, for: .all)
-        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY - $0.contentInsets.bottom > $0.contentSize.height - 60 } action: { _, value in atBottom = value; if value { store.seenNewest() } }
+        .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY - $0.contentInsets.bottom > $0.contentSize.height - 170 } action: { _, value in atBottom = value; if value { store.seenNewest() } }
         // The next page is fetched long before the end of the loaded part is reached, so nobody ever waits or jumps.
         .onScrollGeometryChange(for: Edge.self) { $0.visibleRect.minY < 1800 ? .top : $0.visibleRect.maxY > $0.contentSize.height - 1200 ? .bottom : .none } action: { _, value in edge = value }
         .task(id: "\(edge)\(settled)\(store.rows.first?.id ?? "")\(store.rows.last?.id ?? "")") { if settled { if edge == .top { await store.loadOlder() }; if store.hasNewer, edge == .bottom || store.rows.count < 60 { await store.loadNewer() } } }
-        .onChange(of: store.rows.last?.id) { _, _ in follow() }
-        .onChange(of: store.typing) { _, value in if value != nil, atBottom { follow() } }
+        // Both: an unsent message of your own stays last while new ones arrive above it.
+        .onChange(of: [store.rows.last?.id, store.messages.last?.id]) { _, _ in follow() }
         .overlay { if store.rows.isEmpty { if store.loading { ProgressView() } else { ContentUnavailableView { Label("Schreib den ersten Satz", systemImage: "heart.text.square.fill") } description: { Text("Alles hier bleibt zwischen euch beiden und auf eurem Server.") } } } }
         .overlay(alignment: .bottomTrailing) { if !atBottom, !store.rows.isEmpty { newest.transition(.scale(scale: 0.5).combined(with: .opacity)) } }
         .animation(.spring(duration: 0.3), value: atBottom)
@@ -111,7 +111,7 @@ struct MessengerView: View {
             }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8).glassEffect(.regular, in: Capsule()).padding(.horizontal, 20)
         }
     }
-    @ViewBuilder private var legacyNote: some View { if store.legacy { Label("Für Fotos, Reaktionen und Effekte braucht euer Server noch das Update auf 12.0.0.", systemImage: "server.rack").font(.caption.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 9).glassEffect(.regular.tint(.orange.opacity(0.25)), in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 20) } }
+    @ViewBuilder private var legacyNote: some View { if store.legacy { Label("Für Fotos, Reaktionen und Effekte braucht euer Server noch das Update auf 12.1.0.", systemImage: "server.rack").font(.caption.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 9).glassEffect(.regular.tint(.orange.opacity(0.25)), in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 20) } }
 
     // MARK: Behaviour
 
@@ -143,7 +143,9 @@ struct MessengerView: View {
     private var pictures: [ChatViewerItem] { store.rows.compactMap { $0.outgoing == nil ? $0.message : nil }.flatMap { message in message.deleted ? [] : message.payload.items.indices.filter { message.payload.items[$0].visual }.map { ChatViewerItem(message: message, index: $0) } } }
     private func follow() {
         guard settled else { return }
-        if atBottom || store.rows.last?.message?.ownerID == store.me { withAnimation(.spring(duration: 0.4, bounce: 0.12)) { position.scrollTo(edge: .bottom) }; store.seenNewest() }
+        // At the bottom the list grows upwards by itself; a second scroll would only fight with it.
+        if !atBottom, store.rows.last?.message?.ownerID == store.me { withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) } }
+        if atBottom || store.rows.last?.message?.ownerID == store.me { store.seenNewest() }
         Task { await store.readThrough() }
     }
     private func go(_ id: String) {
@@ -164,7 +166,7 @@ struct MessengerView: View {
             else { Task { do { say("Wird geöffnet …"); document = ChatDocument(url: try await ChatMedia.shared.named(item, api: app.api)) } catch { store.error = error.localizedDescription } } }
         }
         actions.hold = { row, frame in focused = false; quietly { held = Held(row: row, frame: frame) } }
-        actions.reply = { message in model.editing = nil; model.reply = message; focused = true }
+        actions.reply = { message in model.editing = nil; model.withEffect = false; model.reply = message; focused = true }
         actions.jump = { go($0) }
         actions.replay = { message in if let name = message.payload.effect { store.effect = (message.id + UUID().uuidString, name) } }
         actions.failed = { failed = $0 }
@@ -172,7 +174,8 @@ struct MessengerView: View {
     private func perform(_ action: ChatFocusView.Action, _ message: ChatMessage) {
         switch action {
         case .reply: actions.reply(message)
-        case .copy: UIPasteboard.general.string = message.payload.words; say("Kopiert")
+        case .effect: actions.reply(message); model.withEffect = true
+        case .copy: UIPasteboard.general.string = message.payload.words.isEmpty ? message.payload.transcript ?? "" : message.payload.words; say("Kopiert")
         case .select: selecting = message
         case .edit: model.reply = nil; model.editing = message; text = message.payload.words; focused = true
         case .delete: deleting = message
@@ -191,6 +194,7 @@ struct MessengerView: View {
         }
         var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.replyTo = model.reply?.id; payload.effect = effect?.rawValue; payload.notificationPriority = model.urgent ? "urgent" : nil
         let drafts = model.drafts, compact = model.compact
+        if store.legacy, !drafts.isEmpty { model.note = "Anhänge brauchen das neue Server-Update 12.1.0."; return }
         text = ""; withAnimation(.spring(duration: 0.3)) { model.clear() }
         if closeKeyboardAfterSend { focused = false }
         Haptics.impact(.light)

@@ -47,6 +47,7 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-messenger") {NavigationStack{MessengerView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-lovehub") {NavigationStack{LoveHubView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-sharing") {NavigationStack{ProfileSettingsDetailView(section:.sharing)}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-speech") {NavigationStack{SpeechSettingsView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-storage") {NavigationStack{ChatStorageView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-setup") {SetupJourneyView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-health") {NavigationStack{HealthDashboardView()}}
@@ -80,9 +81,9 @@ struct MainTabView:View {
                 Tab(item.title,systemImage:item.action.symbol,value:tabID(item.action)) {
                     NavigationStack {
                         QuickActionDestination(action:item.action)
-                            .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { appState.showingProfile=true } label:{Image(systemName:"person.crop.circle")} .accessibilityLabel("Profil und Einstellungen") } }
+                            .toolbar { ToolbarItem(placement:item.action == .messenger ? .topBarLeading:.topBarTrailing) { Button { appState.showingProfile=true } label:{Image(systemName:"person.crop.circle")} .accessibilityLabel("Profil und Einstellungen") } }
                     }.modifier(CinemaVideoInset(tab:tabID(item.action)))
-                }
+                }.badge(item.action == .messenger ? ChatStore.shared.unread:0)
             }
         }
         .tint(LovePalette.pink)

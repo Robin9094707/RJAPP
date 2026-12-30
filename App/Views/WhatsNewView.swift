@@ -13,8 +13,16 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "tab", symbol: "dock.rectangle", tint: LovePalette.pink, title: "Euer Chat hat einen eigenen Tab",
+                        detail: "Unten auf „Chat“ tippen, schon seid ihr da. Neue Nachrichten stehen als Zahl am Tab. Wünsche, Unsere Zeit und Gefühle bleiben unter „Für uns“."),
+        WhatsNewFeature(id: "voice", symbol: "mic.fill", tint: LovePalette.coral, title: "Sprachnachrichten wie gewohnt",
+                        detail: "Mikrofon halten und loslassen zum Senden. Nach oben wischen stellt die Aufnahme fest, dann könnt ihr sie vorher anhören."),
+        WhatsNewFeature(id: "speech", symbol: "text.quote", tint: LovePalette.violet, title: "Aus Stimme wird Text",
+                        detail: "Mit einem OpenAI-Schlüssel für euch beide steht der Text direkt unter der Sprachnachricht, und ihr könnt diktieren. Einrichten unter Profil › Sprache zu Text."),
+        WhatsNewFeature(id: "widget", symbol: "bubble.left.fill", tint: LovePalette.blue, title: "Euer Chat als Widget",
+                        detail: "Die letzten Nachrichten auf dem Home-Bildschirm. Antippen öffnet den Chat, das Mikrofon startet gleich die Aufnahme."),
         WhatsNewFeature(id: "chat", symbol: "bubble.left.and.bubble.right.fill", tint: LovePalette.blue, title: "Schreiben, wie ihr es mögt",
-                        detail: "Reaktionen, Antworten, Sticker, GIFs und Sprachnachrichten. Eigene Nachrichten könnt ihr eine Stunde lang bearbeiten oder für beide löschen."),
+                        detail: "Jede Nachricht lange drücken: Reaktionen, Antworten, Effekte. Dazu Sticker, GIFs und Sprachnachrichten. Eigene Nachrichten könnt ihr eine Stunde lang bearbeiten oder für beide löschen."),
         WhatsNewFeature(id: "effects", symbol: "sparkles", tint: LovePalette.pink, title: "Effekte mit Gefühl",
                         detail: "Senden gedrückt halten: Geheimtinte, Konfetti, Feuerwerk, Küsse und mehr. Farben und Hintergrund ändern sich sofort bei euch beiden."),
         WhatsNewFeature(id: "share", symbol: "square.and.arrow.up.fill", tint: LovePalette.violet, title: "Alles teilen",
@@ -80,7 +88,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Alle neuen Funktionen brauchen Server 12.0.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Alle neuen Funktionen brauchen Server 12.1.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

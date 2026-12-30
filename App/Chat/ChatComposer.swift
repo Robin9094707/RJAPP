@@ -9,6 +9,9 @@ import UniformTypeIdentifiers
     var reply: ChatMessage?
     var editing: ChatMessage?
     var urgent = false
+    /// "Mit Effekt antworten": the send button first asks for the effect.
+    var withEffect = false
+    var dictating = false
     var compact = false
     var sheet: Sheet?
     var note: String?
@@ -25,7 +28,7 @@ import UniformTypeIdentifiers
         preparing += 1
         Task { let draft = media.kind == "video" ? await ChatDrafts.video(file) : ChatDrafts.image(file, kind: media.kind == "live" && media.files.count > 1 ? .live : .image, video: media.kind == "live" ? media.files.last : nil); withAnimation { drafts.append(draft) }; preparing -= 1 }
     }
-    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false }
+    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false; withEffect = false }
 }
 
 struct ChatComposer: View {
@@ -36,9 +39,10 @@ struct ChatComposer: View {
     let partner: String
     let send: (ChatEffect?) -> Void
     @State private var effects = false
-    @State private var recording = false
+    @State private var voice = ChatVoiceModel()
+    @Environment(AppState.self) private var app
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
-    private var voice: VoiceNoteService { .shared }
+    private var recording: Bool { voice.active }
     private var ready: Bool { model.preparing == 0 && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.drafts.isEmpty) && text.count <= 4000 }
 
     var body: some View {
@@ -48,33 +52,46 @@ struct ChatComposer: View {
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).accessibilityLabel(model.menu ? "Auswahl schließen" : "Nachricht hinzufügen").disabled(recording || model.editing != nil)
                 VStack(spacing: 0) {
                     if let message = model.editing { banner("Nachricht bearbeiten", message.payload.summary, "pencil") { model.editing = nil; text = "" } }
-                    else if let message = model.reply { banner("Antwort an " + (message.ownerID == ChatStore.shared.me ? "dich selbst" : partner), message.payload.summary, "arrowshape.turn.up.left.fill") { model.reply = nil } }
+                    else if let message = model.reply { banner((model.withEffect ? "Effekt für " : "Antwort an ") + (message.ownerID == ChatStore.shared.me ? "dich selbst" : partner), message.payload.summary, model.withEffect ? "sparkles" : "arrowshape.turn.up.left.fill") { model.reply = nil; model.withEffect = false } }
                     if model.urgent { banner("Wichtig", "Kommt auch bei Fokus und Ruhe an", "exclamationmark.bubble.fill", .orange) { model.urgent = false } }
                     if !model.drafts.isEmpty || model.preparing > 0 { tray }
-                    if recording { recorder } else { field }
+                    // The field stays underneath: the keyboard remains open and nothing jumps.
+                    field.opacity(recording ? 0 : 1).allowsHitTesting(!recording).accessibilityHidden(recording).overlay(alignment: .bottom) { if recording { ChatVoiceBar(model: voice, theme: theme).transition(.opacity) } }
                 }.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) {
+                        // Always there and only hidden: a button that is just being put back misses the next finger.
+                        ChatMicButton(model: voice, theme: theme).scaleEffect(micVisible ? 1 : 0.3).opacity(micVisible ? 1 : 0).allowsHitTesting(micVisible).accessibilityHidden(!micVisible)
+                    }
             }
         }
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
-        .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: recording).animation(.spring(duration: 0.3), value: model.urgent)
+        .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
         .fileImporter(isPresented: $model.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let files) = $0 { model.add(files: files) } }
         .fullScreenCover(isPresented: $effects) { ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first) { effect in effects = false; send(effect) } }
         .onChange(of: focused) { _, on in if on { withAnimation { model.menu = false } } }
-        .onDisappear { if recording { cancelRecording() } }
+        .onAppear { voice.failed = { model.note = $0 }; voice.send = { sendVoice($0) }; voice.dictated = { write($0) } }
+        // Asked for by the widget on the Home Screen.
+        .task(id: app.chatStart) {
+            guard let wish = app.chatStart else { return }
+            Task { try? await Task.sleep(for: .milliseconds(450)); app.chatStart = nil; if wish == "record" { voice.handsFree() } else { focused = true } }
+        }
+        .onDisappear { if voice.playing { voice.togglePlay() } else { voice.listen() } }
     }
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 2) {
-            ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint) { model.drafts.append($0) }.padding(.leading, 9)
+            ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint) { model.drafts.append($0) }.padding(.leading, 9).transaction { $0.animation = nil }
             if focused, text.isEmpty { Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width: 34, height: 40) }.buttonStyle(.plain).accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").transition(.opacity) }
+            if model.dictating { ProgressView().frame(width: 36, height: 40).accessibilityLabel("Wird in Text umgewandelt") }
+            else if app.features?.speechReady == true, text.isEmpty, model.editing == nil { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }
             if ready || model.editing != nil {
-                Image(systemName: model.editing != nil ? "checkmark" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).opacity(ready ? 1 : 0.4)
+                Image(systemName: model.editing != nil ? "checkmark" : model.withEffect ? "sparkles" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).opacity(ready ? 1 : 0.4)
                     .padding(4).contentShape(Circle())
-                    .gesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in if ready, model.editing == nil { Haptics.impact(.medium); focused = false; effects = true } }.exclusively(before: TapGesture().onEnded { if ready { send(nil) } }))
+                    .gesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in if ready, model.editing == nil { Haptics.impact(.medium); focused = false; effects = true } }.exclusively(before: TapGesture().onEnded { if ready { if model.withEffect, model.editing == nil { focused = false; effects = true } else { send(nil) } } }))
                     .transition(.scale(scale: 0.3).combined(with: .opacity))
                     .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel("Nachricht senden").accessibilityHint("Gedrückt halten für Effekte").accessibilityAction { if ready { send(nil) } }.accessibilityAction(named: "Mit Effekt senden") { effects = true }
             } else if model.preparing > 0 { ProgressView().frame(width: 40, height: 40) }
-            else { Button { startRecording() } label: { Image(systemName: "waveform").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 40, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Sprachnachricht aufnehmen") }
+            else { Color.clear.frame(width: 40, height: 40) }  // the microphone lies above
         }.animation(.spring(duration: 0.28, bounce: 0.3), value: ready).frame(minHeight: 40)
     }
     private func banner(_ title: String, _ detail: String, _ symbol: String, _ tint: Color? = nil, close: @escaping () -> Void) -> some View {
@@ -109,26 +126,22 @@ struct ChatComposer: View {
 
     // MARK: Voice
 
-    private func startRecording() {
-        focused = false; withAnimation { model.menu = false }
-        Task { ChatAudio.shared.stop(); await voice.record(limit: 600); if voice.recording { recording = true; Haptics.impact(.medium); while recording, voice.recording { ChatStore.shared.type("audio"); try? await Task.sleep(for: .seconds(1)) } } else if let error = voice.error { model.note = error } }
+    private var micVisible: Bool { voice.phase == .holding || (voice.phase == .idle && !ready && model.editing == nil && model.preparing == 0) }
+    /// Dictated words are added to what is already there and can be changed before sending.
+    private func write(_ clip: ChatVoiceModel.Clip) {
+        model.dictating = true
+        Task {
+            defer { model.dictating = false; try? FileManager.default.removeItem(at: clip.file) }
+            do {
+                let words = try await app.api.dictate(clip.file)
+                guard !words.isEmpty else { model.note = "Es wurden keine Worte erkannt."; return }
+                text = String([text.trimmingCharacters(in: .whitespacesAndNewlines), words].filter { !$0.isEmpty }.joined(separator: " ").prefix(4000)); focused = true
+            } catch { model.note = error.localizedDescription }
+        }
     }
-    private func cancelRecording() { voice.stop(); if let file = voice.file { try? FileManager.default.removeItem(at: file) }; voice.file = nil; recording = false; ChatStore.shared.stopTyping() }
-    private func finishRecording() {
-        let seconds = voice.duration, wave = voice.waveform; voice.stopRecording(); recording = false
-        guard let file = voice.file, seconds > 0.4 else { cancelRecording(); return }
-        voice.file = nil
+    private func sendVoice(_ clip: ChatVoiceModel.Clip) {
         var payload = ChatPayload(); payload.replyTo = model.reply?.id; payload.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false
-        ChatStore.shared.send(payload, drafts: [ChatDraft(kind: .audio, file: file, mime: "audio/mp4", name: "Sprachnachricht.m4a", duration: seconds, waveform: wave)]); Haptics.impact(.light)
-    }
-    private var recorder: some View {
-        HStack(spacing: 10) {
-            Button(action: cancelRecording) { Image(systemName: "trash.fill").foregroundStyle(.red).frame(width: 40, height: 40) }.buttonStyle(.plain).accessibilityLabel("Aufnahme verwerfen")
-            Circle().fill(.red).frame(width: 8, height: 8).phaseAnimator([1, 0.25]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.7) }
-            Text(Duration.seconds(voice.duration).formatted(.time(pattern: .minuteSecond))).font(.subheadline.monospacedDigit().weight(.medium))
-            HStack(spacing: 2) { let recent = Array(voice.levels.suffix(32)); ForEach(0..<32, id: \.self) { index in Capsule().fill(theme.tint).frame(width: 2.6, height: 3 + 24 * (index >= 32 - recent.count ? recent[index - 32 + recent.count] : 0)) } }.frame(maxWidth: .infinity).frame(height: 28).accessibilityHidden(true)
-            Button(action: finishRecording) { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).padding(4) }.buttonStyle(.plain).accessibilityLabel("Sprachnachricht senden")
-        }.frame(minHeight: 40)
+        ChatStore.shared.send(payload, drafts: [ChatDraft(kind: .audio, file: clip.file, mime: "audio/mp4", name: "Sprachnachricht.m4a", duration: clip.seconds, waveform: clip.wave)])
     }
 }
 

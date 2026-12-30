@@ -19,7 +19,7 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         if content.userInfo["rj_event_kind"] as? String == "record_chat" { content.categoryIdentifier = "RJ_CHAT" }
         let note = content.userInfo["rj_event_kind"] as? String == "love_note"
-        guard let link = content.userInfo["rj_image"] as? String, let url = URL(string: link), url.scheme == "https" else { if note { refreshWidgets() } else { finish() }; return }
+        guard let link = content.userInfo["rj_image"] as? String, let url = URL(string: link), url.scheme == "https" else { if note { refreshWidgets() } else if content.categoryIdentifier == "RJ_CHAT" { refreshChat() } else { finish() }; return }
         download = URLSession.shared.downloadTask(with: url) { [weak self] file, response, _ in
             if let file, let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 let type = http.mimeType == "image/png" ? "png" : http.mimeType == "image/heic" ? "heic" : "jpg"
@@ -35,6 +35,11 @@ final class NotificationService: UNNotificationServiceExtension {
     }
     private func refreshWidgets() {
         Task { _ = await LoveWidgetLink.refresh(); WidgetCenter.shared.reloadAllTimelines(); finish() }
+    }
+    /// The chat widget follows. The message itself never waits longer than a moment for it.
+    private func refreshChat() {
+        Task { _ = await LoveWidgetLink.refresh(); WidgetCenter.shared.reloadTimelines(ofKind: LoveWidgetLink.chatKind); finish() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.finish() }
     }
     override func serviceExtensionTimeWillExpire() { download?.cancel(); finish() }
     private func finish() {

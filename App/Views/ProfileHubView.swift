@@ -16,6 +16,8 @@ struct SettingsView:View {
                 LoveRowDivider()
                 NavigationLink { SettingsBackupView() } label: { LoveSettingsRow(title:"Automatische Sicherung",subtitle:"Deine Einstellungen auf eurem Server",symbol:"arrow.triangle.2.circlepath",tint:LovePalette.cyan) }
                 LoveRowDivider()
+                NavigationLink { SpeechSettingsView() } label: { LoveSettingsRow(title:"Sprache zu Text",subtitle:"Sprachnachrichten lesen und diktieren, ein Schlüssel für beide",symbol:"waveform.badge.mic",tint:LovePalette.pink) }
+                LoveRowDivider()
                 NavigationLink { HomeKitView() } label: { LoveSettingsRow(title:"Unser Zuhause",subtitle:"Kameras, Szenen und Geräte",symbol:"house.fill",tint:LovePalette.cyan) }
                 LoveRowDivider()
                 NavigationLink { DocumentsView() } label: { LoveSettingsRow(title:"Gemeinsame Dokumente",subtitle:"Dateien, Ordner und Favoriten",symbol:"folder.fill",tint:LovePalette.blue) }

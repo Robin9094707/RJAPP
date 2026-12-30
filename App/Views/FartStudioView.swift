@@ -288,12 +288,12 @@ struct FartRecorderView: View {
                         Text(String(format: "Dein Ausschnitt: %.1f s · Name optional", max(0.2, trimEnd - trimStart)))
                             .font(.caption2).foregroundStyle(.secondary)
                     }.padding(.horizontal, 20).padding(.vertical, 12)
-                        .frame(maxWidth: .infinity).background(.bar)
+                        .frame(maxWidth: .infinity)
                 } else {
                     VStack(spacing: 8) {
                         recordingControls
                         Text(studio.hasRecording ? "Nur ihr hört mit · maximal 60 Sekunden" : "Ein Tipp. Ein Naturtalent. Eure Erinnerung.").font(.caption).foregroundStyle(.secondary)
-                    }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:.infinity).background(.bar)
+                    }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:.infinity)
                 }
             }.background(LoveBackground()).navigationTitle("Furzstudio").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() }.disabled(saving) } }

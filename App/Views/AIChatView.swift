@@ -176,7 +176,7 @@ struct AIChatView: View {
             .disabled(!sending && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel(sending ? "Antwort stoppen" : "Senden")
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).background(.bar)
+        .padding(.horizontal, 14).padding(.vertical, 10).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous)).padding(.horizontal, 8).padding(.bottom, 4)
     }
 
     private var optionsMenu: some View {

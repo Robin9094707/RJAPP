@@ -139,7 +139,7 @@ struct ProfileSettingsDetailView: View {
 
             Section("Unser Tagesrückblick") {
                 Toggle("Abends beim Öffnen anzeigen",isOn:$eveningAuto)
-                Text("Ab 19 Uhr erscheint der Tagesrückblick einmal pro Tag, wenn die App geöffnet ist. Ohne Hintergrundausführung wird kein automatischer Bericht erzeugt. Ihr könnt alle Tage jederzeit über die Wir-Seite öffnen.").font(.caption).foregroundStyle(.secondary)
+                Text("Ab 19 Uhr erscheint der Tagesrückblick einmal pro Tag, wenn die App geöffnet ist. Ohne Hintergrundausführung wird kein automatischer Bericht erzeugt. Ihr könnt alle Tage jederzeit über das Partnerprofil öffnen.").font(.caption).foregroundStyle(.secondary)
                 NavigationLink{SharedJournalView()}label:{Label("Unser Journal",systemImage:"sparkles.rectangle.stack")}
             }
             case .connection:

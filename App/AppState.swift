@@ -51,7 +51,7 @@ final class AppState {
     /// The recording somebody tapped in the chat; the studio shows it first.
     var studioFocus: String?
     var notificationDestination: NotificationRoute?
-    private var pendingNotificationRoute: NotificationRoute?
+    private(set) var pendingNotificationRoute: NotificationRoute?
     var experienceSection: ExperienceSection = .farts
     var showingFartRecorder = false
     var quickFartRecording = false

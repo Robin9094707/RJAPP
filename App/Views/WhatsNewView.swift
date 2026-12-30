@@ -190,15 +190,17 @@ struct LoveSplashOverlay: View {
             while !Task.isCancelled {
                 let elapsed = Date.now.timeIntervalSince(start)
                 if app.pendingQuickCapture != nil { break }
-                if app.phase != .restoring && elapsed > 1.05 { break }
+                if app.phase != .restoring && elapsed > 0.6 { break }
+                // A tapped notification wants its page, not a picture.
+                if app.phase != .restoring && (app.pendingNotificationRoute != nil || app.notificationDestination != nil || !app.path.isEmpty) { break }
                 if elapsed > 4 { break }
                 try? await Task.sleep(for: .milliseconds(50))
             }
             if reduceMotion || app.pendingQuickCapture != nil {
                 withAnimation(.easeOut(duration: 0.25)) { visible = false }
             } else {
-                withAnimation(.easeIn(duration: 0.42)) { opening = true }
-                try? await Task.sleep(for: .milliseconds(440))
+                withAnimation(.easeIn(duration: 0.28)) { opening = true }
+                try? await Task.sleep(for: .milliseconds(300))
                 visible = false
             }
         }

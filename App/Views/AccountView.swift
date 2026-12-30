@@ -51,7 +51,7 @@ struct CapabilitiesView: View {
                 row("Push-Server", appState.features?.apnsEnabled == true ? "Auf dem Server aktiviert" : "APNs nicht konfiguriert", "server.rack", appState.features?.apnsEnabled == true)
                 row("Apple Health", health.requested ? "Auswahl angefragt; Daten in Health verwalten" : "Noch nicht angefragt", "heart.text.square", health.requested)
                 row("Präzise Nahbereichssuche", appState.nearby.supported ? "UWB-Hardware verfügbar" : "Auf diesem Gerät nicht verfügbar", "dot.radiowaves.left.and.right", appState.nearby.supported)
-                row("Live-Aktivität", appState.liveActivity.isRunning ? "Aktiv" : "Bereit zum Start auf der Wir-Seite", "livephoto", appState.liveActivity.isRunning)
+                row("Live-Aktivität", appState.liveActivity.isRunning ? "Aktiv" : "Bereit zum Start über die Suche", "livephoto", appState.liveActivity.isRunning)
             }
             Section("Widget-Verbindung im Detail") {
                 NavigationLink("App Group & Erweiterung prüfen"){WidgetDiagnosticsView()}

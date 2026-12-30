@@ -18,7 +18,7 @@ struct StatusEditorView:View {
             VStack(alignment:.leading,spacing:8){Toggle("Auch Funkpause",isOn:$pause).tint(LovePalette.pink);Text("Dann spricht niemand live aus deinem iPhone. Höchstens 8 Stunden.").font(.caption).foregroundStyle(.secondary)}.loveCard()
             Button("Meinen Status entfernen",role:.destructive){save(clear:true)}.font(.subheadline).disabled(saving).frame(maxWidth:.infinity).padding(.vertical,8)
         }.padding(20)}.background(LoveBackground()).onChange(of:quiet){_,on in if loaded,on{pause=true}}.chatReturn().navigationTitle("Mein Status").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge:.bottom){Button(saving ? "Wird geteilt …":"Status teilen",systemImage:"checkmark"){save()}.buttonStyle(.borderedProminent).controlSize(.large).frame(maxWidth:.infinity).disabled(saving || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || text.count>120).padding(.horizontal,20).padding(.vertical,12).background(.bar)}
+        .safeAreaInset(edge:.bottom){Button(saving ? "Wird geteilt …":"Status teilen",systemImage:"checkmark"){save()}.buttonStyle(.glassProminent).controlSize(.large).frame(maxWidth:.infinity).disabled(saving || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || text.count>120).padding(.horizontal,20).padding(.vertical,12)}
         .interactiveDismissDisabled(saving)
         .onAppear{guard !loaded else{return};loaded=true;text=app.myStatus==nil ? app.statusMessage:app.myStatus?.visibleStatus ?? "";quiet=app.myStatus?.isQuiet ?? false;pause=app.myStatus?.radioPause != nil}
     }

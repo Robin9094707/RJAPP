@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.0.1 (Build 1301), Python-Server 13.0.1, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.0.2 (Build 1302), Python-Server 13.0.1, Protokoll 5.**
 
+- **[13.0.2 – Aufnahmen leicht verwerfen](RELEASE-13.0.2.md):** nur die App; der Server bleibt auf 13.0.1.
 - **[13.0.1 – Schöner, leichter, persönlicher](RELEASE-13.0.1.md):** eigenes Profilbild, Zuschneiden, Zeitleiste, Themen, Himmel am Profilbild, neue Effekte, zuverlässiger Ton, flüssiger. Auf dem Server nur die Python-Datei ersetzen.
 - **[13.0.0 – Alles im Chat](RELEASE-13.0.0.md):** Start im Chat ohne untere Leiste, Kontaktseite, Ereigniskarten, Suche für alles, Mitteilungen mit Selbstprüfung. Auf dem Server nur die Python-Datei ersetzen.
 - **[12.1.0 – Chat-Tab, Sprachnachrichten und Text](RELEASE-12.1.0.md):** eigener Chat-Tab, Halten zum Aufnehmen, Sprache zu Text, Chat-Widget. Auf dem Server nur `rj_love_server.py` ersetzen.

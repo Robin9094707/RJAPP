@@ -49,8 +49,14 @@ struct ChatComposer: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(alignment: .bottom, spacing: 9) {
-                Button { togglePlus() } label: { Image(systemName: "plus").font(.title3.weight(.medium)).rotationEffect(.degrees(model.menu ? 45 : 0)).frame(width: 40, height: 40).contentShape(Circle()) }
-                    .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).accessibilityLabel(model.menu ? "Auswahl schließen" : "Nachricht hinzufügen").disabled(recording || model.editing != nil)
+                // While recording the plus is a big bin, in every phase at the same place.
+                Button { if recording { voice.cancel() } else { togglePlus() } } label: {
+                    ZStack {
+                        Image(systemName: "plus").font(.title3.weight(.medium)).rotationEffect(.degrees(model.menu ? 45 : 0)).opacity(recording ? 0 : 1).scaleEffect(recording ? 0.4 : 1)
+                        Image(systemName: "trash.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(voice.discarding ? AnyShapeStyle(.white) : AnyShapeStyle(.red)).opacity(recording ? 1 : 0).scaleEffect(recording ? 1 : 0.4)
+                    }.frame(width: 40, height: 40).background { Circle().fill(.red).opacity(voice.discarding ? 1 : 0) }.contentShape(Rectangle().inset(by: recording ? -10 : 0))
+                }
+                    .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).scaleEffect(voice.discarding ? 1.25 : 1).accessibilityLabel(recording ? "Aufnahme verwerfen" : model.menu ? "Auswahl schließen" : "Nachricht hinzufügen").accessibilityIdentifier("chat-plus").disabled(!recording && model.editing != nil).zIndex(1)
                 VStack(spacing: 0) {
                     if let message = model.editing { banner("Nachricht bearbeiten", message.payload.summary, "pencil") { model.editing = nil; text = "" } }
                     else if let message = model.reply { banner((model.withEffect ? "Effekt für " : "Antwort an ") + (message.ownerID == ChatStore.shared.me ? "dich selbst" : partner), message.payload.summary, model.withEffect ? "sparkles" : "arrowshape.turn.up.left.fill") { model.reply = nil; model.withEffect = false } }

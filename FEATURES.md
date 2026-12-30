@@ -1,4 +1,4 @@
-# RJ Love – aktuelle Funktionen (App 13.0.1)
+# RJ Love – aktuelle Funktionen (App 13.0.2)
 
 ## Stand 13.0.1
 

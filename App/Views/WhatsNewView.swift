@@ -13,6 +13,8 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "bin", symbol: "trash.fill", tint: LovePalette.coral, title: "Aufnahme leicht verwerfen",
+                        detail: "Beim Aufnehmen wird das Plus zur Mülltonne. Oder kurz nach links wischen und loslassen."),
         WhatsNewFeature(id: "avatar", symbol: "person.crop.circle.fill", tint: LovePalette.pink, title: "Dein Profilbild",
                         detail: "Im Profil auf dein Bild tippen und eins aussuchen. Ihr könnt euch auch gegenseitig Bilder vorschlagen."),
         WhatsNewFeature(id: "sky", symbol: "sun.horizon.fill", tint: LovePalette.coral, title: "Der Himmel über euch",

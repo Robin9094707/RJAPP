@@ -53,16 +53,16 @@ struct ChatHeader: View {
     var body: some View {
         Button(action: open) {
             VStack(spacing: 5) {
-                PartnerAvatar(name: name, size: nameInFront ? 54 : 52).zIndex(nameInFront ? 0 : 1)
+                PartnerAvatar(name: name, size: nameInFront ? 54 : 48).zIndex(nameInFront ? 0 : 1)
                     .overlay(alignment: .topTrailing) { ChatStatusBubble(words: presence?.ownWords) }
                 VStack(spacing: 0) {
                     HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) }
                     PartnerSeenLine(typing: typing).font(.caption.weight(.medium))
-                }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.top, nameInFront ? 6 : 13).padding(.bottom, nameInFront ? 6 : 5).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 25, style: .continuous)).padding(.top, nameInFront ? -11 : -16)
+                }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.vertical, nameInFront ? 6 : 5).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 25, style: .continuous)).padding(.top, nameInFront ? -11 : 0)
                 if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date) } }
                 else { Label("Keine Verbindung", systemImage: "wifi.slash").font(.caption2.weight(.semibold)).foregroundStyle(.orange).padding(.vertical, 2).transition(.opacity) }
             }
-            .background(alignment: .top) { SkyHalo(size: 52, crowded: presence?.ownWords != nil).offset(y: -26) }
+            .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil).offset(y: nameInFront ? -21 : -24) }
         }.buttonStyle(.plain)
         .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
         .animation(.easeOut(duration: 0.25), value: online)
@@ -85,7 +85,7 @@ struct ChatStatusBubble: View {
                     .padding(.horizontal, 11).padding(.vertical, 7).frame(maxWidth: Self.room, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .background(alignment: .bottomLeading) { ZStack { Circle().frame(width: 9, height: 9).offset(x: 0, y: 2); Circle().frame(width: 4.5, height: 4.5).offset(x: -6, y: 7) }.foregroundStyle(.thickMaterial) }
-                    .frame(width: Self.room, alignment: .leading).offset(x: 4, y: 45)  // beside the picture, clear of the Dynamic Island
+                    .frame(width: Self.room, alignment: .leading).offset(x: 7, y: 41)  // beside the picture, clear of the Dynamic Island
                     .transition(calm ? .opacity : .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity)).id(words)
             }
         }

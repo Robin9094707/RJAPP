@@ -21,7 +21,9 @@ struct MessengerView: View {
     /// The rows on the screen right now, and the last place where there were any.
     @State private var seen = SeenRows()
     @State private var listVersion = 0
-    @MainActor private final class SeenRows { var ids: [String] = [], last: String?; var rescue: Task<Void, Never>? }
+    @State private var lift: CGFloat = 0
+    private var tail: String { (store.rows.last?.id ?? "") + (store.typing ?? "") }
+    @MainActor private final class SeenRows { var ids: [String] = [], last: String?, tail = ""; var rescue: Task<Void, Never>? }
     @State private var held: Held?
     private struct Held: Identifiable { let row: ChatRow; let frame: CGRect; var id: String { row.id } }
     @State private var actions = ChatActions()
@@ -98,7 +100,14 @@ struct MessengerView: View {
             }
             .scrollTargetLayout().padding(.top, 8).padding(.bottom, 6)
             .modifier(ChatRevealShift())
-            .animation(settled ? .smooth(duration: 0.3) : nil, value: (store.rows.last?.id ?? "") + (store.typing ?? ""))
+            .animation(settled ? .smooth(duration: 0.3) : nil, value: tail)
+            .offset(y: lift)
+        }
+        // At the bottom the list jumps up by the height of what is new. It starts where it was and glides there instead.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { old, new in
+            let grown = new - old, fresh = seen.tail != tail; seen.tail = tail
+            guard settled, atBottom, fresh, grown > 1, grown < 900 else { return }
+            quietly { lift += grown }; withAnimation(.smooth(duration: 0.3)) { lift = 0 }
         }
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in seen.ids = ids; if let last = ids.last { seen.last = last }; guardRows() }
         .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.bottom } action: { _, _ in guardRows() }
@@ -158,6 +167,10 @@ struct MessengerView: View {
                 try? await Task.sleep(for: .milliseconds(Int.random(in: 20..<330, using: &random)))
             }
             watch.cancel(); print("STRESS checks=\(checks) empty=\(empty) longest=\(longest * 25)ms rebuilt=\(listVersion) rows=\(store.rows.count)"); fflush(stdout)
+        case "incoming":
+            text = ""; focused = true; try? await Task.sleep(for: .seconds(1.2))
+            store.disturb(0); try? await Task.sleep(for: .seconds(1)); store.disturb(1); try? await Task.sleep(for: .seconds(0.8)); store.disturb(3); try? await Task.sleep(for: .seconds(0.8))
+            store.disturb(0); try? await Task.sleep(for: .seconds(0.8)); store.disturb(11)
         case "write":
             focused = true; try? await Task.sleep(for: .seconds(1.2))
             for word in "Das hier ist eine etwas längere Nachricht, die über mehrere Zeilen geht, damit man sieht, wie alles mitwächst.".split(separator: " ") { text += word + " "; try? await Task.sleep(for: .milliseconds(90)) }

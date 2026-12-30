@@ -7,7 +7,7 @@ struct NearbyView: View {
         ScrollView {
             VStack(spacing: 26) {
                 LoveEyebrow(text: "Einander finden")
-                Text("Ein Stück näher.").font(.system(size: 36, weight: .medium, design: .serif))
+                Text("Ein Stück näher.").font(.system(size: 36, weight: .bold, design: .rounded))
                 ZStack {
                     ForEach(0..<4) { i in
                         Circle().stroke(LovePalette.cyan.opacity(0.18), lineWidth: 1).frame(width: CGFloat(110 + 46 * i), height: CGFloat(110 + 46 * i))

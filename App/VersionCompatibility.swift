@@ -17,9 +17,9 @@ struct UpdateRequirement: Error, LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 enum RJVersion {
-    static let minimumServer = "9.0.0"
+    static let minimumServer = "10.0.0"
     static let protocolVersion = 5
-    static var app: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "9.0.1" }
+    static var app: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "11.0.0" }
     static func older(_ lhs: String, than rhs: String) -> Bool {
         let a = lhs.split(separator: ".").compactMap { Int($0) }
         let b = rhs.split(separator: ".").compactMap { Int($0) }
@@ -31,7 +31,7 @@ enum RJVersion {
             return UpdateRequirement(target: "server", message: "Dein Python-Server ist \(info.version). Diese App \(app) benötigt mindestens Server \(minimumServer). Ersetze die Python-Datei aus dem aktuellen Komplettpaket und starte den Server neu. Konfiguration und Datenordner behalten.")
         }
         if older(app, than: info.minimumAppVersion ?? minimumServer) || (info.minimumProtocol ?? 0) > protocolVersion {
-            return UpdateRequirement(target: "app", message: "Bitte die App aktualisieren. Der Server \(info.version) benötigt mindestens App \(info.minimumAppVersion ?? info.version). Lade die neue IPA und signiere sie wie bisher in Feather.")
+            return UpdateRequirement(target: "app", message: "Bitte die App aktualisieren. Der Server \(info.version) benötigt mindestens App \(info.minimumAppVersion ?? info.version). Du findest sie in der TestFlight-App.")
         }
         if (info.maximumProtocol ?? 0) < protocolVersion {
             return UpdateRequirement(target: "server", message: "Der Server unterstützt diese App-Generation noch nicht. Bitte die Python-Datei aus demselben Komplettpaket verwenden.")
@@ -65,12 +65,11 @@ struct UpdateRequiredView: View {
                     Text(update.requirement?.message ?? "App und Server bitte gemeinsam aktualisieren.").font(.body)
                     Label("Eure Aufnahmen und Anmeldungen bleiben erhalten. Währenddessen werden keine inkompatiblen Änderungen gesendet.", systemImage: "lock.shield.fill").font(.footnote).foregroundStyle(.secondary)
                     if !serverUpdate {
+                        Link(destination: URL(string: "itms-beta://")!) { Label("TestFlight öffnen", systemImage: "arrow.down.app.fill").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
                         Button("IPA abrufen & mit Feather aktualisieren",systemImage:"arrow.down.app.fill"){showingUpdater=true}
-                            .buttonStyle(.borderedProminent).controlSize(.large).frame(maxWidth: .infinity)
+                            .buttonStyle(.bordered).controlSize(.large).frame(maxWidth: .infinity)
                     }
-                    Link(destination: URL(string: "https://github.com/Robin9094707/RJAPP/actions")!) {
-                        Label("Aktuelles Komplettpaket auf GitHub", systemImage: "shippingbox.fill").frame(maxWidth: .infinity)
-                    }.buttonStyle(.bordered).controlSize(.large)
                     Button {
                         checking = true
                         Task {

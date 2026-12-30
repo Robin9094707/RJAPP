@@ -4,7 +4,7 @@ import WidgetKit
 
 struct DropPoopControl:ControlWidget {
     var body:some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind:"eu.rjuhas.rjlove.drop-poop"){ControlWidgetButton(action:LogPoopIntent()){Label("Drop-Poop",systemImage:"toilet.fill")}}
+        StaticControlConfiguration(kind:"de.rj.love.drop-poop"){ControlWidgetButton(action:LogPoopIntent()){Label("Drop-Poop",systemImage:"toilet.fill")}}
             .displayName("Drop-Poop").description("Öffnet euren privaten Thronbericht. Du bestätigst den Eintrag und entscheidest über den Standort.")
     }
 }

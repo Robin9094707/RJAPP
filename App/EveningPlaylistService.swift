@@ -144,7 +144,7 @@ struct EveningTrack:Identifiable {
         for file in files.values{try? FileManager.default.removeItem(at:file)};files=[:]
         for (command,target) in remoteTargets{command.removeTarget(target)};remoteTargets=[]
         tracks=[];index=0;nextLoad=0;elapsed=0;duration=0;playing=false;api=nil;error=nil
-        if hadPlayer && !MomentVideoAudio.shared.active{MPNowPlayingInfoCenter.default().nowPlayingInfo=nil;try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
+        if hadPlayer && !MomentVideoAudio.shared.active{MPNowPlayingInfoCenter.default().nowPlayingInfo=nil;AudioSessionGate.release()}
     }
     private func installRemoteControls() {
         let c=MPRemoteCommandCenter.shared()

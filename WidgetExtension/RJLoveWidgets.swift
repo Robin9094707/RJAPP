@@ -55,7 +55,7 @@ struct RJLoveThoughtWidget: Widget {
                 }
         }
         .configurationDisplayName("Herzgedanke")
-        .description("Ein Tipp merkt vor, dass du an dein Schatzi denkst.")
+        .description("Ein Tipp schickt sofort ein Herz.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -190,33 +190,48 @@ struct ConnectionLiveActivityWidget: Widget {
         ActivityConfiguration(for:ConnectionActivityAttributes.self){context in
             ConnectionLiveCard(context:context)
                 .activityBackgroundTint(.black.opacity(0.9)).activitySystemActionForegroundColor(.white)
-                .widgetURL(URL(string:"rjlove://partner"))
+                .widgetURL(URL(string:RadioLook(context.state).url))
         } dynamicIsland:{context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading){Label(context.attributes.partnerName,systemImage:"heart.fill").foregroundStyle(.pink).font(.headline).lineLimit(1)}
-                DynamicIslandExpandedRegion(.trailing){if context.attributes.showBattery != false {Label(context.state.battery.map{"\($0) %"} ?? "–",systemImage:"battery.75percent").font(.caption.bold().monospacedDigit())}}
+                DynamicIslandExpandedRegion(.trailing){VStack(alignment:.trailing,spacing:3){if let network=context.state.network{Label(network,systemImage:RadioLook.symbol(network)).font(.caption.bold()).foregroundStyle(.secondary)};if context.attributes.showBattery != false {Label(context.state.battery.map{"\($0) %"} ?? "–",systemImage:"battery.75percent").font(.caption.bold().monospacedDigit())}}}
                 DynamicIslandExpandedRegion(.bottom){
                     VStack(alignment:.leading,spacing:12){
-                        if context.attributes.showStatus != false{Text(context.isStale ? "Stand veraltet · App öffnen":context.state.status ?? context.state.motion).font(.subheadline).lineLimit(2)}
-                        HStack{if context.attributes.showThoughts != false{Label("\(context.state.myThoughts) · \(context.state.partnerThoughts)",systemImage:"heart.fill").foregroundStyle(.pink)};Spacer();Link(destination:URL(string:"rjlove://map")!){Image(systemName:"location.fill")};Link(destination:URL(string:"rjlove://open?target=chat")!){Image(systemName:"bubble.left.fill")}}
+                        if let text=RadioLook(context.state).text{Label(text,systemImage:RadioLook(context.state).icon).font(.subheadline.bold()).foregroundStyle(.pink).lineLimit(1)}
+                        else if context.attributes.showStatus != false{Text(context.isStale ? "Stand veraltet · App öffnen":context.state.status ?? context.state.motion).font(.subheadline).lineLimit(2)}
+                        HStack{if context.attributes.showThoughts != false{Label("\(context.state.myThoughts) · \(context.state.partnerThoughts)",systemImage:"heart.fill").foregroundStyle(.pink)};Spacer();if context.state.radio != nil{Link(destination:URL(string:"rjlove://funk")!){Image(systemName:"antenna.radiowaves.left.and.right")}};Link(destination:URL(string:"rjlove://map")!){Image(systemName:"location.fill")};Link(destination:URL(string:"rjlove://open?target=chat")!){Image(systemName:"bubble.left.fill")}}
                     }.font(.caption)
                 }
-            } compactLeading:{Image(systemName:context.isStale ? "clock":"heart.fill").foregroundStyle(context.isStale ? .orange:.pink)}
-              compactTrailing:{if context.attributes.showBattery != false{Text(context.state.battery.map{"\($0)%"} ?? "–").font(.caption.bold().monospacedDigit())}else{Text("Wir").font(.caption.bold())}}
-              minimal:{Image(systemName:context.isStale ? "clock":"heart.fill").foregroundStyle(context.isStale ? .orange:.pink)}
-              .widgetURL(URL(string:"rjlove://partner")).keylineTint(.pink)
+            } compactLeading:{Image(systemName:context.isStale ? "clock":RadioLook(context.state).icon).foregroundStyle(context.isStale ? .orange:.pink)}
+              compactTrailing:{if RadioLook(context.state).speaking{Text(context.state.radio == "talking" ? "Du":"Live").font(.caption.bold()).foregroundStyle(.pink)}else if context.attributes.showBattery != false{Text(context.state.battery.map{"\($0)%"} ?? "–").font(.caption.bold().monospacedDigit())}else{Text("Wir").font(.caption.bold())}}
+              minimal:{Image(systemName:context.isStale ? "clock":RadioLook(context.state).icon).foregroundStyle(context.isStale ? .orange:.pink)}
+              .widgetURL(URL(string:RadioLook(context.state).url)).keylineTint(.pink)
         }
     }
+}
+/// Words and symbols for the radio inside the one shared Live Activity.
+private struct RadioLook {
+    let radio:String?
+    init(_ state:ConnectionActivityAttributes.ContentState){radio=state.radio}
+    var speaking:Bool{radio=="talking" || radio=="listening"}
+    var icon:String{speaking ? "waveform":radio==nil ? "heart.fill":"antenna.radiowaves.left.and.right"}
+    var text:String?{switch radio{case "talking":"Du sprichst";case "listening":"Spricht gerade";case "ready":"Auf Empfang";case "alone":"Hat den Live-Funk aus";default:nil}}
+    var url:String{radio==nil ? "rjlove://partner":"rjlove://funk"}
+    static func symbol(_ network:String)->String{switch network{case "WLAN":"wifi";case "Offline":"wifi.slash";case "LAN":"cable.connector";default:"antenna.radiowaves.left.and.right"}}
 }
 private struct ConnectionLiveCard:View {
     let context:ActivityViewContext<ConnectionActivityAttributes>
     private var quiet:Bool{(context.state.quietUntil ?? .distantPast) > .now}
     var body:some View {
         VStack(alignment:.leading,spacing:12){
-            HStack(spacing:12){Image(systemName:quiet ? "moon.zzz.fill":"heart.fill").font(.title2).foregroundStyle(.pink).frame(width:42,height:42).background(.pink.opacity(0.16),in:Circle());VStack(alignment:.leading,spacing:4){Text(context.attributes.partnerName).font(.headline).lineLimit(1);if context.attributes.showStatus != false{Text(context.isStale ? "Stand veraltet":quiet ? "Ruhezeit":context.state.status ?? context.state.motion).font(.caption).foregroundStyle(.secondary).lineLimit(2)}};Spacer();if context.attributes.showBattery != false,let value=context.state.battery{VStack(spacing:4){Image(systemName:value<=15 ? "battery.25percent":"battery.75percent").foregroundStyle(value<=15 ? .orange:.green);Text("\(value) %").font(.caption.bold().monospacedDigit())}}}
+            HStack(spacing:12){Image(systemName:quiet ? "moon.zzz.fill":"heart.fill").font(.title2).foregroundStyle(.pink).frame(width:42,height:42).background(.pink.opacity(0.16),in:Circle());VStack(alignment:.leading,spacing:4){Text(context.attributes.partnerName).font(.headline).lineLimit(1);if context.attributes.showStatus != false{Text(context.isStale ? "Stand veraltet":quiet ? "Ruhezeit":context.state.status ?? context.state.motion).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+                if let text=RadioLook(context.state).text{Label(text,systemImage:RadioLook(context.state).icon).font(.caption.bold()).foregroundStyle(.pink).lineLimit(1)}};Spacer()
+                if let network=context.state.network{VStack(spacing:4){Image(systemName:RadioLook.symbol(network)).foregroundStyle(network=="Offline" ? .orange:.cyan);Text(network).font(.caption.bold())}}
+                if context.attributes.showBattery != false,let value=context.state.battery{VStack(spacing:4){Image(systemName:value<=15 ? "battery.25percent":"battery.75percent").foregroundStyle(value<=15 ? .orange:.green);Text("\(value) %").font(.caption.bold().monospacedDigit())}}}
             HStack{
                 if context.attributes.showThoughts != false{Label("Du \(context.state.myThoughts) · Schatzi \(context.state.partnerThoughts)",systemImage:"heart.fill").font(.caption).foregroundStyle(.pink)}
                 Spacer()
+                if context.state.radio != nil{Link(destination:URL(string:"rjlove://funk")!){Image(systemName:"antenna.radiowaves.left.and.right")}.accessibilityLabel("Funk öffnen")}
                 Link(destination:URL(string:"rjlove://map")!){Image(systemName:"location.fill")}.accessibilityLabel("Partnerkarte öffnen")
                 Link(destination:URL(string:"rjlove://open?target=chat")!){Image(systemName:"bubble.left.fill")}.accessibilityLabel("Chat öffnen")
                 if context.attributes.showQuickAction != false{Link(destination:URL(string:"rjlove://record-fart")!){Image(systemName:"cloud.fill")}.accessibilityLabel("Duftpost aufnehmen")}
@@ -301,6 +316,7 @@ struct RJLoveAlarmLiveActivityWidget: Widget {
 @main
 struct RJLoveWidgetBundle: WidgetBundle {
     var body: some Widget {
+        LoveNoteWidgets().body
         RJLoveThoughtWidget()
         RJLoveStatusWidget()
         RJLoveHealthWidget()

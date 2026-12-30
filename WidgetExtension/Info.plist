@@ -26,6 +26,11 @@
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
 	<key>RJAppGroupIdentifier</key>
-	<string>group.dfbc88d056a46f1b.1</string>
+	<string>group.de.rj.love</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

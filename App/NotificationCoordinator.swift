@@ -1,12 +1,18 @@
 import Foundation
+import Intents
 import UIKit
 import UserNotifications
 
 extension Notification.Name {
-    static let rjDeviceTokenReceived = Notification.Name("eu.rjuhas.rjlove.device-token")
+    static let rjDeviceTokenReceived = Notification.Name("de.rj.love.device-token")
+    static let rjLoveNoteArrived = Notification.Name("de.rj.love.love-note")
+    static let rjNotificationOpened = Notification.Name("de.rj.love.notification-opened")
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// Tapped notification; kept until the app is signed in and on screen.
+    @MainActor static var openedURL: URL?
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -15,12 +21,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         BackgroundRefreshCoordinator.shared.handler = { await BackgroundDeliveryService.shared.run(source: "iOS-Hintergrundaktualisierung") }
         BackgroundRefreshCoordinator.shared.register()
         let action = UNNotificationAction(identifier: "RJ_SCHEDULE_WAKE", title: "Weckruf jetzt einplanen", options: [])
+        let awake = UNNotificationAction(identifier: "RJ_AWAKE", title: "Ich bin wach", options: [.authenticationRequired])
         let open = UNNotificationAction(identifier: "RJ_OPEN_WAKE", title: "App öffnen & prüfen", options: [.foreground])
-        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "RJ_WAKE", actions: [action, open], intentIdentifiers: [], options: [])])
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "RJ_WAKE", actions: [awake, action, open], intentIdentifiers: [], options: [])])
         application.registerForRemoteNotifications()
+        PhoneReport.noteLaunch()
+        // Ask for the next background refresh at every start, also when iOS started the app itself.
+        BackgroundRefreshCoordinator.shared.schedule()
+        Task { await NotificationCoordinator.shared.refreshStatus() }
         LocationService.shared.resumeAfterLaunch()
+        RadioService.shared.launch()
         return true
     }
+
+    /// Swiped away: iOS no longer delivers silent wakes, so the partner should know why the position stands still.
+    func applicationWillTerminate(_ application: UIApplication) { LocationService.shared.prepareForTermination() }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
@@ -41,6 +56,26 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
+        PhoneReport.notePush()
+        if userInfo["rj_event_kind"] as? String == "live_location" {
+            let until = (userInfo["rj_live_until"] as? String)?.rjDate
+            Task { @MainActor in
+                LocationService.shared.answerRequest(until: until)
+                // Keep running until a first precise position had a chance to go out.
+                try? await Task.sleep(for: .seconds(12))
+                completionHandler(.newData)
+            }
+            return
+        }
+        if userInfo["rj_event_kind"] as? String == "profile_refresh" {
+            Task { @MainActor in
+                let completion = BackgroundPushCompletion(completionHandler)
+                let limit = Task { @MainActor in try? await Task.sleep(for: .seconds(24)); if !Task.isCancelled { completion.finish(.newData) } }
+                await ProfileRefresh.answer()
+                limit.cancel(); completion.finish(.newData)
+            }
+            return
+        }
         Task { @MainActor in
             let completion = BackgroundPushCompletion(completionHandler)
             let timeout = Task { @MainActor in
@@ -56,17 +91,40 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let url = Self.destination(info), job = info["rj_job_id"] as? String, awake = response.actionIdentifier == "RJ_AWAKE"
+        let opened = response.actionIdentifier == UNNotificationDefaultActionIdentifier || response.actionIdentifier == "RJ_OPEN_WAKE"
         Task { @MainActor in
+            if awake, let job {
+                try? await APIClient.saved()?.acknowledgePushAlarm(id: job)
+                completionHandler(); return
+            }
+            if opened, let url { AppDelegate.openedURL = url; NotificationCenter.default.post(name: .rjNotificationOpened, object: nil) }
             _ = await BackgroundDeliveryService.shared.run(source: response.actionIdentifier == "RJ_SCHEDULE_WAKE" ? "Mitteilungsaktion ohne App-Oberfläche" : "Mitteilung geöffnet")
             completionHandler()
         }
     }
+
+    /// Newer kinds open their own screen; everything else follows the address the server sent.
+    static func destination(_ info: [AnyHashable: Any]) -> URL? {
+        switch info["rj_event_kind"] as? String {
+        case "drive_started", "drive_ended": return URL(string: "rjlove://timeline" + ((info["rj_trip_id"] as? String).map { "?trip=" + $0 } ?? ""))
+        case "love_note": return URL(string: "rjlove://notes")
+        case "app_update": return URL(string: "rjlove://update")
+        case "radio_pause": return URL(string: "rjlove://funk")
+        default: return (info["rj_url"] as? String).flatMap(URL.init(string:))
+        }
+    }
+
+    func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? { intent is INShareFocusStatusIntent ? FocusStatusHandler() : nil }
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        if notification.request.trigger is UNPushNotificationTrigger { Task { @MainActor in PhoneReport.notePush() } }
+        if notification.request.content.userInfo["rj_event_kind"] as? String == "love_note" { NotificationCenter.default.post(name: .rjLoveNoteArrived, object: nil) }
         completionHandler([.banner, .sound, .list])
     }
 }
@@ -80,8 +138,11 @@ final class NotificationCoordinator: ObservableObject {
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
 
     private init() {}
+    /// nil until iOS answered once.
+    private(set) var allowed: Bool?
 
     func refreshStatus() async {
+        defer { allowed = authorizationStatus == .authorized || authorizationStatus == .provisional || authorizationStatus == .ephemeral }
         authorizationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 

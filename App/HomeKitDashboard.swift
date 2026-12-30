@@ -19,7 +19,7 @@ import SwiftUI
     var cameras: [HMAccessory] { selected?.accessories.filter { !($0.cameraProfiles ?? []).isEmpty } ?? [] }
     var selectedCamera: HMAccessory? { cameras.first { $0.uniqueIdentifier.uuidString == cameraID } ?? cameras.first }
     func activate() {
-        guard SigningProfile.current.homeKit else { message="Die installierte Signatur gibt HomeKit nicht frei. Beim Signieren die HomeKit-Berechtigung erhalten.";return }
+        guard SigningProfile.current.homeKit else { message="Diese Installation hat keinen Zugriff auf Apple Home. Installiere RJ Love aus TestFlight.";return }
         enabled=true;UserDefaults.standard.set(true,forKey:"rjlove.homekit.enabled")
         if manager == nil { let value=HMHomeManager();value.delegate=self;manager=value }
         reload()

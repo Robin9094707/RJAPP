@@ -4,18 +4,21 @@
 <dict>
 	<key>aps-environment</key>
 	<string>production</string>
-	<key>com.apple.developer.default-data-protection</key>
-	<string>NSFileProtectionComplete</string>
 	<key>com.apple.developer.homekit</key>
 	<true/>
 	<key>com.apple.developer.healthkit</key>
+	<true/>
+	<key>com.apple.developer.push-to-talk</key>
+	<true/>
+	<key>com.apple.developer.usernotifications.time-sensitive</key>
 	<true/>
 	<key>com.apple.developer.networking.wifi-info</key>
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.dfbc88d056a46f1b.1</string>
+		<string>group.de.rj.love</string>
 	</array>
+	<key>com.apple.developer.usernotifications.communication</key>
+	<true/>
 </dict>
 </plist>
-

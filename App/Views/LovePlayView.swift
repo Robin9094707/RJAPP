@@ -34,7 +34,7 @@ struct LovePlayView: View {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 9) {
                     LoveEyebrow(text: "Kleine Dinge. Große Nähe.")
-                    Text("Mehr Zeit für uns.").font(.system(size: 32, weight: .medium, design: .serif))
+                    Text("Mehr Zeit für uns.").font(.system(size: 32, weight: .bold, design: .rounded))
                     Text("Eine Idee, ein Versprechen, ein paar liebe Worte.").font(.subheadline).foregroundStyle(.secondary)
                 }.padding(.top, 10)
                 dateRoulette
@@ -44,7 +44,7 @@ struct LovePlayView: View {
                     ForEach(Array(appreciations.prefix(5))) { record in
                         VStack(alignment: .leading, spacing: 10) {
                             Image(systemName: "quote.opening").font(.title2).foregroundStyle(LovePalette.pink)
-                            Text(record.payload.text ?? "").font(.system(.title3, design: .serif)).textSelection(.enabled)
+                            Text(record.payload.text ?? "").font(.system(.title3, design: .rounded).weight(.semibold)).textSelection(.enabled)
                             Text(record.ownerID == appState.me?.id ? "Von dir" : "Von \(appState.partner?.displayName ?? "Schatzi")").font(.caption).foregroundStyle(.secondary)
                         }.loveCard().contextMenu {
                             Button("Löschen", systemImage: "trash", role: .destructive) { Task { _ = await appState.deleteRecord(record) } }
@@ -70,7 +70,7 @@ struct LovePlayView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack { Image(systemName: "dice.fill").font(.title2).foregroundStyle(LovePalette.violet).rotationEffect(.degrees(spinning && !reduceMotion ? 180 : 0)); LoveEyebrow(text: "Date-Roulette") }
             Picker("Wo?", selection: $setting) { ForEach(["Egal", "Zuhause", "Draußen"], id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented)
-            Text(dateIdea).font(.system(size: 24, weight: .medium, design: .serif)).frame(minHeight: 105, alignment: .leading)
+            Text(dateIdea).font(.system(size: 24, weight: .bold, design: .rounded)).frame(minHeight: 105, alignment: .leading)
             HStack {
                 Button("Neue Idee", systemImage: "shuffle") {
                     withAnimation(.spring(response: 0.4)) { spinning.toggle() }
@@ -112,7 +112,7 @@ struct LovePlayView: View {
                     Menu { Button("Gutschein löschen", systemImage: "trash", role: .destructive) { Task { _ = await appState.deleteRecord(coupon) } } } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Gutschein verwalten")
                 }
             }
-            Text(coupon.payload.title ?? "Ein kleiner Liebesgutschein").font(.system(.title2, design: .serif)).strikethrough(redeemed)
+            Text(coupon.payload.title ?? "Ein kleiner Liebesgutschein").font(.system(.title2, design: .rounded).weight(.semibold)).strikethrough(redeemed)
             if let text = coupon.payload.text, !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(.secondary) }
             if !mine && !redeemed {
                 Button("Jetzt einlösen", systemImage: "checkmark.seal") {

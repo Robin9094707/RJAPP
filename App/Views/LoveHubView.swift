@@ -71,7 +71,7 @@ struct LoveHubView: View {
         VStack(alignment: .leading, spacing: 8) {
             LoveEyebrow(text: section == .wishes ? "Noch so viel vor" : section == .milestones ? "Jeder Tag mit dir" : "Ich bin für dich da")
             Text(section == .wishes ? "Unsere kleine Wunschliste." : section == .milestones ? "Momente, die bleiben." : "Wie geht es dir wirklich?")
-                .font(.system(size: 29, weight: .medium, design: .serif))
+                .font(.system(size: 29, weight: .bold, design: .rounded))
         }.padding(.vertical, 10)
     }
     private func entryCard(_ record: SharedRecord) -> some View {
@@ -91,7 +91,7 @@ struct LoveHubView: View {
             if let text = record.payload.text, !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled) }
             if let date = record.payload.startAt?.rjDate {
                 let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: Calendar.current.startOfDay(for: date)).day ?? 0
-                Text(days >= 0 ? "Noch \(days) Tage" : "Seit \(abs(days)) Tagen").font(.system(.title, design: .serif)).foregroundStyle(LovePalette.pink)
+                Text(days >= 0 ? "Noch \(days) Tage" : "Seit \(abs(days)) Tagen").font(.system(.title, design: .rounded).weight(.semibold)).foregroundStyle(LovePalette.pink)
                 Text(date.formatted(date: .long, time: .omitted)).font(.caption).foregroundStyle(.secondary)
             }
             Text(record.ownerID == appState.me?.id ? "Von dir" : "Von \(appState.partner?.displayName ?? "Schatzi")").font(.caption2).foregroundStyle(.tertiary)

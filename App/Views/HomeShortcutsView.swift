@@ -23,7 +23,7 @@ struct HomeShortcutsView:View {
     }
     private func tile(_ shortcut:HomeShortcut)->some View {
         VStack(spacing:8){
-            LoveIcon(symbol:shortcut.action.symbol,tint:LovePalette.pink,size:compact ? 30:38)
+            LoveIcon(symbol:shortcut.action.symbol,tint:shortcut.action.tint,size:compact ? 36:44)
             Text(shortcut.title).font(.caption.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(2).frame(minHeight:30)
         }.frame(maxWidth:.infinity,minHeight:compact ? 44:82).padding(10)
             .loveGlass(in:RoundedRectangle(cornerRadius:LoveMetrics.tileRadius,style:.continuous))
@@ -72,5 +72,18 @@ struct QuickActionDestination:View {
     case .recordFart:FartRecorderView(autoStart:true)
     case .walkie:WalkieView()
     case .question:DailyQuestionView()
+    case .loveNotes:LoveNotesView()
+    case .timeline:JourneyView()
+    }}
+}
+
+extension HomeQuickAction {
+    /// One color per area, the same everywhere in the app.
+    var tint:Color {switch self {
+    case .loveNotes,.home,.together,.messenger,.partner,.countdowns,.groupChat:LovePalette.pink
+    case .walkie,.wake,.recordFart,.poop,.logPoop,.live:LovePalette.coral
+    case .cinema,.airplay,.playlist,.studio,.ritual,.question,.diary,.aiChat,.companion,.aiSummary,.journal:LovePalette.violet
+    case .timeline,.map,.momentMap,.nearby,.homeKit,.health:LovePalette.cyan
+    default:LovePalette.blue
     }}
 }

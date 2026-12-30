@@ -119,9 +119,9 @@ struct FartClipCard: View {
                 }
                 Spacer(minLength: 0)
                 if mine {
-                    Menu { Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}; Button("Schneiden & umbenennen", systemImage: "scissors") { sheet = .editor }; if clip.location != nil { Button("Geteilten Ort entfernen",systemImage: "mappin.slash",role: .destructive) { Task { await appState.removeFartLocation(clip) } } }; Button("Aufnahme löschen", systemImage: "trash", role: .destructive) { deleting = true } } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Aufnahme verwalten")
+                    Menu { Button("Über Funk senden",systemImage:"antenna.radiowaves.left.and.right"){radioSend()}; Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}; Button("Schneiden & umbenennen", systemImage: "scissors") { sheet = .editor }; if clip.location != nil { Button("Geteilten Ort entfernen",systemImage: "mappin.slash",role: .destructive) { Task { await appState.removeFartLocation(clip) } } }; Button("Aufnahme löschen", systemImage: "trash", role: .destructive) { deleting = true } } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Aufnahme verwalten")
                 } else {
-                    Menu {Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}}label:{Image(systemName:"square.and.arrow.down")}
+                    Menu {Button("Über Funk senden",systemImage:"antenna.radiowaves.left.and.right"){radioSend()};Button("Auf diesem iPhone sichern",systemImage:"square.and.arrow.down"){saveLocal(share:false)};Button("Exportieren / iMessage teilen",systemImage:"square.and.arrow.up"){saveLocal(share:true)}}label:{Image(systemName:"square.and.arrow.down")}
                 }
             }
             if localSaving{ProgressView("Wird lokal gesichert …")}
@@ -189,6 +189,7 @@ struct FartClipCard: View {
             Button("Abbrechen", role: .cancel) {}
         } message: { Text("Die Aufnahme und ihre Bewertungen werden für euch beide entfernt.") }
     }
+    private func radioSend(){Task{if await RadioSounds.send(clip,api:appState.api){Haptics.success()}else{appState.alert=AppAlert(title:"Nicht gefunkt",message:RadioService.shared.error ?? "Schalte zuerst den Live-Funk ein.")}}}
     private func saveLocal(share:Bool){localSaving=true;Task{defer{localSaving=false};do{if let server=appState.profile?.baseURL,let user=appState.me?.id{LocalFartStore.shared.configure(server:server,userID:user)};let file=try await LocalFartStore.shared.save(clip,api:appState.api);if share{sheet = .export(file)}else{Haptics.success()}}catch{appState.alert=AppAlert(title:"Lokales Sichern",message:error.localizedDescription)}}}
     private var speedControls:some View {
         @Bindable var studio=appState.studio
@@ -449,7 +450,7 @@ private struct FartRatingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { Text(clip.title).font(.system(.title2, design: .serif)); Text("Die Duftjury urteilt. Liebevoll, aber ehrlich. 🏆").font(.subheadline).foregroundStyle(.secondary) }
+                Section { Text(clip.title).font(.system(.title2, design: .rounded).weight(.semibold)); Text("Die Duftjury urteilt. Liebevoll, aber ehrlich. 🏆").font(.subheadline).foregroundStyle(.secondary) }
                 Section("Deine Wertung") {
                     stars("Gesamtkunstwerk", value: $overall)
                     stars("Wumms", value: $power)

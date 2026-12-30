@@ -40,6 +40,7 @@ struct ProfileSettingsDetailView: View {
             }
 
             case .permissions:
+            Section {NavigationLink{PhoneDiagnosisView()}label:{Label("Diagnose beider iPhones",systemImage:"stethoscope")}} footer:{Text("Zeigt, was hier und beim anderen erlaubt ist und ob RJ Love im Hintergrund läuft.")}
             Section("Berechtigungen") {
                 PermissionRow(title: "Mikrofon", status: microphone == .granted ? "Erlaubt" : microphone == .denied ? "Abgelehnt" : "Nicht gefragt", symbol: "mic.fill", tint: microphone == .granted ? .green : .orange, actionTitle: microphone == .granted ? nil : microphone == .denied ? "Einstellungen" : "Erlauben") {
                     if microphone == .denied { openSettings() }
@@ -150,7 +151,7 @@ struct ProfileSettingsDetailView: View {
             }
 
             Section("Systemgrenzen – ehrlich erklärt") {
-                InfoLine(symbol: "iphone.radiowaves.left.and.right", text: "Push benötigt nach dem Signieren ein Profil mit Push-Entitlement und konfigurierte APNs-Schlüssel auf dem Server. Ohne APNs synchronisiert die App beim Öffnen, bei Standortereignissen und nach von iOS gewährten Hintergrundläufen.")
+                InfoLine(symbol: "iphone.radiowaves.left.and.right", text: "Mitteilungen und Live-Funk brauchen den Apple-Push-Schlüssel auf eurem Server. Ohne ihn synchronisiert die App beim Öffnen, bei Standortereignissen und nach von iOS gewährten Hintergrundläufen.")
                 InfoLine(symbol: "wifi", text: "Der WLAN-Name ist nur verfügbar, wenn iOS die Access-WiFi-Information-Berechtigung akzeptiert; WLAN/Mobilfunk wird immer erkannt.")
                 InfoLine(symbol: "heart.text.square", text: "Der RJ-Schlafindex berücksichtigt Dauer, Regelmäßigkeit und aufgezeichnete Unterbrechungen. Er ist eine eigene Schätzung, kein Originalscore von Apple.")
             }

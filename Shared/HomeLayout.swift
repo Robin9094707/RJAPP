@@ -1,7 +1,7 @@
 import Foundation
 
 enum HomeCardKind: String, Codable, CaseIterable, Identifiable, Sendable {
-    case shortcuts, cinema, homeKit, eveningPlayer, dailyJournal, companion, documents, heart, partner, quickActions, studio, messenger, history, planner, instant, milestone, health, live, delivery, relationship, poop, walkie, question
+    case shortcuts, cinema, homeKit, eveningPlayer, dailyJournal, companion, documents, heart, partner, quickActions, studio, messenger, history, planner, instant, milestone, health, live, delivery, relationship, poop, walkie, question, loveNotes, timeline
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -28,6 +28,8 @@ enum HomeCardKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .poop: "Drop-Poop"
         case .walkie: "Funk"
         case .question: "Frage des Tages"
+        case .loveNotes: "Gemalt & geschickt"
+        case .timeline: "Unsere Wege"
         }
     }
     var symbol: String {
@@ -55,6 +57,8 @@ enum HomeCardKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .poop: "toilet.fill"
         case .walkie: "antenna.radiowaves.left.and.right"
         case .question: "bubble.left.and.text.bubble.right.fill"
+        case .loveNotes: "paintbrush.pointed.fill"
+        case .timeline: "point.bottomleft.forward.to.point.topright.scurvepath.fill"
         }
     }
 }
@@ -65,13 +69,13 @@ struct HomeCard: Codable, Hashable, Identifiable, Sendable {
     var id: String { kind.rawValue }
 }
 struct HomeLayout: Codable, Hashable, Sendable {
-    var cards: [HomeCard] = ([HomeCardKind.question,.walkie] + HomeCardKind.allCases.filter { $0 != .question && $0 != .walkie }).map { HomeCard(kind: $0) }
+    var cards: [HomeCard] = ([HomeCardKind.loveNotes,.question,.walkie,.timeline] + HomeCardKind.allCases.filter { ![.loveNotes,.question,.walkie,.timeline].contains($0) }).map { HomeCard(kind: $0) }
     var theme: String = "rose"
     var title: String = "Euer kleines Wir."
     var shortcuts:[HomeShortcut]=HomeShortcut.standard
     var actions:[HomeShortcut]=HomeShortcut.standardActions
     var tabs: [HomeShortcut] = HomeShortcut.standardTabs
-    var layoutVersion = 4
+    var layoutVersion = 5
     static let standard = HomeLayout()
     enum CodingKeys:String,CodingKey {case cards,theme,title,shortcuts,tabs,layoutVersion,actions}
     init(){}
@@ -98,6 +102,11 @@ struct HomeLayout: Codable, Hashable, Sendable {
             let index = cards.firstIndex { $0.kind == .dailyJournal }.map { $0 + 1 } ?? min(1, cards.count)
             cards.insert(HomeCard(kind: .companion), at: index)
             layoutVersion = 4
+        }
+        if layoutVersion < 5 {
+            // 11.0: drawings and the timeline join the top of the page once.
+            cards = [HomeCardKind.loveNotes,.timeline].filter { kind in !cards.contains { $0.kind == kind } }.map { HomeCard(kind:$0,size:$0 == .timeline ? .compact:.large) } + cards
+            layoutVersion = 5
         }
         shortcuts=try c.decodeIfPresent([HomeShortcut].self,forKey:.shortcuts) ?? HomeShortcut.standard
     }

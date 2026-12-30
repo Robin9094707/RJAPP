@@ -16,7 +16,7 @@ struct EveningPlaylistView:View {
     private var filtered:[EveningTrack]{available.filter{track in track.isVideo==video && (owner == .both || (owner == .mine ? track.ownerID==app.me?.id:track.ownerID==app.partner?.id))}.sorted{$0.date == $1.date ? $0.id<$1.id:$0.date<$1.date}}
     var body:some View {
         ScrollViewReader{proxy in ScrollView{LazyVStack(alignment:.leading,spacing:22){
-            VStack(alignment:.leading,spacing:14){LoveEyebrow(text:"Ein Abend. Unser Soundtrack.");HStack{Text("Bleib noch\nein bisschen.").font(.system(size:34,weight:.medium,design:.serif));Spacer();LoveIcon(symbol:"moon.stars.fill",tint:LovePalette.violet,size:64)};Text("Eure Aufnahmen und Filme vom Server, einer nach dem anderen. Macht es euch gemütlich.").font(.subheadline).foregroundStyle(.secondary)}.loveCard()
+            VStack(alignment:.leading,spacing:14){LoveEyebrow(text:"Ein Abend. Unser Soundtrack.");HStack{Text("Bleib noch\nein bisschen.").font(.system(size:34,weight: .bold, design: .rounded));Spacer();LoveIcon(symbol:"moon.stars.fill",tint:LovePalette.violet,size:64)};Text("Eure Aufnahmen und Filme vom Server, einer nach dem anderen. Macht es euch gemütlich.").font(.subheadline).foregroundStyle(.secondary)}.loveCard()
             if playback.active{EveningNowPlayingView().id("evening-player")}
             VStack(alignment:.leading,spacing:16){
                 Picker("Abendprogramm",selection:$video){Text("Duftkonzert").tag(false);Text("Unsere Filme").tag(true)}.pickerStyle(.segmented).accessibilityIdentifier("evening-content")

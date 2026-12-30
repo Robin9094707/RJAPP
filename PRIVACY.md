@@ -1,4 +1,10 @@
-# RJ Love – Datenschutz und Datenflüsse (App 9.0.1)
+# RJ Love – Datenschutz und Datenflüsse (App 11.0.0)
+
+**Neu in 10.2.0:** Beim Öffnen und bei Standortmeldungen sendet die App eine kurze Diagnose an euren Server: Standortfreigabe, Hintergrundfreigaben, Mitteilungen, Mikrofon, Funkstatus, letzter Start durch iOS, letzter Empfang einer Mitteilung und ob die App beendet wurde. Nur das verbundene Gegenüber sieht sie.
+
+**Neu in 10.1.0:** Zum Status gehört die Netzart (WLAN, 5G, 4G, 3G, 2G). Eine Standortanfrage weckt das andere iPhone für höchstens eine Minute und nur bei eingeschalteter Freigabe. Eigene Funktöne bleiben auf dem iPhone.
+
+**Neu in 10.0.0:** Beim Live-Funk gehen kurze Audioteile während des Sprechens an euren Server und von dort an das andere iPhone. Eine Kopie der Aufnahme bleibt im Funk-Verlauf. Apple erhält für den Start den Anzeigenamen und eine Kennung, keinen Ton. Eigene Mitteilungen laufen über Apple und enthalten den Ereignistext, bei Bildern zusätzlich einen signierten, einen Tag gültigen Link. Beim Live-Standort sendet das iPhone für bis zu zehn Minuten genauer und öfter, sofern die Standortfreigabe eingeschaltet ist.
 
 **Stand:** iOS-App 9.0.1, Python-Server 9.0.0. Die folgenden historischen Ergänzungen gelten im jeweils beschriebenen Kontext.
 

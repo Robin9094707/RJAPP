@@ -23,7 +23,7 @@ struct LiveActivitySettingsView:View {
                 Button("Anzeige übernehmen") {Task{if live.isRunning{await app.startLiveActivity()}}}.disabled(!live.isRunning || live.isStarting)
             }
             Section("So funktioniert es") {
-                Text("Startet beim Tippen sofort lokal, auch ohne Push-Verbindung. iOS muss Live-Aktivitäten für RJ Love erlauben; die Signierung muss die Widget-Erweiterung enthalten.")
+                Text("Startet beim Tippen sofort lokal, auch ohne Push-Verbindung. iOS muss Live-Aktivitäten für RJ Love erlauben.")
                 Text("Die Dynamic Island zeigt die kompakte Ansicht. Länger gedrückt halten öffnet die große Ansicht. Bei mehreren aktiven Apps entscheidet iOS über die sichtbare Darstellung. Eine App kann das Aufklappen nicht erzwingen.")
                 Text("Maximal acht Stunden aktiv. Veraltete Daten werden kenntlich gemacht. Hintergrund-Ortung ist eine separate Freigabe und wird durch die Live-Aktivität nicht eingeschaltet.")
             }.font(.footnote).foregroundStyle(.secondary)

@@ -47,7 +47,7 @@ except Exception as exc:
 
 project = (ROOT / "project.yml").read_text()
 workflow = (ROOT / ".github/workflows/build-ios.yml").read_text()
-for expected in ["eu.rjuhas.rjlove", "eu.rjuhas.rjlove.widgets", 'iOS: "26.1"', "RJLoveWidgets"]:
+for expected in ["de.rj.love", "de.rj.love.widgets", 'iOS: "26.1"', "RJLoveWidgets"]:
     if expected not in project:
         fail(f"project.yml missing {expected}")
 for expected in ["workflow_dispatch", "CODE_SIGNING_ALLOWED=NO", "RJ-Love-unsigned.ipa", "RJ-Love-build.log"]:

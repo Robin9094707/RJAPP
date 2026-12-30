@@ -23,14 +23,17 @@ with zipfile.ZipFile(root/'RJ-Love-unsigned.ipa') as archive:
     assert any(n.startswith(app+'AppIcon') and n.endswith('.png') for n in names), 'Device icon files missing'
     assert app+'PrivacyInfo.xcprivacy' in names, 'Privacy manifest missing'
     extension=plistlib.loads(archive.read(app+'PlugIns/RJLoveWidgets.appex/Info.plist'))
-    assert extension['CFBundleIdentifier']=='eu.rjuhas.rjlove.widgets'
+    assert extension['CFBundleIdentifier']=='de.rj.love.widgets'
     assert extension['CFBundleShortVersionString']==version
     assert extension['CFBundleVersion']==build
     scenes = info['UIApplicationSceneManifest']['UISceneConfigurations']
     external = scenes['UIWindowSceneSessionRoleExternalDisplayNonInteractive'][0]
     assert external['UISceneDelegateClassName'].endswith('.LoveExternalSceneDelegate'), 'AirPlay scene missing'
     assert 'audio' in info.get('UIBackgroundModes', []), 'Native Plex background playback mode missing'
-    assert 'push-to-talk' not in info.get('UIBackgroundModes', []), 'Obsolete PTT mode still present'
+    assert 'push-to-talk' in info.get('UIBackgroundModes', []), 'Push-to-Talk background mode missing'
+    notifications=plistlib.loads(archive.read(app+'PlugIns/RJLoveNotifications.appex/Info.plist'))
+    assert notifications['CFBundleIdentifier']=='de.rj.love.notifications' and notifications['CFBundleVersion']==build
+    assert app+'rj-alarm.caf' in names, 'Alarm tone missing'
     # 3.0 removed the whole-app Face ID lock; since 9.0 Face ID may only guard private diary pages (opt-in).
     assert 'NSFaceIDUsageDescription' not in info or 'Tagebuch' in info['NSFaceIDUsageDescription'], 'In-app Face ID lock still declared'
     assert info.get('NSCameraUsageDescription') and info.get('NSRemindersFullAccessUsageDescription')

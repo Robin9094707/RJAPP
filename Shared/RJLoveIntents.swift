@@ -4,18 +4,41 @@ import WidgetKit
 
 struct SendThoughtIntent: AppIntent {
     static var title: LocalizedStringResource = "An Schatzi denken"
-    static var description = IntentDescription("Merkt einen liebevollen Gedanken vor. RJ Love sendet ihn beim nächsten Sync.")
+    static var description = IntentDescription("Schickt sofort ein Herz. Ohne Verbindung wartet es und geht später von selbst hinaus.")
     static var openAppWhenRun = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let pending = WidgetSharedStore.addPendingThought()
+        if WidgetSharedStore.addPendingThought() == 0 { return .result(dialog: "Bitte RJ Love einmal öffnen, dann klappt es.") }
+        // The identity of each heart stays the same, so nothing is ever counted twice.
+        while let heart = WidgetSharedStore.nextPendingThought() {
+            var body = ["id": heart.id]; if let date = heart.occurredAt { body["occurred_at"] = date }
+            guard await LoveWidgetLink.post("heart", body) else { break }
+            _ = WidgetSharedStore.consumePendingThought(id: heart.id)
+        }
         WidgetCenter.shared.reloadTimelines(ofKind: "RJLoveThoughtWidget")
-        if pending==0 {return .result(dialog:"Widget nicht verbunden. Bitte App-Group-Signierung prüfen und RJ Love öffnen.")}
-        let message = pending == 1
-            ? "Dein Gedanke ist vorgemerkt."
-            : "\(pending) Gedanken warten auf den nächsten Sync."
-        return .result(dialog: IntentDialog(stringLiteral: message))
+        return .result(dialog: WidgetSharedStore.pendingThoughts() == 0 ? "Dein Herz ist unterwegs." : "Dein Herz wartet auf Verbindung.")
     }
+}
+
+/// A small sign that appears on the other iPhone, sent without opening RJ Love.
+struct SendSignalIntent: AppIntent {
+    static var title: LocalizedStringResource = "Zeichen senden"
+    static var description = IntentDescription("Schickt ein Herz, einen Kuss oder ein anderes Zeichen an deinen Lieblingsmenschen.")
+    static var openAppWhenRun = false
+    @Parameter(title: "Zeichen", default: "❤️") var signal: String
+    init() {}
+    init(signal: String) { self.signal = signal }
+    func perform() async throws -> some IntentResult {
+        guard await LoveWidgetLink.sendSignal(signal) else { throw SignalError.offline }
+        // iOS reloads the tapped widget by itself; a second reload makes the "sent" sign lag behind.
+        return .result()
+    }
+    enum SignalError: Error, CustomLocalizedStringResourceConvertible { case offline; var localizedStringResource: LocalizedStringResource { "Gerade keine Verbindung zu eurem Server." } }
+}
+struct DrawForPartnerIntent: AppIntent {
+    static var title: LocalizedStringResource = "Etwas malen"
+    static var openAppWhenRun = true
+    @MainActor func perform() async throws -> some IntentResult { requestLoveRoute("rjlove://draw"); return .result() }
 }
 
 struct RJLoveShortcuts: AppShortcutsProvider {
@@ -31,6 +54,8 @@ struct RJLoveShortcuts: AppShortcutsProvider {
             shortTitle: "An Schatzi denken",
             systemImageName: "heart.fill"
         )
+        AppShortcut(intent: SendSignalIntent(), phrases: ["Kuss mit \(.applicationName) senden", "Zeichen mit \(.applicationName) senden"], shortTitle: "Zeichen senden", systemImageName: "sparkles")
+        AppShortcut(intent: DrawForPartnerIntent(), phrases: ["Mit \(.applicationName) malen"], shortTitle: "Etwas malen", systemImageName: "paintbrush.pointed.fill")
     }
 }
 

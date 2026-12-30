@@ -159,7 +159,7 @@ final class LiveTranscriber {
         level = 0
         if deleteFile, let fileURL { try? FileManager.default.removeItem(at: fileURL) }
         if deleteFile { fileURL = nil }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        AudioSessionGate.release()
     }
 
     // Built outside the main actor: both closures run on audio and speech queues.

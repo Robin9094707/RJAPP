@@ -1,0 +1,302 @@
+import MapKit
+import SwiftUI
+
+/// Where you both were: places as circles with their accuracy, ways as lines, day by day.
+struct JourneyView: View {
+    @Environment(AppState.self) private var app
+    var initialTrip: String?
+    @State private var model = JourneyModel()
+    @State private var position = MapCameraPosition.automatic
+    @State private var selected: String?
+    @State private var opened: Trip?
+    @State private var showingSettings = false
+    @State private var renaming: PlaceVisit?
+    @State private var newName = ""
+    @State private var picking = false
+
+    private var people: [(id: String, name: String)] {
+        [app.partner.map { ($0.id, $0.displayName) }, app.me.map { ($0.id, "Du") }].compactMap { $0 }
+    }
+    private var name: String { people.first { $0.id == model.person }?.name ?? "Schatzi" }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                controls
+                map
+                if let error = model.error { Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange) }
+                if model.journey?.shared == false {
+                    ContentUnavailableView("Zeitachse pausiert", systemImage: "pause.circle", description: Text(model.person == app.me?.id ? "Du zeichnest deine Wege gerade nicht auf." : "\(name) zeichnet die eigenen Wege gerade nicht auf."))
+                } else if model.days.isEmpty, model.journey != nil {
+                    ContentUnavailableView("Noch keine Wege", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath", description: Text("Orte und Fahrten erscheinen hier von selbst, sobald der Standort geteilt wird."))
+                }
+                summary
+                ForEach(model.days, id: \.day) { day in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(Calendar.current.isDateInToday(day.day) ? "Heute" : Calendar.current.isDateInYesterday(day.day) ? "Gestern" : day.day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                            .font(.headline).padding(.bottom, 14)
+                        ForEach(Array(day.items.enumerated()), id: \.element.id) { index, item in
+                            row(item, first: index == 0, last: index == day.items.count - 1)
+                        }
+                    }.loveCard()
+                }
+            }
+            .padding(.horizontal, LoveMetrics.screenPadding).padding(.bottom, 28).frame(maxWidth: 760).frame(maxWidth: .infinity)
+        }
+        .background(LoveBackground())
+        .navigationTitle("Unsere Wege").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Einstellen", systemImage: "gearshape") { showingSettings = true } } }
+        .sheet(isPresented: $showingSettings) { JourneySettingsView(model: model) }
+        .navigationDestination(item: $opened) { TripDetailView(trip: $0, name: name, person: model.person) }
+        .alert("Wie heißt dieser Ort?", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Speichern") { if let renaming { let name = newName.trimmingCharacters(in: .whitespaces); if !name.isEmpty { Task { await model.rename(renaming, to: name, api: app.api) } } }; renaming = nil }
+            Button("Abbrechen", role: .cancel) { renaming = nil }
+        } message: { Text("Der Name gilt für euch beide.") }
+        .task {
+            if model.person.isEmpty { model.person = people.first?.id ?? "" }
+            await model.load(api: app.api); fit()
+            if let initialTrip {
+                if model.journey?.trips.contains(where: { $0.id == initialTrip }) != true, let me = app.me?.id { let other = model.person; model.person = me; await model.load(api: app.api); if model.journey?.trips.contains(where: { $0.id == initialTrip }) != true { model.person = other; await model.load(api: app.api) } }
+                opened = model.journey?.trips.first { $0.id == initialTrip }
+            }
+            // A running trip keeps growing while you watch.
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(model.journey?.trips.last?.open == true ? 10 : 45)); if model.isToday, !Task.isCancelled { await model.load(api: app.api) } }
+        }
+        .onChange(of: model.person) { _, _ in reload() }.onChange(of: model.span) { _, _ in reload() }.onChange(of: model.day) { _, _ in reload() }
+        .refreshable { await model.load(api: app.api); fit() }
+        .accessibilityIdentifier("journey")
+    }
+    private func reload() { selected = nil; Task { await model.load(api: app.api); fit() } }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            Picker("Person", selection: $model.person) { ForEach(people, id: \.id) { Text($0.name).tag($0.id) } }.pickerStyle(.segmented)
+            Picker("Zeitraum", selection: $model.span) { ForEach(JourneyModel.Span.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+            HStack {
+                Button { model.step(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 36) }.accessibilityLabel("Früher")
+                Spacer()
+                Button { picking = true } label: { Text(model.title).font(.subheadline.weight(.semibold)).contentTransition(.numericText()) }
+                    .popover(isPresented: $picking) {
+                        DatePicker("Tag", selection: Binding(get: { model.day }, set: { model.day = Calendar.current.startOfDay(for: $0); model.span = .day; picking = false }), in: ...Date.now, displayedComponents: .date)
+                            .datePickerStyle(.graphical).labelsHidden().padding().frame(minWidth: 320, minHeight: 330).presentationCompactAdaptation(.popover)
+                    }
+                Spacer()
+                Button { model.step(1) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 36) }.disabled(model.isToday).accessibilityLabel("Später")
+            }.buttonStyle(.borderless).tint(LovePalette.pink)
+        }.padding(.top, 6)
+    }
+
+    private var map: some View {
+        Map(position: $position, selection: $selected) {
+            ForEach(model.places) { place in
+                MapCircle(center: place.coordinate, radius: max(35, min(place.accuracy, 600)))
+                    .foregroundStyle(LovePalette.pink.opacity(0.14)).stroke(LovePalette.pink.opacity(0.65), lineWidth: 1.5)
+                Annotation(model.span == .day || place.current || place.count > 2 ? place.name ?? "" : "", coordinate: place.coordinate) { marker(place) }.tag(place.id)
+            }
+            ForEach((model.journey?.trips ?? []).filter { $0.open || $0.distance >= 150 }) { trip in
+                MapPolyline(coordinates: trip.line).stroke(TripStyle.tint(trip).opacity(selected == nil || selected == trip.id ? 0.95 : 0.3), style: StrokeStyle(lineWidth: selected == trip.id ? 7 : model.span == .day ? 5 : 3.5, lineCap: .round, lineJoin: .round, dash: trip.mode == "walk" ? [1, 8] : []))
+            }
+        }
+        .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+        .mapControls { MapCompass(); MapScaleView() }
+        .frame(height: 340).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            Button { fit() } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass").frame(width: 40, height: 40) }.glassEffect(.regular.interactive(), in: Circle()).padding(12).accessibilityLabel("Alles zeigen")
+        }
+        .overlay(alignment: .topLeading) { if model.loading { ProgressView().padding(12).glassEffect(.regular, in: Circle()).padding(12) } }
+    }
+    private func marker(_ place: JourneyPlace) -> some View {
+        let size: CGFloat = place.current ? 34 : min(32, 18 + CGFloat(place.count) * 2)
+        return ZStack {
+            Circle().fill(place.current ? AnyShapeStyle(LovePalette.heart) : AnyShapeStyle(LovePalette.pink)).overlay { Circle().strokeBorder(.white, lineWidth: 2) }
+            if place.current { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.white) }
+            else if place.count > 1 { Text("\(place.count)").font(.caption2.bold()).foregroundStyle(.white) }
+        }.frame(width: size, height: size).shadow(color: .black.opacity(0.25), radius: 3, y: 2)
+            .accessibilityLabel((place.name ?? "Ort") + ", \(place.count)-mal, " + JourneyText.duration(place.seconds))
+    }
+    private func fit() {
+        let trips = (model.journey?.trips ?? []).flatMap(\.line), points = model.places.map(\.coordinate) + trips
+        guard let first = points.first else { position = .automatic; return }
+        var rect = MKMapRect(origin: MKMapPoint(first), size: MKMapSize(width: 0, height: 0))
+        for point in points { rect = rect.union(MKMapRect(origin: MKMapPoint(point), size: MKMapSize(width: 0, height: 0))) }
+        let least = MKMapPointsPerMeterAtLatitude(first.latitude) * 700
+        rect = rect.insetBy(dx: -max(rect.width * 0.14, (least - rect.width) / 2), dy: -max(rect.height * 0.14, (least - rect.height) / 2))
+        withAnimation(.smooth(duration: 0.6)) { position = .rect(rect) }
+    }
+
+    @ViewBuilder private var summary: some View {
+        if let journey = model.journey, !journey.trips.isEmpty {
+            HStack(spacing: 10) {
+                stat("Orte", "\(model.places.count)", "mappin.and.ellipse", LovePalette.pink)
+                stat("Auto", JourneyText.distance(journey.trips.filter { $0.mode == "car" }.reduce(0) { $0 + $1.distance }), "car.fill", LovePalette.blue)
+                stat("Zu Fuß", JourneyText.distance(journey.trips.filter { $0.mode != "car" }.reduce(0) { $0 + $1.distance }), "figure.walk", LovePalette.cyan)
+            }
+        }
+    }
+    private func stat(_ title: String, _ value: String, _ symbol: String, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(tint).font(.subheadline.weight(.semibold))
+            Text(value).font(.system(.headline, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(13).background(LoveSurface.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityElement(children: .combine)
+    }
+
+    private func row(_ item: JourneyItem, first: Bool, last: Bool) -> some View {
+        Button { tap(item) } label: {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(spacing: 0) {
+                    line(item, hidden: first).frame(height: 10)
+                    icon(item)
+                    line(item, hidden: last).frame(maxHeight: .infinity)
+                }.frame(width: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    switch item {
+                    case .visit(let visit):
+                        Text(visit.name ?? "Unbenannter Ort").font(.subheadline.weight(.semibold))
+                        Text(JourneyText.time(visit.arrived) + (visit.open ? " – jetzt" : " – " + JourneyText.time(visit.departed)) + " · " + JourneyText.duration(visit.departed.timeIntervalSince(visit.arrived))).font(.caption).foregroundStyle(.secondary)
+                        Text("Genau auf ca. \(Int(visit.accuracy)) m").font(.caption2).foregroundStyle(.tertiary)
+                    case .trip(let trip):
+                        HStack(spacing: 6) { Text(trip.title).font(.subheadline.weight(.semibold)); if trip.open { Text("LIVE").font(.caption2.weight(.heavy)).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(.green, in: Capsule()) } }
+                        Text(JourneyText.distance(trip.distance) + " · " + JourneyText.duration(trip.duration) + (trip.mode == "car" && trip.maxSpeed > 3 ? " · bis " + JourneyText.speed(trip.maxSpeed) : "")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(.top, 10).padding(.bottom, 14)
+                Spacer(minLength: 0)
+                if case .trip = item { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).padding(.top, 18) }
+            }.contentShape(Rectangle()).frame(minHeight: 58)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { if case .visit(let visit) = item { Button("Ort benennen", systemImage: "pencil") { newName = visit.name ?? ""; renaming = visit } } }
+        .accessibilityElement(children: .combine)
+    }
+    private func line(_ item: JourneyItem, hidden: Bool) -> some View {
+        Rectangle().fill(hidden ? Color.clear : { if case .trip(let trip) = item { return TripStyle.tint(trip).opacity(0.7) }; return LovePalette.pink.opacity(0.28) }()).frame(width: 3)
+    }
+    private func icon(_ item: JourneyItem) -> some View {
+        Group {
+            switch item {
+            case .visit(let visit): Circle().fill(LovePalette.pink).frame(width: 16, height: 16).overlay { Circle().strokeBorder(.white, lineWidth: 2.5) }.background { if visit.open { Circle().fill(LovePalette.pink.opacity(0.25)).frame(width: 28, height: 28) } }
+            case .trip(let trip): Image(systemName: trip.symbol).font(.caption.weight(.bold)).foregroundStyle(.white).frame(width: 28, height: 28).background(TripStyle.tint(trip), in: Circle())
+            }
+        }.frame(width: 30, height: 28)
+    }
+    private func tap(_ item: JourneyItem) {
+        Haptics.selection()
+        switch item {
+        case .visit(let visit): withAnimation(.smooth(duration: 0.6)) { position = .camera(MapCamera(centerCoordinate: visit.coordinate, distance: max(900, visit.accuracy * 7))) }
+        case .trip(let trip): opened = trip
+        }
+    }
+}
+enum TripStyle { static func tint(_ trip: Trip) -> Color { trip.mode == "car" ? LovePalette.blue : trip.mode == "bike" ? LovePalette.violet : LovePalette.cyan } }
+
+/// One way with everything that was measured. A running one follows live.
+struct TripDetailView: View {
+    @Environment(AppState.self) private var app
+    @State var trip: Trip
+    let name: String
+    var person = ""
+    @State private var position = MapCameraPosition.automatic
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Map(position: $position) {
+                    if trip.mode == "car", trip.track.contains(where: { ($0.speed ?? 0) > 0 }) {
+                        ForEach(Array(zip(trip.track, trip.track.dropFirst()).enumerated()), id: \.offset) { _, pair in
+                            MapPolyline(coordinates: [pair.0.coordinate, pair.1.coordinate]).stroke(speedColor(pair.1.speed ?? pair.0.speed ?? 0), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        }
+                    } else { MapPolyline(coordinates: trip.line).stroke(TripStyle.tint(trip), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round)) }
+                    Annotation(trip.startName ?? "Start", coordinate: trip.start) { dot("flag.fill", LovePalette.cyan) }
+                    if let last = trip.track.last { Annotation(trip.open ? name : trip.endName ?? "Ziel", coordinate: trip.open ? last.coordinate : trip.end) { if trip.open { PartnerAvatar(name: name, size: 38) } else { dot("flag.checkered", LovePalette.pink) } } }
+                }
+                .mapStyle(.standard(elevation: .realistic)).frame(height: 380).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
+                HStack(spacing: 12) {
+                    LoveIcon(symbol: trip.symbol, tint: TripStyle.tint(trip), size: 46)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(trip.open ? "\(name) ist gerade unterwegs" : trip.title).font(.title3.bold())
+                        Text(trip.started.formatted(.dateTime.weekday(.wide).day().month(.wide)) + ", " + JourneyText.time(trip.started) + (trip.open ? " – jetzt" : " – " + JourneyText.time(trip.ended))).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                    LoveMetric(title: "Strecke", value: JourneyText.distance(trip.distance), symbol: "road.lanes", tint: LovePalette.blue)
+                    LoveMetric(title: "Dauer", value: JourneyText.duration(trip.duration), symbol: "clock.fill", tint: LovePalette.violet)
+                    if trip.mode != "walk" {
+                        LoveMetric(title: "Im Schnitt", value: JourneyText.speed(trip.averageSpeed), symbol: "gauge.with.dots.needle.33percent", tint: LovePalette.cyan)
+                        LoveMetric(title: "Höchstens", value: JourneyText.speed(trip.maxSpeed), symbol: "gauge.with.dots.needle.67percent", tint: LovePalette.coral)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    stop("Losgefahren", trip.startName, trip.started, "flag.fill", LovePalette.cyan)
+                    Divider()
+                    if trip.open { Label("Noch unterwegs. Die Karte läuft mit.", systemImage: "dot.radiowaves.left.and.right").font(.subheadline).foregroundStyle(.green) }
+                    else { stop("Angekommen", trip.endName, trip.ended, "flag.checkered", LovePalette.pink) }
+                }.loveCard()
+                Text("Die Geschwindigkeit misst das iPhone. Sie kann kurz abweichen.").font(.caption).foregroundStyle(.secondary)
+            }.padding(18).frame(maxWidth: 760).frame(maxWidth: .infinity)
+        }
+        .background(LoveBackground()).navigationTitle(trip.title).navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard trip.open, !person.isEmpty else { return }
+            // While you watch, the other iPhone measures as finely as in the live view.
+            var renew = Date.distantPast
+            while !Task.isCancelled, trip.open {
+                if renew < .now, person != app.me?.id { _ = try? await app.api.liveLocation(true); renew = .now.addingTimeInterval(240) }
+                if let next = try? await app.api.journey(user: person, from: trip.started.addingTimeInterval(-60), to: .now.addingTimeInterval(60)).trips.first(where: { $0.id == trip.id }) { withAnimation(.smooth) { trip = next } }
+                try? await Task.sleep(for: .seconds(6))
+            }
+            if person != app.me?.id { _ = try? await app.api.liveLocation(false) }
+        }
+    }
+    private func stop(_ title: String, _ place: String?, _ date: Date, _ symbol: String, _ tint: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(tint).frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) { Text(place ?? "Unbenannter Ort").font(.subheadline.weight(.semibold)); Text(title).font(.caption).foregroundStyle(.secondary) }
+            Spacer(); Text(JourneyText.time(date)).font(.subheadline.monospacedDigit())
+        }.accessibilityElement(children: .combine)
+    }
+    private func dot(_ symbol: String, _ tint: Color) -> some View { Image(systemName: symbol).font(.caption.bold()).foregroundStyle(.white).frame(width: 30, height: 30).background(tint, in: Circle()).overlay { Circle().strokeBorder(.white, lineWidth: 2) }.shadow(radius: 3, y: 2) }
+    private func speedColor(_ value: Double) -> Color { let kmh = value * 3.6; return kmh < 30 ? LovePalette.cyan : kmh < 70 ? LovePalette.blue : kmh < 110 ? LovePalette.violet : LovePalette.pink }
+}
+
+struct JourneySettingsView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var model: JourneyModel
+    @State private var deleting = false
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section { Toggle("Meine Wege aufzeichnen", isOn: $model.settings.enabled) } footer: { Text("Ihr seht gegenseitig besuchte Orte und Fahrten. Aufgezeichnet wird nur, solange du deinen Standort teilst. Ausgeschaltet sieht \(app.partner?.displayName ?? "Schatzi") auch deine bisherigen Wege nicht mehr.") }
+                Section { Toggle("Fahrten von \(app.partner?.displayName ?? "Schatzi") melden", isOn: $model.settings.driveAlerts) } footer: { Text("Du bekommst eine Mitteilung beim Losfahren und beim Ankommen.") }
+                Section { Picker("Aufbewahren", selection: $model.settings.retentionDays) { ForEach([7, 30, 90, 180, 365, 730], id: \.self) { Text($0 == 7 ? "7 Tage" : $0 == 30 ? "1 Monat" : $0 == 365 ? "1 Jahr" : $0 == 730 ? "2 Jahre" : "\($0 / 30) Monate").tag($0) } } } footer: { Text("Ältere eigene Wege löscht euer Server von selbst.") }
+                Section { Button("Alle meine Wege löschen", role: .destructive) { deleting = true } }
+                Section("So bleibt der Akku voll") { Text("In Ruhe nutzt RJ Love nur WLAN und Funkmasten. Erst wenn der Bewegungssensor merkt, dass du losgehst oder losfährst, wird genau gemessen.").font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("Zeitachse").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .onChange(of: model.settings) { old, new in if old != new { Task { await model.save(api: app.api) } } }
+            .confirmationDialog("Alle eigenen Orte und Fahrten löschen?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Endgültig löschen", role: .destructive) { Task { TrackLog.shared.clear(); try? await app.api.deleteJourney(); await model.load(api: app.api) } }
+                Button("Behalten", role: .cancel) {}
+            } message: { Text("Das lässt sich nicht rückgängig machen.") }
+        }
+    }
+}
+
+/// Small entry on the home screen: where the partner is or was last, and the newest trip.
+struct TimelineHomeCard: View {
+    @Environment(AppState.self) private var app
+    var compact = false
+    var body: some View {
+        NavigationLink { JourneyView() } label: {
+            HStack(spacing: 14) {
+                LoveIcon(symbol: "point.bottomleft.forward.to.point.topright.scurvepath.fill", tint: LovePalette.cyan, size: compact ? 40 : 46)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Unsere Wege").font(.headline).foregroundStyle(.primary)
+                    Text("Orte und Fahrten von euch beiden").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(compact ? 14 : 18).loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.tileRadius + 2, style: .continuous))
+        }.buttonStyle(.lovePress)
+    }
+}

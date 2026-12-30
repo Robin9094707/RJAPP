@@ -80,6 +80,10 @@ struct ConnectionActivityAttributes: ActivityAttributes {
         var partnerThoughts: Int
         var status: String? = nil
         var quietUntil: Date? = nil
+        /// "WLAN", "5G" …
+        var network: String? = nil
+        /// ready, alone, talking, listening; nil without live radio.
+        var radio: String? = nil
     }
 
     var partnerName: String

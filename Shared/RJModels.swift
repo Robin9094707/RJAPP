@@ -34,6 +34,8 @@ struct PresencePayload: Codable, Hashable, Sendable {
     var batteryState: String?
     var lowPowerMode: Bool?
     var networkType: String?
+    /// "5G", "4G" … on a mobile connection.
+    var networkDetail: String?
     var wifiName: String?
     var motion: String?
     var motionConfidence:String?
@@ -46,10 +48,16 @@ struct PresencePayload: Codable, Hashable, Sendable {
     var sleepSummary:SleepSummary?
     var healthUpdatedAt: String?
     var locationSharing: Bool?
+    var permissions: PhonePermissions?
     var statusMessage: String?
     var appState: String?
     var statusExpiresAt: String?
     var dndUntil: String?
+    /// Radio break of up to eight hours, with the words for the other person.
+    var radioPauseUntil: String?
+    var radioPauseMessage: String?
+    /// An iOS Focus is switched on. iOS never tells which one.
+    var focused: Bool?
     var deviceName: String?
     var appVersion: String?
     var reportedAt: String?
@@ -64,20 +72,46 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case batteryState = "battery_state"
         case lowPowerMode = "low_power_mode"
         case networkType = "network_type"
+        case networkDetail = "network_detail"
         case wifiName = "wifi_name"
         case sleepMinutes = "sleep_minutes"
         case sleepScore = "sleep_score"
         case healthMetrics = "health_metrics"
         case healthMetricDates="health_metric_dates",sleepSummary="sleep_summary"
         case healthUpdatedAt = "health_updated_at"
-        case locationSharing = "location_sharing"
+        case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until"
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused
+        case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version"
         case reportedAt = "reported_at"
         case updatedAt = "updated_at"
+    }
+}
+
+/// What an iPhone allows RJ Love. Every value is optional so older versions stay compatible.
+struct PhonePermissions: Codable, Hashable, Sendable {
+    var location: String?
+    var precise: Bool?
+    var backgroundLocation: Bool?
+    var notifications: Bool?
+    var microphone: Bool?
+    var backgroundRefresh: Bool?
+    var radio: Bool?
+    var radioReady: Bool?
+    var closed: Bool?
+    var focusAllowed: Bool?
+    /// Media volume of the iPhone, 0...1.
+    var outputVolume: Double?
+    var backgroundStartAt: String?
+    var pushReceivedAt: String?
+    enum CodingKeys: String, CodingKey {
+        case location, precise, notifications, microphone, radio, closed
+        case backgroundLocation = "background_location", backgroundRefresh = "background_refresh"
+        case focusAllowed = "focus_allowed", outputVolume = "output_volume"
+        case radioReady = "radio_ready", backgroundStartAt = "background_start_at", pushReceivedAt = "push_received_at"
     }
 }
 
@@ -283,6 +317,8 @@ struct RemoteCommand: Codable, Identifiable, Hashable, Sendable {
 struct CommandPayload: Codable, Hashable, Sendable {
     let message: String
     var transport: String? = nil
+    /// Falls into the receiver's quiet time and must not ring.
+    var quiet: Bool? = nil
 }
 
 struct RemoteEvent: Codable, Identifiable, Hashable, Sendable {
@@ -305,8 +341,15 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     let apnsEnabled: Bool
     let lowBatteryThreshold: Int
     let maxRequestMB: Int
+    var journeyEnabled: Bool? = nil
+    var loveNotesEnabled: Bool? = nil
+    var profileRefreshEnabled: Bool? = nil
+    var latestAppVersion: String? = nil
+    var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
+        case journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
+        case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"
         case lowBatteryThreshold = "low_battery_threshold"
@@ -414,6 +457,7 @@ extension PresencePayload {
         return statusMessage?.isEmpty == false ? statusMessage : nil
     }
     var isQuiet: Bool { (dndUntil?.rjDate ?? .distantPast) > .now }
+    var radioPause: Date? { radioPauseUntil?.rjDate.flatMap { $0 > .now ? $0 : nil } }
 }
 
 struct PartnerActivity:Codable,Hashable,Sendable {

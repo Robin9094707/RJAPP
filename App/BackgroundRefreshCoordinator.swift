@@ -3,7 +3,7 @@ import Foundation
 
 final class BackgroundRefreshCoordinator: @unchecked Sendable {
     static let shared = BackgroundRefreshCoordinator()
-    static let identifier = "eu.rjuhas.rjlove.refresh"
+    static let identifier = "de.rj.love.refresh"
 
     var handler: (@Sendable () async -> Bool)?
     private var registered = false

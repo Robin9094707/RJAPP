@@ -442,7 +442,7 @@ private struct TVAmbientStage: View {
                         .font(.system(size: min(210, size.height * 0.27), weight: .ultraLight, design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText())
                     Text(night ? "Schlaf schön, ihr zwei." : names)
-                        .font(.system(size: min(62, size.width * 0.038), weight: .medium, design: .serif))
+                        .font(.system(size: min(62, size.width * 0.038), weight: .bold, design: .rounded))
                     if !night {
                         Text(tv.app?.partner?.presence?.visibleStatus ?? "Ein kleiner Platz. Nur für uns.")
                             .font(.system(size: min(32, size.width * 0.023))).foregroundStyle(.white.opacity(0.72)).lineLimit(2)
@@ -665,7 +665,7 @@ struct TVInfoPanel: View {
                     Text(context.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
                         .font(.system(size: geometry.size.width * 0.18,weight: .ultraLight,design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText())
-                    Text(cinema.active ? "Unser gemeinsamer Film" : (tv.app?.partner?.displayName ?? "Schatzi")).font(.system(size: geometry.size.width * 0.09,weight: .medium,design: .serif))
+                    Text(cinema.active ? "Unser gemeinsamer Film" : (tv.app?.partner?.displayName ?? "Schatzi")).font(.system(size: geometry.size.width * 0.09,weight: .bold, design: .rounded))
                     if cinema.active {
                         Text(cinema.title).font(.headline).lineLimit(3)
                         PlexCinemaInformation(details: cinema.room?.details)

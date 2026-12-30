@@ -27,7 +27,7 @@ final class LiveActivityService {
         isRunning = Activity<ConnectionActivityAttributes>.activities.contains{$0.activityState == .active || $0.activityState == .stale}
     }
 
-    func start(partnerName: String, battery: Int?, motion: String, mine: Int, partner: Int, updatedAt: Date? = nil,status:String?=nil,quietUntil:Date?=nil) async throws {
+    func start(partnerName: String, battery: Int?, motion: String, mine: Int, partner: Int, updatedAt: Date? = nil,status:String?=nil,quietUntil:Date?=nil,network:String?=nil) async throws {
         guard !isStarting else {return}
         guard UIApplication.shared.applicationState == .active else {throw LiveActivityError.foregroundRequired}
         isStarting=true;defer{isStarting=false}
@@ -46,7 +46,7 @@ final class LiveActivityService {
             lastUpdate: updatedAt ?? .distantPast,
             myThoughts: mine,
             partnerThoughts: partner,
-            status: status,quietUntil:quietUntil
+            status: status,quietUntil:quietUntil,network:network,radio:RadioService.shared.activityState
         )
         let activity: Activity<ConnectionActivityAttributes>
         do {
@@ -60,9 +60,10 @@ final class LiveActivityService {
         enabled=true;UserDefaults.standard.set(true,forKey:"rjlove.live-enabled")
     }
 
-    func update(battery: Int?, motion: String, mine: Int, partner: Int, updatedAt: Date? = nil, status:String?=nil, quietUntil:Date?=nil) async {
-        if let old=previousState,old.battery==battery,old.motion==motion,old.myThoughts==mine,old.partnerThoughts==partner,old.status==status,old.quietUntil==quietUntil,Date.now.timeIntervalSince(previousUpdate)<30{return}
-        previousState=ConnectionActivityAttributes.ContentState(battery:battery,motion:motion,lastUpdate:updatedAt ?? .distantPast,myThoughts:mine,partnerThoughts:partner,status:status,quietUntil:quietUntil)
+    func update(battery: Int?, motion: String, mine: Int, partner: Int, updatedAt: Date? = nil, status:String?=nil, quietUntil:Date?=nil, network:String?=nil) async {
+        let radio=RadioService.shared.activityState
+        if let old=previousState,old.battery==battery,old.motion==motion,old.myThoughts==mine,old.partnerThoughts==partner,old.status==status,old.quietUntil==quietUntil,old.network==network,old.radio==radio,Date.now.timeIntervalSince(previousUpdate)<30{return}
+        previousState=ConnectionActivityAttributes.ContentState(battery:battery,motion:motion,lastUpdate:updatedAt ?? .distantPast,myThoughts:mine,partnerThoughts:partner,status:status,quietUntil:quietUntil,network:network,radio:radio)
         previousUpdate = .now
         let content = ActivityContent(
             state: ConnectionActivityAttributes.ContentState(
@@ -72,7 +73,7 @@ final class LiveActivityService {
                 myThoughts: mine,
                 partnerThoughts: partner,
                 status: status,
-                quietUntil: quietUntil
+                quietUntil: quietUntil, network: network, radio: radio
             ),
             staleDate: updatedAt?.addingTimeInterval(120) ?? .now,relevanceScore:100
         )
@@ -80,6 +81,23 @@ final class LiveActivityService {
             await activity.update(content)
         }
         isRunning = Activity<ConnectionActivityAttributes>.activities.contains{$0.activityState == .active || $0.activityState == .stale}
+    }
+
+    /// The radio changes the one running Live Activity at once, also while RJ Love is in the background.
+    func radioChanged(_ radio:String?) {
+        Task {
+            for activity in Activity<ConnectionActivityAttributes>.activities where activity.content.state.radio != radio {
+                var state=activity.content.state;state.radio=radio;previousState?.radio=radio
+                await activity.update(ActivityContent(state:state,staleDate:activity.content.staleDate,relevanceScore:100))
+            }
+        }
+    }
+    /// Never more than one for the two of you: leftovers from earlier starts are closed.
+    func tidy(recording:Bool,searching:Bool) async {
+        let running=Activity<ConnectionActivityAttributes>.activities.filter{$0.activityState == .active || $0.activityState == .stale}
+        for extra in running.dropLast() {await extra.end(nil,dismissalPolicy:.immediate);await onPushToken?(extra.id,"")}
+        if !recording {for old in Activity<FartRecordingAttributes>.activities {await old.end(nil,dismissalPolicy:.immediate)}}
+        if !searching {for old in Activity<NearbySearchAttributes>.activities {await old.end(nil,dismissalPolicy:.immediate)}}
     }
 
     func restorePushObservers() {

@@ -1,4 +1,30 @@
-# RJ Love – aktuelle Funktionen (App 9.0.1)
+# RJ Love – aktuelle Funktionen (App 11.0.0)
+
+## Stand 11.0.0
+
+- **Unsere Wege:** besuchte Orte mit Genauigkeitskreis, Fahrten mit Strecke, Dauer und Geschwindigkeit, Mitteilung beim Losfahren und Ankommen. Jeder kann es ausschalten und eigene Wege löschen.
+- **Von Herz zu Herz:** Zeichnungen, Fotos und Zeichen per App, Widget, Kontrollzentrum und Kurzbefehl.
+- **Du und dein Lieblingsmensch:** beide iPhones nebeneinander, „Live aktualisieren“.
+- **Funk:** Töne, eigene Pupse, Funkpause bis 8 Stunden, gegenseitige Lautstärke, Live-Aktivität abschaltbar.
+- **Mitteilungen:** gebündelte Herzen, niedriger Akku, wichtige Nachrichten, Hinweis auf neue Versionen.
+
+Details: [Release 11.0.0](RELEASE-11.0.0.md).
+
+## Stand 10.2.1
+
+Push-Test mit Grund und Selbstprüfung des Servers bei Apple. Details: [Release 10.2.1](RELEASE-10.2.1.md).
+
+## Stand 10.2.0
+
+Funk und Standort arbeiten zuverlässiger, wenn iOS die App im Hintergrund startet. Verpasste Funksprüche werden gemeldet, und eine Diagnose zeigt beide iPhones. Details: [Release 10.2.0](RELEASE-10.2.0.md).
+
+## Stand 10.1.0
+
+Funkgerät mit eigenen Tönen, Standort auf Knopfdruck, Empfang in der Live-Aktivität. Details: [Release 10.1.0](RELEASE-10.1.0.md).
+
+## Stand 10.0.0
+
+Live-Funk, eigene Mitteilungen, Live-Standort und neues Design. Details: [Release 10.0.0](RELEASE-10.0.0.md).
 
 ## Stand 9.0.1 – Widgets und Hintergrund
 

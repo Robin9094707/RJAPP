@@ -1,4 +1,5 @@
 import CoreMotion
+import CoreTelephony
 import Foundation
 import Network
 import NetworkExtension
@@ -12,6 +13,8 @@ final class DeviceStatusService: ObservableObject {
     @Published private(set) var batteryState = "unknown"
     @Published private(set) var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Published private(set) var networkType = "offline"
+    @Published private(set) var networkDetail: String?
+    private let telephony = CTTelephonyNetworkInfo()
     @Published private(set) var wifiName: String?
     @Published private(set) var motion = "Unbekannt"
     @Published private(set) var motionAuthorization = CMMotionActivityManager.authorizationStatus()
@@ -51,6 +54,7 @@ final class DeviceStatusService: ObservableObject {
             object: nil
         )
 
+        NotificationCenter.default.addObserver(self, selector: #selector(radioTechnologyChanged), name: .CTServiceRadioAccessTechnologyDidChange, object: nil)
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let type: String
             if path.status != .satisfied { type = "offline" }
@@ -60,14 +64,34 @@ final class DeviceStatusService: ObservableObject {
             else { type = "other" }
             Task { @MainActor in
                 guard let self else { return }
-                let changed = self.networkType != type
-                self.networkType = type
+                let detail = type == "cellular" ? self.mobileGeneration : nil
+                let changed = self.networkType != type || self.networkDetail != detail
+                self.networkType = type; self.networkDetail = detail
                 if type == "wifi" { self.refreshWiFiName() } else { self.wifiName = nil }
                 if changed { self.onMeaningfulChange?() }
             }
         }
-        pathMonitor.start(queue: DispatchQueue(label: "eu.rjuhas.rjlove.network"))
+        pathMonitor.start(queue: DispatchQueue(label: "de.rj.love.network"))
         if motionAuthorization == .authorized { startMotionUpdates() }
+    }
+
+    /// Mobile generation of the SIM that carries data.
+    private var mobileGeneration: String? {
+        let technologies = telephony.serviceCurrentRadioAccessTechnology
+        let value = telephony.dataServiceIdentifier.flatMap { technologies?[$0] } ?? technologies?.values.first
+        switch value {
+        case CTRadioAccessTechnologyNR, CTRadioAccessTechnologyNRNSA: return "5G"
+        case CTRadioAccessTechnologyLTE: return "4G"
+        case CTRadioAccessTechnologyGPRS, CTRadioAccessTechnologyEdge: return "2G"
+        case .some: return "3G"
+        case nil: return nil
+        }
+    }
+    @objc private func radioTechnologyChanged() {
+        Task { @MainActor in
+            guard self.networkType == "cellular", self.networkDetail != self.mobileGeneration else { return }
+            self.networkDetail = self.mobileGeneration; self.onMeaningfulChange?()
+        }
     }
 
     @objc private func batteryChanged() {
@@ -79,9 +103,12 @@ final class DeviceStatusService: ObservableObject {
         }
     }
 
-    @objc private func powerChanged() {
-        lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-        onMeaningfulChange?()
+    /// iOS posts this on any thread.
+    @objc nonisolated private func powerChanged() {
+        Task { @MainActor in
+            self.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            self.onMeaningfulChange?()
+        }
     }
 
     private func refreshBattery() {

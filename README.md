@@ -2,8 +2,13 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 9.0.1 (Build 901), Python-Server 9.0.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 11.0.0 (Build 1101), Python-Server 11.0.0, Protokoll 5.**
 
+- **[11.0.0 – Zwei iPhones, ein Herz](RELEASE-11.0.0.md):** Zeitachse und Fahrten, Malen über Widgets, neue Profile, Funkpause. Auf dem Server nur die Python-Datei ersetzen.
+- **[10.2.1 – Push-Test und Selbstprüfung bei Apple](RELEASE-10.2.1.md):** auf dem Server nur die Python-Datei ersetzen.
+- **[10.2.0 – Funk und Standort bei geschlossener App, Diagnose](RELEASE-10.2.0.md):** auf dem Server nur die Python-Datei ersetzen.
+- **[10.1.0 – Funkgerät, eigene Töne, Standort auf Knopfdruck](RELEASE-10.1.0.md):** auf dem Server nur die Python-Datei ersetzen.
+- **[10.0.0 – Live-Funk, eigene Mitteilungen, neues Design](RELEASE-10.0.0.md):** Server und App gemeinsam aktualisieren; alle Daten bleiben erhalten.
 - **[9.0.1 – Widgets und Hintergrund-Sync](RELEASE-9.0.1.md):** erkennt die zugelassene App Group der jeweiligen Signierung automatisch und aktualisiert Widget-Daten bei von iOS erlaubten Hintergrundläufen.
 - **[9.0.0 – Tagebuch 2.0 und Gruppenchat](RELEASE-9.0.0.md):** Rückfragen, Stimmung, Sprach-Tagebuch, ChatGPT-Gruppenchat mit Sprachnachrichten und Websuche.
 - Frühere Änderungen: [8.0.0](RELEASE-8.0.0.md) · [7.0.0](RELEASE-7.0.0.md).

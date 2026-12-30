@@ -21,16 +21,16 @@ struct WidgetDiagnosticsView:View {
                 } label: {
                     Label("Widget-Daten und Anzeige aktualisieren", systemImage: "arrow.clockwise")
                 }.id(checked)
-                Text("Die App erkennt automatisch eine App Group, die von der installierten Signatur erlaubt ist. Eine frei eingegebene ID kann keine iOS-Berechtigung hinzufügen.")
+                Text("App und Widgets tauschen ihre Daten nur auf diesem iPhone aus.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("Signierung") {
+            Section("Installation") {
                 Text("Haupt-App: "+SigningProfile.current.bundleID).font(.caption)
                 Text("Profil: "+(SigningProfile.current.applicationID ?? "Nicht eingebettet / nicht lesbar")).font(.caption)
                 ForEach(extensionProfiles,id:\.id){item in
                     VStack(alignment:.leading,spacing:6){Text("Widget: "+item.id).font(.caption.bold());Text(item.profile).font(.caption);Text(item.matches ? "Profil passt zur Widget-ID":"Eigenes passendes Widget-Profil fehlt").font(.caption).foregroundStyle(item.matches ? .green:.orange)}
                 }
-                Text("Ein erreichbarer Container bestätigt noch nicht, dass die Erweiterung installiert und korrekt signiert ist. Der bestätigte Widget-Zugriff oben prüft den tatsächlichen Datenaustausch.")
+                Text("Ein erreichbarer Container bestätigt noch nicht, dass die Erweiterung richtig installiert ist. Der bestätigte Widget-Zugriff oben prüft den tatsächlichen Datenaustausch.")
             }
             Section("Server und Hintergrund") {
                 if let date=defaults?.string(forKey:"rjlove.widget-background-synced-at")?.rjDate {
@@ -42,11 +42,7 @@ struct WidgetDiagnosticsView:View {
                 if let result=UserDefaults.standard.string(forKey:"rjlove.last-background-result") { Text(result) }
                 Text("Die vorhandene Serveradresse und Anmeldung bleiben unverändert. iOS bestimmt, wann Hintergrundläufe stattfinden.")
             }.font(.footnote)
-            Section("Beide Zertifikate nutzen") {
-                Text("iPhone 17 Pro Max: group.dfbc88d056a46f1b.1")
-                Text("iPhone 14 Pro: group.4d9963ba648cf299.1")
-                Text("Die App erkennt den tatsächlich verfügbaren Container automatisch. Auf jedem iPhone muss die gleiche unsigned IPA separat mit seinem Zertifikat signiert werden.")
-                Text("Die Widget-Erweiterung benötigt eine eigene passende Widget-Bundle-ID und ein Provisioning-Profil mit derselben App Group wie die Haupt-App. Ein App-Eingabefeld kann diese Signierung nicht ersetzen.")
+            Section("Gut zu wissen") {
                 Text("Standort und Entfernung erscheinen nur mit eurer Freigabe und aktuellen Messungen.")
             }.font(.footnote)
         }.navigationTitle("Widgets verbinden")

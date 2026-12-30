@@ -164,7 +164,7 @@ struct DocumentsView:View {
     private var libraryHeader:some View {
         VStack(alignment:.leading,spacing:12) {
             LoveIcon(symbol:"folder.fill",tint:LovePalette.blue,size:52)
-            Text("Alles für uns.").font(.system(size:30,weight:.medium,design:.serif))
+            Text("Alles für uns.").font(.system(size:30,weight: .bold, design: .rounded))
             Text("Eure Dateien, übersichtlich an einem Ort. Mit Bild- und PDF-Vorschauen, Ordnern und direktem Teilen.").font(.subheadline).foregroundStyle(.secondary)
             Text("\(library.folders.count) Ordner · \(library.files.count) Dateien").font(.caption.bold()).foregroundStyle(LovePalette.blue)
         }.loveCard()

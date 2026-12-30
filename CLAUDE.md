@@ -1,0 +1,28 @@
+# RJ Love – Hinweise für Claude
+
+Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses Repository ist öffentlich:** keine Schlüssel, Key-IDs, Adressen, E-Mails oder Serveradressen einchecken. Mit dem Nutzer Deutsch sprechen, einfach und kurz.
+
+## Aufbau
+- `project.yml` (XcodeGen) erzeugt `RJLove.xcodeproj`; das Projekt selbst wird nicht eingecheckt. Swift-5-Modus, mindestens iOS 26.1.
+- `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild.
+- `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server110`). `Scripts/validate_project.py`: Projektprüfung.
+
+## Feste Regeln
+- Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
+- Keine echten Namen in der App. Anzeigenamen kommen aus dem Konto auf dem Server.
+- Kein externes Testen, kein öffentlicher Link, keine App-Store-Einreichung.
+- Höchstens zwei Simulatoren gleichzeitig.
+
+## Neue Version
+1. Version und Build erhöhen: `project.yml`, `APP_VERSION` im Server, README, INSTALLATION, neue `RELEASE-x.y.z.md`, `Scripts/package_release.py`, `Scripts/validate_project.py`, `.github/workflows/build-ios.yml`, `App/Views/WhatsNewView.swift`. Mit `grep -rn` nach der alten Nummer suchen.
+2. Alle Servertests, Projektprüfung und Simulator-Build.
+3. TestFlight vom Mac aus, nicht über GitHub (GitHub baut nur eine unsignierte IPA).
+4. Bei Serveränderungen dem Nutzer nur `rj_love_server.py` geben: Server stoppen, Daten sichern, Datei ersetzen, starten. Ein Proxy muss `/v1/` und `/widget/` durchreichen.
+
+## Stolperfallen
+- Texte von App Intents (Titel, Beschreibung, Phrasen) dürfen Wörter wie „iPhone“ nicht enthalten, sonst lehnt Apple den Build nach dem Upload ab (ITMS-90626). Die lokale Prüfung meldet das nicht. Hinweise zu fehlenden Beispielphrasen für INSendMessageIntent und INShareFocusStatusIntent blockieren nicht.
+- Der Simulator liefert keine stillen Pushes und kein PushToTalk. Hintergrundfunk, Ortung und Fahrterkennung nur auf echten iPhones prüfen.
+- Aus der App-Übersicht weggewischte Apps bekommen keine stillen Pushes; sichtbare Mitteilungen und Funk schon.
+- Widget-Häkchen erscheinen im Simulator verspätet, obwohl die Daten stimmen.
+- `installTap` und ähnliche Audioaufrufe werfen Objective-C-Ausnahmen; dafür gibt es `App/ObjC/RJTry`.

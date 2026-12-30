@@ -15,7 +15,7 @@ struct HealthDashboardView:View {
         ScrollView {
             VStack(alignment:.leading,spacing:22) {
                 LoveEyebrow(text:"Füreinander da sein")
-                Text("Euer Wohlgefühl.").font(.system(size:34,weight:.medium,design:.serif))
+                Text("Euer Wohlgefühl.").font(.system(size:34,weight: .bold, design: .rounded))
                 Picker("Profil",selection:$mine){Text(app.partner?.displayName ?? "Schatzi").tag(false);Text("Meine Daten").tag(true)}.pickerStyle(.segmented)
                 Text(mine ? "Deine Health-Daten bleiben deine Entscheidung. Unten wählst du getrennt aus, welche Zusammenfassungen ihr teilt.":"Nur die bewusst freigegebenen Werte deines Lieblingsmenschen. REM und Tiefschlaf erscheinen nur, wenn die Datenquelle sie aufgezeichnet hat.").font(.subheadline).foregroundStyle(.secondary)
                 if let updated=mine ? health.lastUpdated:presence?.healthUpdatedAt?.rjDate {Text("Health zuletzt abgeglichen: \(updated.formatted(date:.abbreviated,time:.shortened))").font(.caption).foregroundStyle(.secondary)}
@@ -172,7 +172,7 @@ struct HealthPermissionsUpgradeView:View {
         NavigationStack {
             ScrollView {VStack(alignment:.leading,spacing:22) {
                 Image(systemName:"heart.text.square.fill").font(.system(size:54)).foregroundStyle(LovePalette.pink)
-                Text("Noch besser füreinander da.").font(.system(size:32,weight:.medium,design:.serif))
+                Text("Noch besser füreinander da.").font(.system(size:32,weight: .bold, design: .rounded))
                 Text("RJ Love kann jetzt Schlafphasen, Nächte im Verlauf und mehr Aktivitäts- und Vitalwerte anzeigen. Jedes iPhone muss die zusätzlichen Leserechte selbst freigeben.")
                 Label("REM, Kern-, Tiefschlaf und aufgezeichnete Wachphasen",systemImage:"moon.stars.fill")
                 Label("Bewegung & Fitness mit passenden Symbolen",systemImage:"figure.walk.motion")

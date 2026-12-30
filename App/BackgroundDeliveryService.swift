@@ -46,10 +46,12 @@ struct PushReadiness: Decodable {
     static let shared = CommandDeliveryProcessor()
     private var processing = Set<String>()
     func process(_ commands: [RemoteCommand], api: APIClient, senderName: String) async {
+        if commands.count < 10 { AlarmService.shared.dropMissing(commands.map(\.id)) }
         for command in commands {
             guard !Task.isCancelled else { return }
             if ["bark", "ntfy"].contains(command.payload.transport ?? "") { continue }
             guard !processing.contains(command.id) else { continue }
+            if command.payload.quiet == true { AlarmService.shared.cancel(id: command.id); continue }
             processing.insert(command.id)
             if let due = command.dueAt?.rjDate, Date.now.timeIntervalSince(due) > 300 {
                 try? await api.commandReceipt(id: command.id, status: "expired", reason: "Mehr als fünf Minuten nach der Weckzeit empfangen. Kein verspäteter Alarm.")
@@ -130,6 +132,8 @@ struct PushReadiness: Decodable {
                 ? (bootstrap.partners.first.flatMap { bootstrap.thoughts[$0.id] } ?? 0) : 0
             value.lastSync = Date.now.rjISO8601
             WidgetSharedStore.saveSnapshot(value)
+            LoveNotesService.adopt(address: bootstrap.features.widgetURL)
+            _ = await LoveWidgetLink.refresh()
             WidgetSharedStore.defaults?.set(Date.now.rjISO8601,forKey:"rjlove.widget-background-synced-at")
             WidgetCenter.shared.reloadAllTimelines()
         } catch {

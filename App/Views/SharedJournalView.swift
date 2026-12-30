@@ -21,7 +21,7 @@ struct SharedJournalView:View {
                 else if let page {summary(page);NavigationLink{AIDaySummaryView(day:day)}label:{Label("Unsere Momente mit KI zusammenfassen",systemImage:"sparkles").frame(maxWidth:.infinity)}.buttonStyle(.bordered)}
                 if !loading,error==nil {NavigationLink{EveningRitualView(day:day)}label:{Label("Ein kleiner Abendmoment für uns",systemImage:"moon.stars.fill").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent);NavigationLink{DiaryView()}label:{Label("Unser Tagebuch",systemImage:"book.pages.fill").frame(maxWidth:.infinity)}.buttonStyle(.bordered)}
             }else{
-                VStack(alignment:.leading,spacing:10){LoveEyebrow(text:"Was bei euch passiert");Text("Unser Leben,\nganz nebenbei.").font(.system(size:32,weight:.medium,design:.serif));Text("Die neuesten synchronisierten Beiträge: Fotos, Worte, Wünsche und kleine Meisterwerke. Tippe einen Moment an, um mehr zu sehen.").font(.subheadline).foregroundStyle(.secondary)}.loveCard()
+                VStack(alignment:.leading,spacing:10){LoveEyebrow(text:"Was bei euch passiert");Text("Unser Leben,\nganz nebenbei.").font(.system(size:32,weight: .bold, design: .rounded));Text("Die neuesten synchronisierten Beiträge: Fotos, Worte, Wünsche und kleine Meisterwerke. Tippe einen Moment an, um mehr zu sehen.").font(.subheadline).foregroundStyle(.secondary)}.loveCard()
             }
             if feed || (!loading && error==nil) {
                 Text(feed ? "Neu bei euch":"Die kleinen Kapitel dieses Tages").font(.title3.bold())
@@ -56,7 +56,7 @@ struct SharedJournalView:View {
         let words=value.counts["chat"] ?? 0
         return VStack(alignment:.leading,spacing:18) {
             LoveEyebrow(text:day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-            HStack(alignment:.top){VStack(alignment:.leading,spacing:8){Text(cal.isDateInToday(day) ? "So war unser Tag.":"Ein Tag aus unserem Wir.").font(.system(size:32,weight:.medium,design:.serif));Text(value.counts.values.reduce(0,+)+hearts>0 ? "Kleine Dinge, die zusammen etwas Schönes ergeben.":"Auch ein ruhiger Tag ist ein Teil eurer Geschichte.").font(.subheadline).foregroundStyle(.secondary)};Spacer(minLength:0);Image(systemName:"moon.stars.fill").font(.system(size:38)).foregroundStyle(LovePalette.violet.gradient)}
+            HStack(alignment:.top){VStack(alignment:.leading,spacing:8){Text(cal.isDateInToday(day) ? "So war unser Tag.":"Ein Tag aus unserem Wir.").font(.system(size:32,weight: .bold, design: .rounded));Text(value.counts.values.reduce(0,+)+hearts>0 ? "Kleine Dinge, die zusammen etwas Schönes ergeben.":"Auch ein ruhiger Tag ist ein Teil eurer Geschichte.").font(.subheadline).foregroundStyle(.secondary)};Spacer(minLength:0);Image(systemName:"moon.stars.fill").font(.system(size:38)).foregroundStyle(LovePalette.violet.gradient)}
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12){stat(photos,"Fotomomente","camera.fill",LovePalette.pink);stat(hearts,"Herzgedanken","heart.fill",LovePalette.coral);stat(words,"Nachrichten","bubble.left.fill",LovePalette.cyan);stat(value.counts["farts"] ?? 0,"Duftpost","cloud.fill",LovePalette.violet)}
             HStack{person(app.me?.id ?? "",app.me?.displayName ?? "Du",value);Spacer();person(app.partner?.id ?? "",app.partner?.displayName ?? "Dein Lieblingsmensch",value)}
             Text("Nachrichten zählen gespeicherte Beiträge; Herzgedanken werden nach ihrem Ereigniszeitpunkt zugeordnet. Ältere tägliche Herzzähler ohne Einzelereignisse lassen sich nicht nachträglich rekonstruieren.").font(.caption2).foregroundStyle(.secondary)
@@ -77,7 +77,7 @@ struct JournalRecordDetail:View {
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
             if record.kind == .instant || record.kind == .moment || record.payload.assetIDs?.isEmpty == false {MediaAttachmentView(record:record);PhotoPlaceView(payload:record.payload)}
-            Text(record.payload.title ?? record.payload.caption ?? "Ein Moment für uns").font(.system(size:28,weight:.medium,design:.serif))
+            Text(record.payload.title ?? record.payload.caption ?? "Ein Moment für uns").font(.system(size:28,weight: .bold, design: .rounded))
             if record.kind == .ritual {
                 part("Mein schöner Moment",record.payload.text);part("Danke an dich",record.payload.message);part("Darauf freue ich mich",record.payload.notes)
             }else if let text=record.payload.text,!text.isEmpty{Text(text).textSelection(.enabled)}

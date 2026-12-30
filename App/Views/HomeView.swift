@@ -21,6 +21,8 @@ struct HomeView: View {
                 header.loveReveal(revealed, index: 0)
                 connection.loveReveal(revealed, index: 1)
                 HomeAttentionBanners()
+                PushNotice()
+                PartnerNotice()
                 ForEach(Array(appState.homeLayout.cards.enumerated()), id: \.element.id) { index, card in
                     homeCard(card).accessibilityIdentifier("home-card-" + card.id)
                         .loveReveal(revealed, index: index + 2)
@@ -121,6 +123,8 @@ struct HomeView: View {
             if card.size == .compact { homeLink(card, detail: "Deine Live-Aktivitäten") { DeliveryCenterView() } }
             else { liveCard }
         case .relationship: RelationshipHomeCard()
+        case .loveNotes: LoveNotesHomeCard(compact: card.size == .compact)
+        case .timeline: TimelineHomeCard(compact: card.size == .compact)
         case .walkie: WalkieHomeCard(compact: card.size == .compact)
         case .question:
             if card.size == .compact { homeLink(card, detail: "Eine Frage, zwei Antworten") { DailyQuestionView() } }
@@ -180,34 +184,74 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                LoveEyebrow(text: Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)), tint: homeTint)
-                Text(greeting).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                Text(appState.homeLayout.title).font(.loveDisplay(34, weight: .semibold)).tracking(-0.6).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("rj-home-title")
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(greeting).font(.system(.headline, design: .rounded)).foregroundStyle(.primary.opacity(0.72))
+                    Text(appState.homeLayout.title).font(.loveDisplay(36, weight: .heavy)).tracking(-0.8).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("rj-home-title")
+                    Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.subheadline).foregroundStyle(.primary.opacity(0.72))
+                }
+                Spacer(minLength: 4)
+                Button { editingHome = true } label: {
+                    Image(systemName: "slider.horizontal.3").font(.headline).foregroundStyle(.primary).frame(width: 46, height: 46)
+                        .glassEffect(.regular.interactive(), in: Circle())
+                }.buttonStyle(.plain).accessibilityLabel("Startseite anpassen").accessibilityIdentifier("home-customize")
+                Button { appState.showingProfile = true } label: {
+                    PartnerAvatar(name: appState.me?.displayName ?? "R", size: 46)
+                }.buttonStyle(.lovePress).matchedTransitionSource(id:"profile",in:profileTransition).accessibilityLabel("Dein Profil und Einstellungen").accessibilityIdentifier("home-profile")
             }
-            Spacer(minLength: 4)
-            Button { editingHome = true } label: {
-                Image(systemName: "slider.horizontal.3").font(.headline).foregroundStyle(homeTint).frame(width: 46, height: 46)
-                    .loveInteractiveGlass(in: Circle(), tint: homeTint.opacity(0.10))
-            }.buttonStyle(.plain).accessibilityLabel("Startseite anpassen").accessibilityIdentifier("home-customize")
-            Button { appState.showingProfile = true } label: {
-                PartnerAvatar(name: appState.me?.displayName ?? "R", size: 48)
-            }.buttonStyle(.lovePress).matchedTransitionSource(id:"profile",in:profileTransition).accessibilityLabel("Dein Profil und Einstellungen").accessibilityIdentifier("home-profile")
-        }.padding(.top, 18)
+            Button { appState.showingPartnerProfile = true } label: {
+                HStack(spacing: 14) {
+                    BatteryRingAvatar(name: partnerName, level: partnerPresence?.batteryLevel, charging: partnerPresence?.batteryState == "charging", size: 68)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(partnerName).font(.system(.title2, design: .rounded, weight: .bold))
+                        Text(partnerPresence?.visibleStatus ?? MotionPresentation.title(partnerPresence?.motion ?? "Unbekannt")).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(partnerLine).font(.footnote).foregroundStyle(.primary.opacity(0.72)).monospacedDigit().contentTransition(.numericText())
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.lovePress).accessibilityIdentifier("home-partner")
+            if let partnerPresence { PhoneStatusStrip(presence: partnerPresence) }
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button { sendHeart() } label: { heroAction("Herz", "heart.fill").symbolEffect(.bounce, value: heartBursts) }
+                        .overlay { LoveHeartBurst(trigger: heartBursts, tint: homeTint) }
+                        .accessibilityLabel("Herz an \(partnerName) senden").accessibilityIdentifier("home-hero-heart")
+                    NavigationLink { WalkieView() } label: { heroAction("Funk", "antenna.radiowaves.left.and.right") }.accessibilityIdentifier("home-hero-radio")
+                    NavigationLink { PartnerMapView() } label: { heroAction("Karte", "location.fill") }.accessibilityIdentifier("home-hero-map")
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(.top, 14).padding(.bottom, 10)
+        .background(alignment: .bottom) {
+            HomeSky(theme: appState.homeLayout.theme, glow: heartBursts).padding(.horizontal, -600).padding(.top, -560).padding(.bottom, -70)
+        }
+    }
+    private var partnerPresence: PresencePayload? { appState.partner?.presence }
+    private var partnerLine: String {
+        var parts: [String] = []
+        if let level = partnerPresence?.batteryLevel { parts.append("Akku \(level) %") }
+        if let seen = (partnerPresence?.updatedAt ?? partnerPresence?.reportedAt)?.rjDate { parts.append(seen.formatted(.relative(presentation: .named))) }
+        return parts.isEmpty ? "Noch nichts geteilt" : parts.joined(separator: " · ")
+    }
+    private func heroAction(_ title: String, _ symbol: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.title3.weight(.semibold)).frame(height: 24)
+            Text(title).font(.system(.subheadline, design: .rounded, weight: .semibold))
+        }
+        .foregroundStyle(.primary).frame(maxWidth: .infinity).padding(.vertical, 14)
+        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: LoveMetrics.tileRadius, style: .continuous))
+        .contentShape(Rectangle())
     }
 
-    private var connection: some View {
-        HStack(spacing: 8) {
-            LovePulseDot(color: isFresh ? .green : .orange, active: isFresh || appState.isSyncing)
-            Text(appState.isSyncing ? "Ein Moment für euch …" : isFresh ? "Euer privater Raum ist verbunden" : appState.connectionMessage)
-                .font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
-                .contentTransition(.opacity)
-            if appState.isUsingHTTPS { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.tertiary) }
+    @ViewBuilder private var connection: some View {
+        // Only speaks up when something needs attention or is happening.
+        if appState.isSyncing || !isFresh {
+            HStack(spacing: 8) {
+                LovePulseDot(color: appState.isSyncing ? .green : .orange)
+                Text(appState.isSyncing ? "Wird aktualisiert …" : appState.connectionMessage).font(.footnote.weight(.medium)).foregroundStyle(.secondary).lineLimit(2)
+            }.transition(.opacity).accessibilityElement(children: .combine)
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(LoveSurface.card, in: Capsule())
-        .accessibilityElement(children: .combine)
     }
     private var isFresh: Bool { appState.lastSync.map { Date.now.timeIntervalSince($0) < 40 } ?? false }
 
@@ -218,7 +262,7 @@ struct HomeView: View {
 
     private var heartSpace: some View {
         VStack(spacing: 18) {
-            LoveEyebrow(text: "Robin & Raphaela", tint: homeTint)
+            LoveEyebrow(text: "Du & \(partnerName)", tint: homeTint)
             Text("Ein kleiner Gedanke.\nGanz nah bei dir.")
                 .font(.loveDisplay(27)).multilineTextAlignment(.center).lineSpacing(3)
             ZStack {
@@ -299,7 +343,7 @@ struct HomeView: View {
                 if let date = record.payload.startAt?.rjDate {
                     let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: Calendar.current.startOfDay(for: date)).day ?? 0
                     Text(days >= 0 ? "Noch \(days) Tage" : "Seit \(abs(days)) Tagen")
-                        .font(.system(.title2, design: .serif)).foregroundStyle(LovePalette.pink)
+                        .font(.system(.title2, design: .rounded).weight(.semibold)).foregroundStyle(LovePalette.pink)
                 }
             }
             Spacer()
@@ -357,7 +401,7 @@ struct WakeComposerView: View {
                 Section("Zeitpunkt") {
                     Toggle("Weckruf im Voraus planen", isOn: $scheduled)
                     if scheduled { DatePicker("Weckzeit", selection: $dueAt, in: Date.now.addingTimeInterval(10)...Date.now.addingTimeInterval(30 * 86400)).datePickerStyle(.compact) }
-                    Text("Der Server versendet den Weckruf zur gewählten Zeit. Das Empfänger-iPhone braucht Bark und Internet. Ruhezeiten werden beim Versand erneut geprüft.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Der Server versendet den Weckruf zur gewählten Zeit. Das Empfänger-iPhone braucht Internet und erlaubte Mitteilungen. Ruhezeiten werden beim Versand erneut geprüft.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     if let partnerPush, partnerPush.quiet.active {
@@ -365,7 +409,7 @@ struct WakeComposerView: View {
                     }
                     Toggle("Wiederholen, bis Schatzi bestätigt", isOn: $repeatUntilAck)
                         .disabled(partnerPush?.provider == "ntfy")
-                    Label("Bark klingelt bis zu 30 Sekunden. Optional alle 45 Sekunden erneut, bis zur Bestätigung, Ruhezeit oder der gewählten Zeitgrenze. ntfy versendet nur normale Hinweise.", systemImage: "info.circle.fill")
+                    Label("RJ Love stellt auf dem anderen iPhone einen Wecker und schickt eine Mitteilung mit Weckton. Bark klingelt bis zu 30 Sekunden, ntfy versendet normale Hinweise. Auf Wunsch alle 45 Sekunden erneut, bis zur Bestätigung, Ruhezeit oder Zeitgrenze.", systemImage: "info.circle.fill")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

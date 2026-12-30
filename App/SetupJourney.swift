@@ -8,8 +8,10 @@ import SwiftUI
     private(set) var running = false
     private(set) var step = 0
     private(set) var finished = false
-    let steps = ["Mitteilungen", "Mikrofon", "Standort", "Bewegung & Fitness", "Apple Health", "Kalender", "Weckrufe", "Apple Erinnerungen", "Kamera"]
+    let steps = ["Mitteilungen", "Mikrofon", "Standort", "Bewegung & Fitness", "Apple Health", "Kalender", "Weckrufe", "Apple Erinnerungen", "Kamera", "Fokus-Status"]
     var accountKey: String?
+    var liveRadio = true
+    var backgroundLocation = true
     func check(profile: ServerProfile?, userID: String?) {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--preview") { return }
@@ -29,13 +31,15 @@ import SwiftUI
         app.shareWiFiName = true
         step = 0; _ = await app.notifications.requestAuthorization()
         step = 1; _ = await AVAudioApplication.requestRecordPermission()
-        step = 2; await app.location.requestSetupAccess(); app.location.sharingEnabled = true
+        step = 2; await app.location.requestSetupAccess(); app.location.sharingEnabled = true; app.location.backgroundSharingEnabled = backgroundLocation
         step = 3; await app.deviceStatus.requestMotionAccess()
         step = 4; await app.health.requestAuthorization()
         step = 5; _ = await app.calendar.requestAccess()
         step = 6; _ = await app.alarms.requestAuthorization()
         step = 7; _ = await CalendarService.shared.requestReminderAccess()
         step = 8; _ = await AVCaptureDevice.requestAccess(for:.video)
+        step = 9; await FocusService.shared.request()
+        if liveRadio { await RadioService.shared.setEnabled(true) }
         app.queuePresenceUpload(force: true)
         if let accountKey { UserDefaults.standard.set(true, forKey: accountKey) }
         step = steps.count; finished = true; running = false
@@ -53,8 +57,8 @@ struct SetupJourneyView: View {
                         .symbolEffect(.bounce, value: journey.finished)
                     LoveEyebrow(text: "Euer Raum. Einmal richtig einrichten.")
                     Text(journey.finished ? "Bereit für euer Wir." : "Alles, was euch verbindet.")
-                        .font(.system(size: 32, weight: .medium, design: .serif)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("rj-setup-title")
-                    Text("RJ Love fragt die benötigten iPhone-Berechtigungen nacheinander ab und schaltet eure Freigaben ein: Standort, Aktivität, Schlaf, Vitalwerte und WLAN-Name. Süße Sprachnachrichten beim Öffnen und Fotowünsche mit sichtbarer Sofortaufnahme sind zunächst eingeschaltet. Unter „Mehr“ kannst du alles einzeln ausschalten.")
+                        .font(.system(size: 32, weight: .bold, design: .rounded)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("rj-setup-title")
+                    Text("RJ Love fragt die benötigten iPhone-Berechtigungen nacheinander ab und schaltet eure Freigaben ein: Standort, Aktivität, Schlaf, Vitalwerte und WLAN-Name. Süße Sprachnachrichten beim Öffnen und Fotowünsche mit sichtbarer Sofortaufnahme sind zunächst eingeschaltet. In deinem Profil kannst du alles einzeln ausschalten.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     VStack(spacing: 16) {
                         ForEach(Array(journey.steps.enumerated()), id: \.offset) { index, name in
@@ -67,6 +71,16 @@ struct SetupJourneyView: View {
                             }
                         }
                     }.loveCard()
+                    if !journey.finished {
+                        @Bindable var choices = app.setupJourney
+                        VStack(alignment: .leading, spacing: 14) {
+                            Toggle("Funk live empfangen", isOn: $choices.liveRadio)
+                            Text("Dein Gegenüber kann dich jederzeit ansprechen, auch wenn das iPhone gesperrt ist. Abschalten geht im Funk oder in den Ruhezeiten.").font(.footnote).foregroundStyle(.secondary)
+                            Divider()
+                            Toggle("Standort auch im Hintergrund", isOn: $choices.backgroundLocation)
+                            Text("Dein Gegenüber sieht Standort und Akku auch, wenn RJ Love nicht geöffnet ist.").font(.footnote).foregroundStyle(.secondary)
+                        }.disabled(journey.running).loveCard()
+                    }
                     Text("Ein Häkchen bedeutet: Schritt bearbeitet. Deine iOS-Entscheidung gilt; abgelehnte Zugriffe bleiben gesperrt. „Standort immer“ kann iOS später nochmals bestätigen lassen. Nahbereichssuche fragt erst, wenn beide Geräte die Suche starten; die Fotoauswahl erfolgt über Apples geschützten Bildwähler.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if journey.finished {

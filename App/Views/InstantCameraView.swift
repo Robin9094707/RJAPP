@@ -66,7 +66,7 @@ struct InstantCameraView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
-                Text(prompt).font(.system(size: 30, weight: .medium, design: .serif)).multilineTextAlignment(.center).accessibilityIdentifier("instant-prompt")
+                Text(prompt).font(.system(size: 30, weight: .bold, design: .rounded)).multilineTextAlignment(.center).accessibilityIdentifier("instant-prompt")
                 Text("Ein Foto nur für deinen Lieblingsmenschen").font(.subheadline).foregroundStyle(.secondary)
                 ZStack {
                     if let data = camera.photo, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit() }
@@ -203,7 +203,7 @@ struct InstantGalleryView:View {
     private var introduction:some View {
         VStack(alignment:.leading,spacing:16) {
             LoveEyebrow(text:"Echte Augenblicke. Unser kleines Leben.")
-            HStack{Text("Ein Tag. Ein Blick.\nGanz viel wir.").font(.system(size:33,weight:.medium,design:.serif));Spacer(minLength:0);Image(systemName:"camera.on.rectangle.fill").font(.system(size:46)).foregroundStyle(LovePalette.pink.gradient)}
+            HStack{Text("Ein Tag. Ein Blick.\nGanz viel wir.").font(.system(size:33,weight: .bold, design: .rounded));Spacer(minLength:0);Image(systemName:"camera.on.rectangle.fill").font(.system(size:46)).foregroundStyle(LovePalette.pink.gradient)}
             Text("Blättert durch eure Tage und findet das Lächeln dazwischen. Ein Fotowunsch öffnet beim Gegenüber die sichtbare Kamera, wenn die App geöffnet und die Funktion erlaubt ist.").font(.subheadline).foregroundStyle(.secondary)
             Button(sendingRequest ? "Wird gewünscht …":"Ein Foto wünschen",systemImage:"camera.badge.ellipsis"){creating=true}.disabled(sendingRequest || app.sendingPhotoRequest || app.outgoingPhotoRequest != nil || app.recallingPhotoRequest).buttonStyle(.borderedProminent).controlSize(.large)
             if sent,app.outgoingPhotoRequest != nil {Label("Fotowunsch gesendet",systemImage:"checkmark.circle.fill").foregroundStyle(.green).accessibilityIdentifier("photo-request-sent")}
@@ -212,7 +212,7 @@ struct InstantGalleryView:View {
     private func outgoingCard(_ request:SharedRecord)->some View {
         VStack(alignment:.leading,spacing:16){
             HStack(spacing:12){LoveIcon(symbol:"paperplane.fill",tint:LovePalette.violet);VStack(alignment:.leading,spacing:4){Text("Dein Fotowunsch wartet").font(.headline);Text("Bei "+(app.partner?.displayName ?? "deinem Lieblingsmenschen")).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"clock").foregroundStyle(LovePalette.violet)}
-            Text(request.payload.title ?? "Bitte lächeln").font(.system(.title3,design:.serif))
+            Text(request.payload.title ?? "Bitte lächeln").font(.system(.title3,design: .rounded).weight(.semibold))
             if let date=request.createdAt.rjDate{Text("Gesendet "+date.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)}
             Text("Ein Wunsch nach dem anderen. Sobald das Foto da ist, du zurückrufst oder der Wunsch nach 12 Stunden abläuft, kannst du einen neuen senden.").font(.subheadline).foregroundStyle(.secondary)
             if let expiry=request.createdAt.rjDate?.addingTimeInterval(12*3600) {Label("Läuft "+expiry.formatted(.relative(presentation:.named))+" ab",systemImage:"hourglass").font(.caption).foregroundStyle(.secondary)}
@@ -227,7 +227,7 @@ struct InstantGalleryView:View {
         VStack(alignment:.leading,spacing:14) {
             HStack{PartnerAvatar(name:photo.ownerID==app.me?.id ? app.me?.displayName ?? "Du":app.partner?.displayName ?? "Dein Lieblingsmensch",size:34);VStack(alignment:.leading){Text(photo.ownerID==app.me?.id ? "Dein Jetzt":"Ein Blick von "+(app.partner?.displayName ?? "deinem Lieblingsmenschen")).font(.subheadline.bold());if let date=JournalDates.date(photo){Text(date.formatted(date:.omitted,time:.shortened)).font(.caption).foregroundStyle(.secondary)}};Spacer();if photo.ownerID==app.me?.id{Menu{Button("Beschreiben",systemImage:"pencil"){editing=photo};Button("Foto zurückrufen",systemImage:"trash",role:.destructive){deleting=photo}}label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("BeReal verwalten")}}
             MediaAttachmentView(record:photo)
-            Text(photo.payload.caption?.isEmpty == false ? photo.payload.caption!:"Unser Jetzt").font(.system(.title3,design:.serif)).accessibilityIdentifier("instant-photo-caption")
+            Text(photo.payload.caption?.isEmpty == false ? photo.payload.caption!:"Unser Jetzt").font(.system(.title3,design: .rounded).weight(.semibold)).accessibilityIdentifier("instant-photo-caption")
             PhotoPlaceView(payload:photo.payload)
         }.loveCard()
     }

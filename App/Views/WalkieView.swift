@@ -1,88 +1,125 @@
 import SwiftUI
 
-/// "Funk": hold the big button, speak, let go. The other iPhone plays it out loud as soon as
-/// RJ Love is open and quiet mode is off. Works with any sideloaded build; no special entitlement.
+/// "Funk": hold the big button and speak. With live radio on, the other iPhone plays the voice at once,
+/// even when locked. Without it, the recording is delivered and plays when RJ Love is opened.
 struct WalkieView: View {
     @Environment(AppState.self) private var app
     @State private var walkie = WalkieService.shared
+    @State private var radio = RadioService.shared
+    @ObservedObject private var device = DeviceStatusService.shared
     @State private var holding = false
     @State private var cancelZone = false
-    @State private var deleting: WalkieMessage?
     private var partnerName: String { app.partner?.displayName ?? "Dein Lieblingsmensch" }
 
+    @State private var showingHistory = false
+    @State private var showingStyle = false
+    @State private var showingVolume = false
+    @State private var showingSounds = false
+    @State private var showingPause = false
+    @AppStorage("rjlove.radio-case") private var style = RadioCase.graphite
+    @AppStorage("rjlove.radio-activity") private var activity = true
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    header
-                    if walkie.messages.isEmpty {
-                        ContentUnavailableView("Noch kein Funk", systemImage: "antenna.radiowaves.left.and.right",
-                                               description: Text("Halte unten die Taste gedrückt und sag etwas Liebes. \(partnerName) hört es, sobald RJ Love offen ist."))
-                            .padding(.top, 30)
-                    }
-                    ForEach(walkie.messages) { message in
-                        WalkieBubble(message: message, mine: message.senderID == app.me?.id, partnerName: partnerName)
-                            .id(message.id)
-                            .contextMenu {
-                                Button("Abspielen", systemImage: "play.fill") { Task { await walkie.play(message) } }
-                                if message.senderID == app.me?.id {
-                                    Button("Für beide zurückrufen", systemImage: "trash", role: .destructive) { deleting = message }
-                                }
-                            }
-                    }
-                    Color.clear.frame(height: 1).id("bottom")
+        RadioBody(style: style, sending: talking) {
+            VStack(spacing: 14) {
+                HStack(spacing: 8) {
+                    LovePulseDot(color: stateColor)
+                    Text("RJ LOVE").font(.system(.caption, design: .rounded, weight: .heavy)).tracking(3)
+                    Spacer()
+                    Text(radio.enabled ? "LIVE" : "NACHRICHT").font(.system(.caption2, design: .rounded, weight: .heavy)).tracking(2).opacity(0.75)
+                }.foregroundStyle(style.ink).padding(.horizontal, 6)
+                RadioDisplay(partner: partnerName, state: displayState, detail: seenText, presence: app.partner?.presence,
+                             ownType: device.networkType, ownDetail: device.networkDetail,
+                             active: talking || radio.phase == .listening, sending: talking, lit: radio.enabled || walkie.connected,
+                             level: talking && radio.phase != .talking ? walkie.level : radio.level,
+                             seconds: radio.phase == .talking || radio.phase == .listening ? radio.seconds : walkie.recordDuration)
+                if radio.enabled { RadioGrille(level: radio.phase == .listening ? radio.level : 0, tint: LovePalette.pink).frame(minHeight: 26, maxHeight: .infinity) } else { enableCard }
+                HStack(spacing: 10) {
+                    RadioKey(title: "Verlauf", symbol: "list.bullet", style: style, badge: walkie.unheard.count) { showingHistory = true }.accessibilityIdentifier("radio-history")
+                    RadioKey(title: "Pause", symbol: "pause.fill", style: style, on: radio.server?.pause != nil) { showingPause = true }.accessibilityIdentifier("radio-pause")
+                    RadioKey(title: "Töne", symbol: "face.smiling.inverse", style: style) { showingSounds = true }.accessibilityIdentifier("radio-sounds")
+                    RadioKey(title: "Lautstärke", symbol: "speaker.wave.3.fill", style: style) { showingVolume = true }.accessibilityIdentifier("radio-volume")
+                    RadioKey(title: radio.enabled ? "An" : "Aus", symbol: "power", style: style, on: radio.enabled) { Haptics.impact(.medium); Task { await radio.setEnabled(!radio.enabled) } }
+                        .accessibilityLabel(radio.enabled ? "Live-Funk ausschalten" : "Live-Funk einschalten")
                 }
-                .padding(.horizontal, LoveMetrics.screenPadding).padding(.vertical, 12)
-                .frame(maxWidth: 680).frame(maxWidth: .infinity)
+                Text(statusLine).font(.footnote.weight(.semibold)).foregroundStyle(cancelZone ? AnyShapeStyle(Color.red) : AnyShapeStyle(style.ink.opacity(0.85)))
+                    .monospacedDigit().multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                talkButton
             }
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: walkie.messages.count) { _, _ in withAnimation(LoveMotion.gentle) { proxy.scrollTo("bottom", anchor: .bottom) } }
-            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { talkBar }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
+        .frame(maxWidth: 520).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LoveBackground())
         .navigationTitle("Funk")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Toggle("Live-Funk", systemImage: "antenna.radiowaves.left.and.right", isOn: Binding(get: { radio.enabled }, set: { value in Task { await radio.setEnabled(value) } }))
                     Toggle("Beim Öffnen automatisch abspielen", systemImage: "play.circle", isOn: Binding(get: { walkie.autoplay }, set: { walkie.autoplay = $0 }))
                     Toggle("Laut abspielen", systemImage: "speaker.wave.3.fill", isOn: Binding(get: { walkie.loud }, set: { walkie.loud = $0 }))
-                    Toggle("Funk-Klick beim Sprechen", systemImage: "waveform", isOn: Binding(get: { walkie.roger }, set: { walkie.roger = $0 }))
+                    Toggle("Funktöne", systemImage: "waveform", isOn: Binding(get: { RadioTones.shared.enabled }, set: { RadioTones.shared.enabled = $0 }))
+                    Toggle("Live-Aktivität beim Funken", systemImage: "platter.filled.top.iphone", isOn: $activity)
+                    Button("Funktöne und Aussehen", systemImage: "paintpalette") { showingStyle = true }
                 } label: { Image(systemName: "slider.horizontal.3") }
                 .accessibilityLabel("Funk einstellen")
             }
         }
-        .task { walkie.attach(app); walkie.refresh() }
-        .confirmationDialog("Funknachricht zurückrufen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Für beide zurückrufen", role: .destructive) { if let deleting { Task { await walkie.delete(deleting) } }; deleting = nil }
-            Button("Behalten", role: .cancel) { deleting = nil }
+        .sheet(isPresented: $showingHistory) { WalkieHistoryView(partnerName: partnerName).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showingStyle) { RadioStyleView() }
+        .sheet(isPresented: $showingVolume) { RadioVolumeView() }
+        .sheet(isPresented: $showingSounds) { RadioSoundsView() }
+        .sheet(isPresented: $showingPause) { RadioPauseView() }
+        .onChange(of: activity) { _, on in Task { await app.setRadioActivity(on) } }
+        .onAppear { radio.screenVisible = true }
+        .onDisappear { radio.screenVisible = false }
+        .task(id: app.phase == .authenticated) {
+            walkie.attach(app); walkie.refresh(); await radio.prepare(); await radio.refresh()
+            if radio.enabled, activity { await app.showRadioActivity() }
         }
+        .onChange(of: radio.enabled) { _, on in if on, activity { Task { await app.showRadioActivity() } } }
     }
 
-    private var header: some View {
+    private var enableCard: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                PartnerAvatar(name: partnerName, size: 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(partnerName).font(.headline)
-                    HStack(spacing: 6) {
-                        LovePulseDot(color: walkie.connected ? .green : .orange)
-                        Text(walkie.connected ? (partnerOnline ? "Gerade in RJ Love · hört sofort" : "Live verbunden") : "Verbinde …")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-                if app.myStatus?.isQuiet == true {
-                    Label("Ruhe", systemImage: "moon.fill").font(.caption.weight(.semibold)).foregroundStyle(LovePalette.violet)
-                        .padding(.horizontal, 10).padding(.vertical, 6).background(LovePalette.violet.opacity(0.12), in: Capsule())
-                }
-            }
-            Text(walkie.autoplay ? "Neue Nachrichten spielen laut, sobald die App offen ist – außer im Ruhemodus." : "Automatisches Abspielen ist aus. Tippe eine Nachricht an, um sie zu hören.")
-                .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Text("Live sprechen, auch wenn das iPhone gesperrt ist. iOS zeigt dabei eine Funk-Anzeige.").font(.footnote).foregroundStyle(style.ink.opacity(0.9)).multilineTextAlignment(.center)
+            Button { Task { await radio.setEnabled(true) } } label: { Text("Live-Funk einschalten").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("radio-enable")
+        }.frame(maxHeight: .infinity)
+    }
+    private var displayState: String {
+        if let pause = radio.server?.pause, !talking { return "Deine Funkpause bis " + JourneyText.time(pause) }
+        if app.myStatus?.isQuiet == true, !talking, radio.phase != .listening { return "Du bist im Ruhemodus" }
+        return stateText
+    }
+    private var seenText: String? {
+        guard let seen = (app.partner?.presence?.updatedAt ?? app.partner?.presence?.reportedAt)?.rjDate else { return nil }
+        return Date.now.timeIntervalSince(seen) < 60 ? "jetzt" : seen.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
+    }
+    private var stateColor: Color {
+        switch radio.phase {
+        case .talking, .listening: LovePalette.pink
+        case .ready: radio.server?.partnerJoined == true ? .green : .orange
+        case .connecting: .orange
+        case .off, .unavailable: walkie.connected ? .green : .orange
         }
-        .loveCard()
-        .padding(.bottom, 6)
+    }
+    private var stateText: String {
+        switch radio.phase {
+        case .talking: return "hört dich gerade"
+        case .listening: return "spricht gerade"
+        case .connecting: return "Kanal wird verbunden …"
+        case .ready:
+            guard let state = radio.server else { return "Server gerade nicht erreichbar" }
+            if !state.pushReady { return "Auf dem Server fehlt noch der Push-Schlüssel" }
+            if let pause = state.partnerPause { return "Funkpause bis " + JourneyText.time(pause) }
+            if state.partnerQuiet { return "ist gerade im Ruhemodus" }
+            return state.partnerJoined ? "ist auf Empfang" : "hat den Live-Funk aus"
+        case .off, .unavailable:
+            if !walkie.connected { return "Verbinde …" }
+            return partnerOnline ? "ist gerade in RJ Love" : "bekommt eine Sprachnachricht"
+        }
     }
 
     private var partnerOnline: Bool {
@@ -91,59 +128,56 @@ struct WalkieView: View {
         return Date.now.timeIntervalSince(seen) < 120
     }
 
-    private var talkBar: some View {
-        VStack(spacing: 10) {
-            if let error = walkie.error {
-                Text(error).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)
-                    .onTapGesture { walkie.error = nil }
-            }
-            Text(statusLine).font(.footnote.weight(.semibold)).foregroundStyle(cancelZone ? .red : .secondary)
-                .monospacedDigit().contentTransition(.numericText())
-            talkButton
-        }
-        .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 10)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
-    }
-
     private var statusLine: String {
+        if let error = radio.error ?? walkie.error { return error }
         if walkie.sending { return "Wird gefunkt …" }
-        if walkie.recording {
-            if cancelZone { return "Loslassen zum Verwerfen" }
-            let seconds = Int(walkie.recordDuration)
-            return String(format: "%d:%02d · nach oben ziehen zum Abbrechen", seconds / 60, seconds % 60)
+        if !talking, radio.enabled, app.partner?.presence?.permissions?.radio == false { return "\(partnerName) hat den Live-Funk ausgeschaltet. Dein Funkspruch kommt als Mitteilung an." }
+        if !talking, radio.server?.partnerPause != nil, let words = radio.server?.partnerPauseMessage, !words.isEmpty { return "„" + words + "“" }
+        if radio.sendingSound { return "Ton wird gefunkt …" }
+        if !talking, let notice = radio.notice { return notice }
+        if talking {
+            if cancelZone { return radio.phase == .talking ? "Loslassen: wird nicht gespeichert" : "Loslassen zum Verwerfen" }
+            return "Nach oben ziehen zum Abbrechen"
         }
         return "Gedrückt halten und sprechen"
     }
 
+    private var talking: Bool { radio.phase == .talking || walkie.recording }
+    private func begin() async {
+        if radio.canTalk { radio.startTalking() } else { await walkie.beginRecording() }
+    }
+    private func end(discarding: Bool = false) async {
+        radio.stopTalking(discarding: discarding)
+        guard walkie.recording else { return }
+        if discarding { walkie.cancelRecording() } else { await walkie.finishRecording() }
+    }
     private var talkButton: some View {
-        let active = walkie.recording
+        let active = talking
         return ZStack {
-            Circle().fill(LovePalette.pink.opacity(0.18))
+            Circle().fill(.black.opacity(0.4)).frame(width: 128, height: 128)
+            VoiceRings(active: active, level: radio.phase == .talking ? radio.level : walkie.level, tint: cancelZone ? .red : LovePalette.pink, size: 112)
+            Circle().fill(cancelZone ? AnyShapeStyle(Color.red) : AnyShapeStyle(LovePalette.heart))
+                .overlay { Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.6), .black.opacity(0.25)], startPoint: .top, endPoint: .bottom), lineWidth: 3) }
+                .overlay { VStack(spacing: 5) {
+                    Image(systemName: active ? "waveform" : "mic.fill").font(.system(size: 34, weight: .semibold)).contentTransition(.symbolEffect(.replace))
+                    Text("PTT").font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(2)
+                }.foregroundStyle(.white) }
                 .frame(width: 112, height: 112)
-                .scaleEffect(active ? 1 + walkie.level * 0.35 : 1)
-                .animation(.easeOut(duration: 0.08), value: walkie.level)
-            Image(systemName: active ? "waveform" : "mic.fill")
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 88, height: 88)
-                .background(Circle().fill(cancelZone ? AnyShapeStyle(Color.red) : AnyShapeStyle(LovePalette.heart)))
-                .glassEffect(.regular.tint(LovePalette.pink.opacity(0.25)).interactive(), in: Circle())
-                .shadow(color: LovePalette.pink.opacity(0.35), radius: active ? 18 : 10, y: 6)
-                .scaleEffect(holding ? 0.94 : 1)
+                .shadow(color: active ? LovePalette.pink.opacity(0.6) : .black.opacity(0.4), radius: active ? 18 : 6, y: holding ? 1 : 5)
+                .scaleEffect(holding ? 0.95 : 1)
                 .animation(LoveMotion.snappy, value: holding)
         }
-        .frame(height: 118)
+        .frame(height: 132)
         .contentShape(Circle())
         .opacity(walkie.sending ? 0.5 : 1)
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
                     if !holding {
-                        holding = true; cancelZone = false
+                        holding = true; cancelZone = false; radio.error = nil; walkie.error = nil; Haptics.impact(.rigid)
                         Task {
-                            await walkie.beginRecording()
-                            if !holding { await walkie.finishRecording() }
+                            await begin()
+                            if !holding { await end() }
                         }
                     }
                     let shouldCancel = value.translation.height < -90
@@ -151,18 +185,59 @@ struct WalkieView: View {
                 }
                 .onEnded { _ in
                     holding = false
-                    if cancelZone { walkie.cancelRecording(); cancelZone = false }
-                    else if walkie.recording { Task { await walkie.finishRecording() } }
+                    let discarding = cancelZone; cancelZone = false
+                    Task { await end(discarding: discarding) }
                 }
         )
         .disabled(walkie.sending)
         .accessibilityElement()
-        .accessibilityLabel(active ? "Aufnahme läuft. Doppeltippen zum Senden" : "Funk aufnehmen")
+        .accessibilityLabel(active ? "Du sprichst. Doppeltippen zum Beenden" : "Funken")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
-            Task { if walkie.recording { await walkie.finishRecording() } else { await walkie.beginRecording() } }
+            Task { if talking { await end() } else { await begin() } }
         }
         .accessibilityIdentifier("walkie-talk")
+    }
+}
+
+/// Everything that was said, with playback and recall.
+struct WalkieHistoryView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var walkie = WalkieService.shared
+    @State private var deleting: WalkieMessage?
+    let partnerName: String
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        if walkie.messages.isEmpty {
+                            ContentUnavailableView("Noch kein Funk", systemImage: "antenna.radiowaves.left.and.right", description: Text("Halte die Taste am Funkgerät gedrückt und sag etwas Liebes.")).padding(.top, 30)
+                        }
+                        ForEach(walkie.messages) { message in
+                            WalkieBubble(message: message, mine: message.senderID == app.me?.id, partnerName: partnerName)
+                                .id(message.id)
+                                .contextMenu {
+                                    Button("Abspielen", systemImage: "play.fill") { Task { await walkie.play(message) } }
+                                    if message.senderID == app.me?.id {
+                                        Button("Für beide zurückrufen", systemImage: "trash", role: .destructive) { deleting = message }
+                                    }
+                                }
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
+                    }.padding(.horizontal, LoveMetrics.screenPadding).padding(.vertical, 12)
+                }
+                .onChange(of: walkie.messages.count) { _, _ in withAnimation(LoveMotion.gentle) { proxy.scrollTo("bottom", anchor: .bottom) } }
+                .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .navigationTitle("Funkverlauf").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .confirmationDialog("Funknachricht zurückrufen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Für beide zurückrufen", role: .destructive) { if let deleting { Task { await walkie.delete(deleting) } }; deleting = nil }
+                Button("Behalten", role: .cancel) { deleting = nil }
+            }
+        }
     }
 }
 
@@ -283,6 +358,6 @@ struct WalkieHomeCard: View {
         if let last = walkie.messages.last, let date = last.createdAt.rjDate {
             return (last.senderID == app.me?.id ? "Du hast gefunkt · " : "Zuletzt gehört · ") + date.formatted(.relative(presentation: .named))
         }
-        return "Gedrückt halten, sprechen, loslassen – wird laut abgespielt"
+        return RadioService.shared.enabled ? "Live-Funk ist an" : "Gedrückt halten und sprechen"
     }
 }

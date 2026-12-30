@@ -45,14 +45,22 @@ struct MessengerView: View {
         conversation
             .background { ChatBackdrop(theme: store.theme).ignoresSafeArea() }
             .overlay { if model.menu { Color.black.opacity(0.08).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.28)) { model.menu = false } }.transition(.opacity).accessibilityHidden(true) } }
+            .overlay { if model.hovering { ChatDropHint(tint: store.theme.tint).transition(.opacity.combined(with: .scale(scale: 0.97))) } }
             .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.horizontal, 12).padding(.bottom, 4).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
             .safeAreaBar(edge: .bottom, spacing: 0) { ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send).offset(y: min(0, hop)) }  // never behind a taller keyboard, not even for a moment
-            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; app.open(.partner) }; AvatarSuggestionCard(compact: true); pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
+            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; app.open(.partner) }.frame(maxWidth: .infinity).overlay(alignment: .topLeading) { ChatStatusButton { focused = false; app.open(.status) }.padding(.leading, 20).offset(y: 56) }; ChatCalmLine { model.urgent = true; Task { try? await Task.sleep(for: .milliseconds(450)); focused = true } }; AvatarSuggestionCard(compact: true); pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
             .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "") { store.effect = nil }.id(effect.id) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
     }
     private var asking: some View {
         layers
+            #if DEBUG
+            .overlay { if ProcessInfo.processInfo.arguments.contains("--drag-source") { ChatDropSource() } }
+            #endif
+            .animation(.spring(duration: 0.3), value: model.hovering)
+            .onDrop(of: ChatDrop.types, isTargeted: Binding(get: { model.hovering }, set: { model.hovering = $0 })) { providers in
+                model.take(providers) { words in text += (text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " ") + words }; return true
+            }
             .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { focused = false; app.open(.profile) } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Mein Profil und Einstellungen").accessibilityIdentifier("chat-profile") }
@@ -82,6 +90,12 @@ struct MessengerView: View {
             .task { await preview() }
             #endif
             .task(id: phase) { if phase == .active { await store.readThrough() } }
+            // Opened from the Home Screen: what is on the screen now needs no notification any more.
+            .task(id: phase == .active && app.path.isEmpty) {
+                guard phase == .active, app.path.isEmpty else { return }
+                try? await Task.sleep(for: .seconds(1.5)); await store.refresh()
+                if !Task.isCancelled, store.isVisible, !store.hasNewer { await AppDelegate.clearRead(before: .now) }
+            }
             .onChange(of: text) { _, value in if !value.isEmpty { store.type() } else { store.stopTyping() } }
     }
 

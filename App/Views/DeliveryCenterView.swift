@@ -175,7 +175,7 @@ struct DeliveryCenterView: View {
         if off("Ton") { reasons.append(Reason(id: "Töne sind in iOS aus", detail: "Schalte dort bei RJ Love „Töne“ ein.", button: "In iOS öffnen", act: phone)) }
         if off("Zustellung") { reasons.append(Reason(id: "Mitteilungen werden gesammelt", detail: "Stelle dort „Sofort zustellen“ ein.", button: "In iOS öffnen", act: phone)) }
         if let style = settings.messageAlert, style != "sound" { reasons.append(Reason(id: style == "silent" ? "Hier ist „Still“ gewählt" : "Hier ist „Nur Vibration“ gewählt", detail: "Deshalb klingt nichts.", button: "Ton einschalten") { settings.messageAlert = "sound" }) }
-        if settings.breakFocus == false { reasons.append(Reason(id: "Ein Fokus kann den Ton schlucken", detail: "Dann klingen nur wichtige Nachrichten.", button: "Immer mit Ton") { settings.breakFocus = true }) }
+        if settings.breakFocus == false, FocusService.shared.focused == true { reasons.append(Reason(id: "Ein Fokus kann den Ton schlucken", detail: "Dann klingen nur wichtige Nachrichten.", button: "Immer mit Ton") { settings.breakFocus = true }) }
         else if settings.breakFocus == true, off("Trotz Fokus") { reasons.append(Reason(id: "„Dringliche Mitteilungen“ sind in iOS aus", detail: "Ohne sie bleibt es bei einem Fokus still.", button: "In iOS öffnen", act: phone)) }
         if let quiet = status?.quiet, quiet.active { reasons.append(Reason(id: "Deine Ruhezeit läuft gerade", detail: quiet.label + (quiet.until?.rjDate.map { ", bis " + $0.formatted(date: .omitted, time: .shortened) } ?? "") + ". Solange kommt alles ohne Ton.", button: "") {}) }
         else if settings.quietSchedules.contains(where: \.enabled) { reasons.append(Reason(id: "Du hast eine Ruhezeit eingetragen", detail: "In dieser Zeit kommt alles ohne Ton. Ändern kannst du sie weiter unten.", button: "") {}) }
@@ -195,8 +195,9 @@ struct DeliveryCenterView: View {
     @ViewBuilder private var focusSettings: some View {
         if let breaks = settings.breakFocus, settings.provider == "apns" {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(isOn: Binding(get: { breaks }, set: { settings.breakFocus = $0 })) { Label("Immer mit Ton, auch bei Fokus", systemImage: "bell.and.waves.left.and.right.fill").font(.headline) }.accessibilityIdentifier("push-break-focus")
-                Text(breaks ? "Jede Nachricht kommt so an wie eine wichtige, auch bei „Nicht stören“. In iOS muss dafür „Dringliche Mitteilungen“ an sein. Deine eigenen Ruhezeiten unten bleiben still." : "Bei Fokus bleibt es ruhig. Nur Weckrufe und als wichtig markierte Nachrichten kommen durch.").font(.footnote).foregroundStyle(.secondary)
+                Label("Wenn dein Fokus an ist", systemImage: "moon.fill").font(.headline)
+                ReachPicker(all: Binding(get: { breaks }, set: { settings.breakFocus = $0 })).accessibilityIdentifier("push-break-focus")
+                Text(ReachPicker.words(breaks)).font(.footnote).foregroundStyle(.secondary)
                 Text("Gilt nur für dein iPhone.").font(.footnote).foregroundStyle(.secondary)
             }.loveCard()
         }
@@ -219,8 +220,8 @@ struct DeliveryCenterView: View {
             Toggle("Wichtige Nachrichten trotzdem zustellen", isOn: Binding(get: { settings.urgentBreaksQuiet ?? true }, set: { settings.urgentBreaksQuiet = $0 }))
             if let wakes = settings.quietWakesScreen { Toggle("Display trotzdem kurz einschalten", isOn: Binding(get: { wakes }, set: { settings.quietWakesScreen = $0 })) }
             Text("Während deiner Ruhezeit gehen keine kritischen Hinweise oder Weckrufe raus. Laufende Wiederholungen enden. Normale Nachrichten kommen ohne Ton. Der manuelle Nicht-stören-Status sperrt zusätzlich normale Hinweise.").font(.footnote).foregroundStyle(.secondary)
-            ForEach($settings.quietSchedules) { $schedule in
-                QuietScheduleEditor(schedule: $schedule)
+            ForEach(settings.quietSchedules) { schedule in
+                QuietScheduleEditor(schedule: $settings.quietSchedules.element(schedule))
                 Button("Ruheplan entfernen", role: .destructive) { settings.quietSchedules.removeAll { $0.id == schedule.id } }.font(.caption)
                 Divider()
             }

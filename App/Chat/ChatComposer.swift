@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// Everything that belongs to the message being written.
 @MainActor @Observable final class ChatDraftModel {
     var drafts: [ChatDraft] = []
+    /// Something from another app is held over the text field or the conversation.
+    var hovering = false
     var preparing = 0
     var reply: ChatMessage?
     var editing: ChatMessage?
@@ -44,6 +46,7 @@ struct ChatComposer: View {
     @Environment(AppState.self) private var app
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
     private var recording: Bool { voice.active }
+    private func add(_ words: String) { text += (text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " ") + words }
     private var ready: Bool { model.preparing == 0 && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.drafts.isEmpty) && text.count <= 4000 }
 
     var body: some View {
@@ -95,7 +98,7 @@ struct ChatComposer: View {
     private func togglePlus() { withAnimation(.spring(duration: 0.38, bounce: 0.22)) { model.menu.toggle() }; if model.menu { focused = false }; Haptics.impact(.light) }
     private var field: some View {
         HStack(alignment: .bottom, spacing: 2) {
-            ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint) { model.drafts.append($0) }.transaction { $0.animation = nil }.padding(.leading, 9)
+            ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint, received: { model.drafts.append($0) }, dropped: { model.take($0, words: add) }, hovering: { model.hovering = $0 }).transaction { $0.animation = nil }.padding(.leading, 9)
             if focused, text.isEmpty { Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width: 34, height: 40) }.buttonStyle(.plain).accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").transition(.opacity) }
             if model.dictating { ProgressView().frame(width: 36, height: 40).accessibilityLabel("Wird in Text umgewandelt") }
             else if app.features?.speechReady == true, text.isEmpty, model.editing == nil { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }

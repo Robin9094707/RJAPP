@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.0.1"
+APP_VERSION = "13.0.3"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -1063,14 +1063,14 @@ class NotificationHub:
         legacy = self.app.config.get("ntfy", {})
         default = {"provider": "bark", "bark_device_key": "", "ntfy_server_url": legacy.get("server_url", "https://ntfy.sh"),
                    "ntfy_topic": legacy.get("topics", {}).get(user_id) or "rjlove_" + secrets.token_urlsafe(24),
-                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True, "quiet_wakes_screen": True, "message_alert": "sound", "break_focus": True,
+                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True, "quiet_wakes_screen": True, "message_alert": "sound", "break_focus": False,
                    "sound": "alarm", "volume": 10, "repeat_limit_minutes": 0, "quiet_schedules": [], "integration_secret": secrets.token_urlsafe(24)}
         # Serialize creation so a generated private ntfy topic remains stable.
         with self.lock, self.app.database.connect() as db:
             row = db.execute("SELECT payload FROM notification_settings WHERE user_id=?", (user_id,)).fetchone()
             if row:
                 stored = json.loads(row[0])
-                # Until 13.0.0 "off" was only the default nobody had chosen. Since then ordinary messages ring like important ones, unless somebody switches it off.
+                # Only what somebody chose counts, not the default of an older version. Since 13.0.3 ordinary messages respect a Focus again.
                 if not stored.get("focus_chosen"): stored.pop("break_focus", None)
                 default.update(stored)
             else:
@@ -1104,6 +1104,11 @@ class NotificationHub:
             if deadline and deadline > now:
                 return {"active": True, "label": status.get("status_message") or "Ruhezeit", "until": deadline.isoformat()}
         settings = self.settings(user_id)
+        # A quiet time set by hand for once. Like a plan it delivers ordinary messages, only without sound.
+        once = parse_iso(settings.get("quiet_once_until"))
+        if once and once > now:
+            return {"active": True, "label": settings.get("quiet_once_label") or "Ruhezeit", "until": once.isoformat()}
+        skipped = parse_iso(settings.get("quiet_skip_until"))
         for schedule in settings["quiet_schedules"]:
             if not schedule["enabled"]:
                 continue
@@ -1117,8 +1122,39 @@ class NotificationHub:
             if inside and anchor.weekday() in schedule["days"]:
                 end_day = anchor + dt.timedelta(days=1 if overnight else 0)
                 until = dt.datetime.combine(end_day, dt.time(end // 60, end % 60), ZoneInfo(schedule["timezone"]))
+                if skipped and until <= skipped: continue  # switched off for this one time
                 return {"active": True, "label": schedule["label"] or "Schläft gerade", "until": until.astimezone(dt.timezone.utc).isoformat()}
         return {"active": False, "label": "Erreichbar", "until": None}
+
+    def change_quiet(self, user_id, until=None):
+        """Ends the running quiet time, or lets it end at another time. The plans themselves stay: tomorrow they count again."""
+        now = utc_now()
+        if until is not None and not now < until <= now + dt.timedelta(hours=24, seconds=30):
+            raise APIError(400, "invalid_quiet_until", "Eine Ruhezeit dauert höchstens 24 Stunden.")
+        with self.lock:
+            label = self.quiet(user_id, now)["label"] if self.quiet(user_id, now)["active"] else ""
+            with self.app.database.connect() as db:
+                row = db.execute("SELECT payload FROM user_status WHERE user_id=?", (user_id,)).fetchone()
+                if row:
+                    status = json.loads(row[0])
+                    if (parse_iso(status.get("dnd_until")) or now) > now:
+                        # A radio break chosen together with it belongs to it.
+                        if status.get("radio_pause_until") == status["dnd_until"]: status.pop("radio_pause_until"); status.pop("radio_pause_message", None)
+                        status["dnd_until"] = ""
+                        db.execute("UPDATE user_status SET payload=? WHERE user_id=?", (json.dumps(status), user_id))
+            def keep(**values):
+                with self.app.database.connect() as db:
+                    settings = json.loads(db.execute("SELECT payload FROM notification_settings WHERE user_id=?", (user_id,)).fetchone()[0])
+                    db.execute("UPDATE notification_settings SET payload=? WHERE user_id=?", (json.dumps(settings | values), user_id))
+            self.settings(user_id)
+            keep(quiet_once_until="", quiet_once_label="")
+            for _ in range(20):  # several plans may overlap
+                running = self.quiet(user_id, now)
+                if not running["active"]: break
+                keep(quiet_skip_until=running["until"])
+            if until is not None: keep(quiet_once_until=until.isoformat(), quiet_once_label=label)
+        self.wake.set()
+        return self.quiet(user_id)
 
     def last_push(self, user_id):
         """Whether this person can be reached at all, and what Apple said last."""
@@ -1167,6 +1203,10 @@ class NotificationHub:
             raise APIError(400, "invalid_push_settings", "Unbekannte Push-Einstellung.")
         value = current | data
         value["integration_secret"] = current["integration_secret"]
+        for key in ("quiet_once_until", "quiet_once_label", "quiet_skip_until"):
+            if key in current: value[key] = current[key]
+        # A changed plan counts at once, also when tonight had been switched off.
+        if value["quiet_schedules"] != current["quiet_schedules"]: value.pop("quiet_skip_until", None)
         if "break_focus" in data and data["break_focus"] != current["break_focus"]: value["focus_chosen"] = True
         if value["provider"] not in {"apns", "bark", "ntfy"}:
             raise APIError(400, "invalid_provider", "Bitte RJ Love, Bark oder ntfy auswählen.")
@@ -3371,6 +3411,12 @@ class RJLoveApplication:
             presences.setdefault(row["user_id"],{}).update(status)
         return presences
 
+    def add_quiet(self, presences: dict[str, Any]) -> None:
+        """Both see a running quiet time, no matter whether a plan or a hand started it."""
+        for user in self.config["users"]:
+            quiet = self.notification_hub.quiet(user["id"])
+            if quiet["active"]: presences.setdefault(user["id"], {})["quiet"] = {"label": quiet["label"], "until": quiet["until"]}
+
     def bootstrap(self, user_id: str, compact_media=False, modern_chat=False) -> dict[str, Any]:
         day = self.local_day()
         self.expire_photo_requests()
@@ -3429,6 +3475,7 @@ class RJLoveApplication:
         user = self.user_by_id(user_id)
         assert user is not None
         self._mark_quiet_wakes(user_id, commands)
+        self.add_quiet(presences)
         return {
             "server_time": iso_now(),
             "local_day": day,
@@ -3455,7 +3502,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -5831,6 +5878,14 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if len(parts)==4 and parts[:2]==["v1","farts"] and parts[3]=="comments":
                 self._add_fart_comment(user_id,parts[2])
                 return
+            if path == "/v1/quiet":
+                raw = self.read_json().get("until")
+                until = parse_iso(raw) if raw else None
+                if raw and until is None: raise APIError(400, "invalid_quiet_until", "Uhrzeit ungültig.")
+                state = self.app.notification_hub.change_quiet(user_id, until)
+                with self.app.presence_condition: self.app.presence_condition.notify_all()
+                self.app.push_live_updates()
+                self.send_json(200, {"quiet": state}); return
             if path == "/v1/status":
                 self._save_status(user_id)
                 return
@@ -6595,7 +6650,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 if not after or (row and row["updated_at"] != after) or remaining <= 0: break
                 self.app.presence_condition.wait(min(5, remaining))
         with self.app.database.connect() as db:
-            presence = self.app.presences(db).get(partner)
+            presences = self.app.presences(db)
+        self.app.add_quiet(presences); presence = presences.get(partner)
         self.send_json(200, {"presence": presence, "cursor": row["updated_at"] if row else None, "live_until": live})
 
     @staticmethod

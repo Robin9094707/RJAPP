@@ -19,28 +19,28 @@ struct HomeEditorView: View {
                     }
                 }
                 Section {
-                    ForEach($draft.shortcuts) { $shortcut in
+                    ForEach(draft.shortcuts) { item in let shortcut = $draft.shortcuts.element(item)
                         VStack(alignment:.leading,spacing:8){
-                            TextField("Name des Buttons",text:$shortcut.title).accessibilityIdentifier("shortcut-title-"+shortcut.id)
-                            Picker("Öffnet",selection:$shortcut.action){ForEach(HomeQuickAction.allCases){action in Label(action.title,systemImage:action.symbol).tag(action)}}
+                            TextField("Name des Buttons",text:shortcut.title).accessibilityIdentifier("shortcut-title-"+item.id)
+                            Picker("Öffnet",selection:shortcut.action){ForEach(HomeQuickAction.allCases){action in Label(action.title,systemImage:action.symbol).tag(action)}}
                         }.padding(.vertical,4)
                     }.onMove{draft.shortcuts.move(fromOffsets:$0,toOffset:$1)}.onDelete{draft.shortcuts.remove(atOffsets:$0)}
                     if draft.shortcuts.count<12 {Menu("Schnellzugriff hinzufügen",systemImage:"plus.circle"){ForEach(HomeQuickAction.allCases){action in Button(action.title,systemImage:action.symbol){draft.shortcuts.append(HomeShortcut(action:action))}}}}
                 } header:{Text("Kleine Schnellzugriffe")} footer:{Text("Bis zu zwölf Buttons direkt oben auf deiner Übersicht. Namen frei ändern, verschieben oder entfernen. Jeder von euch hat seine eigene Auswahl.")}
                 Section {
-                    ForEach($draft.actions) { $shortcut in
+                    ForEach(draft.actions) { item in let shortcut = $draft.actions.element(item)
                         VStack(alignment:.leading,spacing:8) {
-                            TextField("Name des Buttons",text:$shortcut.title)
-                            Picker("Öffnet",selection:$shortcut.action) {ForEach(HomeQuickAction.allCases) {action in Label(action.title,systemImage:action.symbol).tag(action)}}
+                            TextField("Name des Buttons",text:shortcut.title)
+                            Picker("Öffnet",selection:shortcut.action) {ForEach(HomeQuickAction.allCases) {action in Label(action.title,systemImage:action.symbol).tag(action)}}
                         }
                     }.onMove {draft.actions.move(fromOffsets:$0,toOffset:$1)}.onDelete {draft.actions.remove(atOffsets:$0)}
                     if draft.actions.count < 12 {Menu("Schnellaktion hinzufügen",systemImage:"plus.circle") {ForEach(HomeQuickAction.allCases) {action in Button(action.title,systemImage:action.symbol) {draft.actions.append(HomeShortcut(action:action))}}}}
                 } header:{Text("Buttons in der Schnellaktionen-Karte")} footer:{Text("Auch die bisherigen vier festen Aktionen sind jetzt frei bearbeitbar. Die gesamte Karte lässt sich unten entfernen oder verschieben.")}
                 Section {
-                    ForEach($draft.cards) { $card in
+                    ForEach(draft.cards) { card in
                         VStack(alignment: .leading, spacing: 10) {
                             Label(card.kind.title, systemImage: card.kind.symbol).font(.headline)
-                            Picker("Größe für \(card.kind.title)", selection: $card.size) {
+                            Picker("Größe für \(card.kind.title)", selection: $draft.cards.element(card).size) {
                                 Text("Kompakt").tag(HomeCardSize.compact)
                                 Text("Groß").tag(HomeCardSize.large)
                             }.pickerStyle(.segmented)

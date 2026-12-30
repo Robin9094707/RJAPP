@@ -1237,6 +1237,9 @@ extension AppState {
         presence.updatedAt = Date.now.rjISO8601; presence.healthUpdatedAt = Date.now.rjISO8601
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
         if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
+        if ProcessInfo.processInfo.arguments.contains("--focus") { presence.focused = true }
+        if ProcessInfo.processInfo.arguments.contains("--quiet") { presence.quiet = .init(label: "Ich schlafe gerade 😴", until: Date.now.addingTimeInterval(19000).rjISO8601) }
+        if ProcessInfo.processInfo.arguments.contains("--my-quiet") { var mine = myStatus ?? PresencePayload(); mine.quiet = .init(label: "Ruhezeit", until: Date.now.addingTimeInterval(22000).rjISO8601); mine.statusMessage = "😴 Schlafe gerade"; myStatus = mine }
         partners = [PartnerSnapshot(id: "partner", displayName: ProcessInfo.processInfo.arguments.contains("--long-name") ? "Allerliebster Sonnenschein Maximiliane" : "Sonne", accent: "pink", storageLimitMB: 0, presence: presence)]
         if ProcessInfo.processInfo.arguments.contains("--ui-test-server") {
             Task { if let value = try? await api.preferences() { applyPreferences(value) } }

@@ -113,6 +113,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    /// Whoever opens the app and looks at the chat has read what is shown there, also without touching a notification.
+    /// Whatever still waits for an answer stays: alarms, reminders, photo wishes, suggested pictures and updates.
+    static func clearRead(before opened: Date) async {
+        let center = UNUserNotificationCenter.current(), waiting: Set<String> = ["wake_request", "wake", "love_alarm", "reminder_due", "reminder_notice", "record_photo_request", "photo_request_nudge", "avatar_suggested", "app_update"]
+        let read = await center.deliveredNotifications().filter { note in
+            let content = note.request.content
+            guard note.request.trigger is UNPushNotificationTrigger, note.date <= opened, content.categoryIdentifier != "RJ_WAKE", let kind = content.userInfo["rj_event_kind"] as? String else { return false }
+            return !waiting.contains(kind)
+        }
+        if !read.isEmpty { center.removeDeliveredNotifications(withIdentifiers: read.map(\.request.identifier)) }
+    }
+
     /// Newer kinds open their own screen; everything else follows the address the server sent.
     static func destination(_ info: [AnyHashable: Any]) -> URL? {
         switch info["rj_event_kind"] as? String {

@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.0.2)
+# RJ Love – Datenschutz und Datenflüsse (App 13.0.3)
+
+**Neu in 13.0.3:** Läuft eine Ruhezeit, auch eine feste, sieht der andere, bis wann sie geht. Ob ein iPhone-Fokus an ist, wird nur gezeigt, wenn ihr es in iOS erlaubt habt; das lässt sich unter „Ruhe & Fokus“ abschalten. Welcher Fokus es ist, erfährt niemand.
 
 **Neu in 13.0.1:** Profilbilder, Vorschläge dafür und Themen an Nachrichten liegen nur auf eurem Server und sind nur für euch beide sichtbar. Während des Sendens erfährt der andere, ob es ein Foto, ein Video oder eine Datei ist, aber nicht den Inhalt. Sonne und Mond am Profilbild berechnet das iPhone selbst; dafür wird kein Standort gesendet.
 

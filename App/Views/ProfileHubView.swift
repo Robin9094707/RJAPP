@@ -32,7 +32,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(app.me?.displayName ?? "Dein Profil").font(.title2.weight(.semibold)).foregroundStyle(Color.primary)
                         Text(app.myStatus?.visibleStatus ?? "Status und Ruhe").font(.subheadline).foregroundStyle(Color.secondary).lineLimit(2).multilineTextAlignment(.leading)
-                        if app.myStatus?.isQuiet == true { Label("Gerade in Ruhe", systemImage: "moon.fill").font(.caption.weight(.semibold)).foregroundStyle(LovePalette.violet) }
+                        if let rest = app.myStatus?.rest { Label("Ruhe bis " + CalmText.clock(rest.until), systemImage: "moon.fill").font(.caption.weight(.semibold)).foregroundStyle(LovePalette.violet) }
                     }
                     Spacer(minLength: 0); Text("Ändern").font(.subheadline).foregroundStyle(LovePalette.pink)
                 }.contentShape(Rectangle())

@@ -189,7 +189,7 @@ struct PartnerPhoneFacts: View {
             case 2: fact(presence.audio?.title ?? "–", "Ton", presence.audio?.symbol ?? "speaker.wave.2.fill", LovePalette.violet)
             case 3: fact(presence.music?.title ?? "Keine Musik", "Musik", "music.note", LovePalette.pink)
             case 4: fact(presence.focused.map { $0 ? "An" : "Aus" } ?? "Nicht geteilt", "Fokus", "moon.fill", LovePalette.violet)
-            default: fact(presence.isQuiet || presence.permissions?.notifications == false ? "Stumm" : "An", "Mitteilungen", presence.isQuiet ? "bell.slash.fill" : "bell.fill", .orange)
+            default: fact(presence.rest != nil || presence.permissions?.notifications == false ? "Stumm" : "An", "Mitteilungen", presence.rest != nil ? "bell.slash.fill" : "bell.fill", .orange)
             }
         }
     }

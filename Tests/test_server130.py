@@ -46,6 +46,32 @@ class Server130Tests(unittest.TestCase):
             self.assertEqual(sent['message']['payload']['effect'], effect)
         self.assertEqual(self.error('/v1/chat/messages', 0, 'POST', {'id': new(), 'text': 'Schau', 'effect': 'erdbeben'}), 400)
 
+    def test_a_running_quiet_plan_is_seen_by_both_and_can_be_changed_for_once(self):
+        import datetime as dt
+        hub = self.app.notification_hub; now = server.utc_now().replace(microsecond=0)
+        clock = lambda hours: (now + dt.timedelta(hours=hours)).strftime('%H:%M')
+        plan = {'id': 'a', 'enabled': True, 'label': 'Schlafe', 'start': clock(-2), 'end': clock(3), 'days': list(range(7)), 'timezone': 'UTC'}
+        me = lambda: (self.call('/v1/bootstrap', 0).get('my_presence') or {}).get('quiet')
+        other = lambda: (self.call('/v1/bootstrap', 1)['partners'][0]['presence'] or {}).get('quiet')
+        self.assertIsNone(me()); user = self.call('/v1/bootstrap', 0)['me']['id']
+        hub.save(user, {'quiet_schedules': [plan, plan | {'id': 'b', 'end': clock(4)}]})
+        self.assertEqual(me()['label'], 'Schlafe'); self.assertEqual(me(), other())
+        # Off for this one time, both overlapping plans; tomorrow it counts again and the plan itself is untouched.
+        self.assertFalse(self.call('/v1/quiet', 0, 'POST', {'until': ''})['quiet']['active']); self.assertIsNone(other())
+        self.assertTrue(hub.quiet(user, now + dt.timedelta(hours=24))['active'])
+        self.assertEqual(len(hub.settings(user)['quiet_schedules']), 2)
+        # Another end for once, shorter than the plan.
+        end = now + dt.timedelta(minutes=30)
+        self.assertTrue(self.call('/v1/quiet', 0, 'POST', {'until': end.isoformat()})['quiet']['active'])
+        self.assertEqual(server.parse_iso(other()['until']), end); self.assertFalse(hub.quiet(user, end + dt.timedelta(minutes=1))['active'])
+        self.assertEqual(self.error('/v1/quiet', 0, 'POST', {'until': (now + dt.timedelta(hours=30)).isoformat()}), 400)
+        # "Do not disturb" from the status ends the same way, the words stay.
+        self.call('/v1/status', 0, 'POST', {'status_message': 'Kino', 'dnd_until': (now + dt.timedelta(hours=2)).isoformat()}); self.assertEqual(other()['label'], 'Kino')
+        self.assertFalse(self.call('/v1/quiet', 0, 'POST', {'until': ''})['quiet']['active'])
+        self.assertEqual(self.call('/v1/bootstrap', 0)['my_presence']['status_message'], 'Kino')
+        # A changed plan counts at once.
+        hub.save(user, {'quiet_schedules': [plan | {'end': clock(2)}]}); self.assertIsNotNone(other())
+
     def test_an_older_app_notices_nothing(self):
         start = self.call('/v1/chat', 1); self.fart(); self.record(0, 'wish', title='Meer')
         page = self.call('/v1/chat', 1); news = self.call(f"/v1/chat?after={start['seq']}", 1)
@@ -145,11 +171,13 @@ class Server130Tests(unittest.TestCase):
             self.assertEqual(sounds, {'sound': 'default', 'vibrate': 'rj-silent.caf', 'silent': None})
             with self.assertRaises(server.APIError): hub.save(self.other, {'message_alert': 'laut'})
             level = lambda: (hub.send(self.other, chat), deliver.call_args.args[3]['aps']['interruption-level'])[1]
-            hub.save(self.other, {'message_alert': 'sound'}); self.assertEqual(level(), 'time-sensitive'); self.assertEqual(deliver.call_args.args[3]['aps']['sound'], 'default')
-            with self.app.database.connect() as db: db.execute("UPDATE notification_settings SET payload=json_set(payload,'$.break_focus',json('false')) WHERE user_id=?", (self.other,))
-            self.assertEqual(level(), 'time-sensitive')  # an "off" stored by 13.0.0 was only its default
-            hub.save(self.other, {'break_focus': False}); self.assertEqual(level(), 'active'); hub.save(self.other, {'volume': 5}); self.assertEqual(level(), 'active')
-            self.assertTrue(hub.settings(self.user)['break_focus'])  # everybody decides for their own phone
+            hub.save(self.other, {'message_alert': 'sound'}); self.assertEqual(level(), 'active'); self.assertEqual(deliver.call_args.args[3]['aps']['sound'], 'default')
+            with self.app.database.connect() as db: db.execute("UPDATE notification_settings SET payload=json_set(payload,'$.break_focus',json('true')) WHERE user_id=?", (self.other,))
+            self.assertEqual(level(), 'active')  # an "on" stored by an older version was only its default
+            urgent = {**chat, 'payload': {'notification_priority': 'urgent'}}; hub.send(self.other, urgent); self.assertEqual(deliver.call_args.args[3]['aps']['interruption-level'], 'time-sensitive')
+            hub.save(self.other, {'break_focus': True}); self.assertEqual(level(), 'time-sensitive'); hub.save(self.other, {'volume': 5}); self.assertEqual(level(), 'time-sensitive')
+            self.assertFalse(hub.settings(self.user)['break_focus'])  # everybody decides for their own phone
+            hub.save(self.other, {'break_focus': False}); self.assertEqual(level(), 'active')
 
     def test_a_bereal_tells_whether_it_was_seen(self):
         wish = new(); self.call('/v1/photo-requests', 0, 'POST', {'id': wish, 'title': 'Bitte lächeln'})

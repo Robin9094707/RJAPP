@@ -10,24 +10,30 @@ struct ChatInput: UIViewRepresentable {
     let placeholder: String
     let tint: Color
     let received: (ChatDraft) -> Void
+    let dropped: ([NSItemProvider]) -> Void
+    let hovering: (Bool) -> Void
 
     final class Field: UITextView {
         var received: ((ChatDraft) -> Void)?
+        var dropped: (([NSItemProvider]) -> Void)?
+        /// Files and several pictures at once. Copied words keep the usual way, even when a picture comes with them.
+        private var filesOnBoard: Bool { let board = UIPasteboard.general; return !board.hasStrings && !board.hasURLs && (board.numberOfItems > 1 || !board.hasImages) && ChatDrop.hasFiles(board.itemProviders) }
         let hint = UILabel()
         #if DEBUG
         var emoji = false
         override var textInputMode: UITextInputMode? { emoji ? UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } : super.textInputMode }
         #endif
-        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { action == #selector(paste(_:)) && UIPasteboard.general.hasImages ? true : super.canPerformAction(action, withSender: sender) }
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { action == #selector(paste(_:)) && (UIPasteboard.general.hasImages || filesOnBoard) ? true : super.canPerformAction(action, withSender: sender) }
         override func paste(_ sender: Any?) {
             let board = UIPasteboard.general
+            if filesOnBoard { dropped?(board.itemProviders); return }
             if let data = board.data(forPasteboardType: UTType.gif.identifier), let draft = ChatDrafts.picture(data, type: .gif) { received?(draft) }
             else if board.hasImages, !board.hasStrings, let data = board.data(forPasteboardType: UTType.png.identifier) ?? board.data(forPasteboardType: UTType.heic.identifier) ?? board.data(forPasteboardType: UTType.jpeg.identifier) ?? board.image?.pngData(), let draft = ChatDrafts.picture(data, type: nil) { received?(draft) }
             else { super.paste(sender) }
         }
         override func layoutSubviews() { super.layoutSubviews(); hint.frame = CGRect(x: textContainerInset.left + 1, y: textContainerInset.top, width: bounds.width - 20, height: hint.intrinsicContentSize.height) }
     }
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UITextDropDelegate {
         var parent: ChatInput
         init(_ parent: ChatInput) { self.parent = parent }
         func textViewDidChange(_ view: UITextView) {
@@ -38,6 +44,17 @@ struct ChatInput: UIViewRepresentable {
         }
         func textViewDidBeginEditing(_ view: UITextView) { if !parent.focused { parent.focused = true } }
         func textViewDidEndEditing(_ view: UITextView) { if parent.focused { parent.focused = false } }
+        // Words dropped here go where the finger is, as always. Pictures and files become attachments.
+        func textDroppableView(_ view: UIView & UITextDroppable, proposalForDrop drop: UITextDropRequest) -> UITextDropProposal {
+            guard ChatDrop.hasFiles(drop.dropSession.items.map(\.itemProvider)) else { return drop.suggestedProposal }
+            let proposal = UITextDropProposal(operation: .copy); proposal.dropPerformer = .delegate; return proposal
+        }
+        func textDroppableView(_ view: UIView & UITextDroppable, willPerformDrop drop: UITextDropRequest) {
+            let providers = drop.dropSession.items.map(\.itemProvider); if ChatDrop.hasFiles(providers) { parent.dropped(providers) }
+        }
+        func textDroppableView(_ view: UIView & UITextDroppable, dropSessionDidEnter session: UIDropSession) { if ChatDrop.hasFiles(session.items.map(\.itemProvider)) { parent.hovering(true) } }
+        func textDroppableView(_ view: UIView & UITextDroppable, dropSessionDidExit session: UIDropSession) { parent.hovering(false) }
+        func textDroppableView(_ view: UIView & UITextDroppable, dropSessionDidEnd session: UIDropSession) { parent.hovering(false) }
         /// Stickers and Genmoji arrive as pictures inside the text: they become real stickers of their own.
         private func takeStickers(_ view: UITextView) {
             var found: [(NSRange, NSAdaptiveImageGlyph)] = []
@@ -51,7 +68,7 @@ struct ChatInput: UIViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> Field {
-        let view = Field(); view.delegate = context.coordinator; view.backgroundColor = .clear
+        let view = Field(); view.delegate = context.coordinator; view.textDropDelegate = context.coordinator; view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ChatDrop.types.map(\.identifier)); view.backgroundColor = .clear
         view.font = .preferredFont(forTextStyle: .body); view.textColor = .label; view.adjustsFontForContentSizeCategory = true
         view.textContainerInset = UIEdgeInsets(top: 9, left: 4, bottom: 9, right: 0); view.textContainer.lineFragmentPadding = 1
         view.supportsAdaptiveImageGlyph = true; view.isScrollEnabled = false; view.showsVerticalScrollIndicator = false
@@ -61,7 +78,7 @@ struct ChatInput: UIViewRepresentable {
     }
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
-        view.received = received; view.tintColor = UIColor(tint); if view.hint.text != placeholder { view.hint.text = placeholder; view.setNeedsLayout() }; view.accessibilityLabel = placeholder
+        view.received = received; view.dropped = dropped; view.tintColor = UIColor(tint); if view.hint.text != placeholder { view.hint.text = placeholder; view.setNeedsLayout() }; view.accessibilityLabel = placeholder
         if view.text != text { view.text = text; view.typingAttributes = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]; view.textColor = .label; view.invalidateIntrinsicContentSize(); Self.settle(view) }
         view.hint.isHidden = !text.isEmpty
         if focused, !view.isFirstResponder { DispatchQueue.main.async { if self.focused { view.becomeFirstResponder() } } }

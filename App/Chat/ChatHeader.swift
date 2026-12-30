@@ -119,8 +119,7 @@ struct ChatStatusStrip: View {
             if let network = presence?.networkType { HStack(spacing: 3) { Image(systemName: ConnectionLabel.symbol(network)); if network == "cellular", let detail = presence?.networkDetail { Text(detail) } }.accessibilityElement(children: .ignore).accessibilityLabel("Verbindung " + ConnectionLabel.text(network, presence?.networkDetail)) }
             if let audio = presence?.audio, audio.kind != "speaker" { Image(systemName: audio.symbol).foregroundStyle(LovePalette.violet).accessibilityLabel("Hört über " + audio.title) }
             if presence?.music != nil { Image(systemName: "music.note").foregroundStyle(LovePalette.pink).accessibilityLabel("Hört Musik") }
-            if presence?.focused == true { Image(systemName: "moon.fill").foregroundStyle(LovePalette.violet).accessibilityLabel("Fokus ist an") }
-            if presence?.isQuiet == true || presence?.permissions?.notifications == false { Image(systemName: "bell.slash.fill").foregroundStyle(.orange).accessibilityLabel("Mitteilungen sind stumm") }
+            if presence?.permissions?.notifications == false { Image(systemName: "bell.slash.fill").foregroundStyle(.orange).accessibilityLabel("Mitteilungen sind stumm") }
         }.fixedSize()
     }
     @ViewBuilder private var place: some View {

@@ -499,3 +499,12 @@ extension View {
     /// Lists and forms on the same soft background as every other page.
     func lovePage() -> some View { scrollContentBackground(.hidden).background(LoveBackground().ignoresSafeArea()) }
 }
+
+extension Binding {
+    /// A binding to one element by its id. `ForEach($list)` keeps a place in the list instead: a switch that is
+    /// drawn once more after its element was removed or loaded anew then reads past the end and the app crashes.
+    func element<Element: Identifiable>(_ element: Element) -> Binding<Element> where Value == [Element] {
+        Binding<Element>(get: { wrappedValue.first { $0.id == element.id } ?? element },
+                         set: { new in if let index = wrappedValue.firstIndex(where: { $0.id == element.id }) { wrappedValue[index] = new } })
+    }
+}

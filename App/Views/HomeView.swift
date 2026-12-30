@@ -315,7 +315,7 @@ struct HomeView: View {
                 }
                 Spacer(minLength: 0)
             }
-            if appState.partner?.presence?.isQuiet == true { StatusChip(title: "Bitte nicht stören", symbol: "moon.fill", tint: LovePalette.violet) }
+            if appState.partner?.presence?.rest != nil { StatusChip(title: "Bitte nicht stören", symbol: "moon.fill", tint: LovePalette.violet) }
             HStack(spacing: 10) {
                 Label(MotionPresentation.title(appState.partner?.presence?.motion ?? "Unbekannt"), systemImage: MotionPresentation.symbol(appState.partner?.presence?.motion ?? ""))
                     .font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)

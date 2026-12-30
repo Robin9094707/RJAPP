@@ -27,7 +27,5 @@ struct StatusEditorView:View {
     }
     private func save(clear:Bool=false){saving=true;Task{if await app.setStatus(text:clear ? "":text,hours:clear ? 0:hours,quiet:clear ? false:quiet,radioPause:clear ? false:pause,radioMessage:clear ? "":text){dismiss()};saving=false}}
 }
-struct StatusEditorSheet:View {
-    @Environment(\.dismiss) private var dismiss
-    var body:some View {NavigationStack{StatusEditorView().toolbar{ToolbarItem(placement:.cancellationAction){Button("Schließen"){dismiss()}}}}.presentationDetents([.large]).presentationDragIndicator(.visible)}
-}
+/// Every way to the status ends here: the quick page first, everything else one step further.
+struct StatusEditorSheet:View { var body:some View {QuickStatusSheet()} }

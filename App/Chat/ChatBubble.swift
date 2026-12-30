@@ -114,7 +114,11 @@ struct ChatRowView: View, Equatable {
         .overlay(alignment: .leading) { if pull > 4 { Image(systemName: "arrowshape.turn.up.left.fill").font(.subheadline).foregroundStyle(theme.tint).frame(width: 32, height: 32).background(.regularMaterial, in: Circle()).scaleEffect(min(1, pull / 52)).opacity(min(1, pull / 40)) } }
         .overlay(alignment: .bottomTrailing) { Text(message.date.formatted(date: .omitted, time: .shortened)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).frame(width: 54, alignment: .leading).offset(x: 78, y: -6).accessibilityHidden(true) }
         .gesture(ChatSwipe(replyable: !message.deleted && row.outgoing == nil) { distance in pull = distance } ended: { reply in withAnimation(.spring(duration: 0.35, bounce: 0.3)) { pull = 0 }; if reply { actions.reply(message) } })
-        .onAppear { if effect != nil, Date.now.timeIntervalSince(message.date) < 20, arrival == 0 { arrival = 1 } }
+        .onAppear {
+            guard effect != nil, arrival == 0 else { return }
+            if mine { if Date.now.timeIntervalSince(message.date) < 20 { arrival = 1 } } else if ChatStore.shared.landing == message.id { ChatStore.shared.landing = nil; arrival = 1 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .chatEffectLanded)) { note in if effect != nil, note.object as? String == message.id { ChatStore.shared.landing = nil; arrival += 1 } }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Antworten") { actions.reply(message) }
         .accessibilityAction(named: "Reaktion und mehr") { actions.hold(row, frame.full) }

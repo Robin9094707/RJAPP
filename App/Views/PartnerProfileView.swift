@@ -79,7 +79,7 @@ struct PartnerFactsView: View {
             LoveMetric(title: "Stromsparmodus", value: yes(presence?.lowPowerMode), symbol: "leaf.fill", tint: .orange)
             LoveMetric(title: "Verbindung", value: ConnectionLabel.text(presence?.networkType, presence?.networkDetail), symbol: ConnectionLabel.symbol(presence?.networkType), tint: LovePalette.blue)
             LoveMetric(title: "Fokus", value: presence?.focused.map { $0 ? "An" : "Aus" } ?? "Nicht geteilt", symbol: "moon.fill", tint: LovePalette.violet)
-            LoveMetric(title: "Ruhe in RJ Love", value: presence?.isQuiet == true ? "An" : "Aus", symbol: "bell.slash.fill", tint: LovePalette.violet)
+            LoveMetric(title: "Ruhe in RJ Love", value: presence?.rest.map { "Bis " + CalmText.clock($0.until) } ?? "Aus", symbol: "bell.slash.fill", tint: LovePalette.violet)
             LoveMetric(title: "Lautstärke", value: presence?.permissions?.outputVolume.map { "\(Int(($0 * 100).rounded())) %" } ?? "–", symbol: "speaker.wave.2.fill", tint: LovePalette.cyan)
             LoveMetric(title: "Bewegung", value: motion, symbol: MotionPresentation.symbol(presence?.motion ?? ""), tint: LovePalette.cyan)
             LoveMetric(title: "Schritte heute", value: presence?.steps?.formatted() ?? "–", symbol: "shoeprints.fill", tint: LovePalette.pink)

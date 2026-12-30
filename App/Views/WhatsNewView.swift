@@ -13,14 +13,18 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "calm", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Ruhe & Fokus im Chat",
+                        detail: "Unter dem Namen steht, wer gerade Ruhe oder den Fokus an hat. Antippen: deine Ruhezeit für heute ausschalten oder ändern."),
+        WhatsNewFeature(id: "drop", symbol: "square.and.arrow.down.on.square.fill", tint: LovePalette.cyan, title: "Einfach reinziehen",
+                        detail: "Bilder, Videos und Dateien aus anderen Apps halten, zu RJ Love wechseln und im Chat loslassen. Kopieren und Einfügen geht auch."),
         WhatsNewFeature(id: "bin", symbol: "trash.fill", tint: LovePalette.coral, title: "Aufnahme leicht verwerfen",
                         detail: "Beim Aufnehmen wird das Plus zur Mülltonne. Oder kurz nach links wischen und loslassen."),
         WhatsNewFeature(id: "avatar", symbol: "person.crop.circle.fill", tint: LovePalette.pink, title: "Dein Profilbild",
                         detail: "Im Profil auf dein Bild tippen und eins aussuchen. Ihr könnt euch auch gegenseitig Bilder vorschlagen."),
         WhatsNewFeature(id: "sky", symbol: "sun.horizon.fill", tint: LovePalette.coral, title: "Der Himmel über euch",
                         detail: "Am Profilbild stehen Sonne, Wolken, Mond und Sterne, passend zur Uhrzeit. Abschaltbar unter „Hintergrund & Farben“."),
-        WhatsNewFeature(id: "status", symbol: "bubble.left.fill", tint: LovePalette.violet, title: "Dein Status spricht",
-                        detail: "Schreib kurz, was los ist, für 8 oder 24 Stunden. Beim Öffnen des Chats erscheint er als kleine Sprechblase."),
+        WhatsNewFeature(id: "status", symbol: "bubble.left.fill", tint: LovePalette.violet, title: "Status mit einem Tipp",
+                        detail: "Links neben dem Namen auf die kleine Blase tippen und aussuchen. Er erscheint beim anderen als Sprechblase."),
         WhatsNewFeature(id: "crop", symbol: "crop", tint: LovePalette.blue, title: "Erst zuschneiden, dann senden",
                         detail: "Vor dem Senden auf ein Bild tippen. Währenddessen steht oben „sendet Foto …“."),
         WhatsNewFeature(id: "timeline", symbol: "calendar.day.timeline.left", tint: LovePalette.cyan, title: "Alles Geteilte als Zeitleiste",
@@ -90,7 +94,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.0.1").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.0.3").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

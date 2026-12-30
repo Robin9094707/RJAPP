@@ -91,6 +91,9 @@ struct ChatRow: Identifiable, Equatable {
     @ObservationIgnored private var lastTyping = Date.distantPast
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var played: Set<String> = []
+    /// A bubble whose own effect should play as soon as it is on the screen.
+    @ObservationIgnored var landing: String?
+    private var seen: Bool { isVisible && UIApplication.shared.applicationState == .active }
     @ObservationIgnored private var generation = 0
     /// Older servers only: words on their way, and the row a sent message keeps so that it does not blink.
     @ObservationIgnored private var underway: [ChatMessage] = []
@@ -237,10 +240,11 @@ struct ChatRow: Identifiable, Equatable {
             else if live, hasNewer, let fresh, fresh < message { arrivals += 1 }
             else {
                 known[message.id] = messages.count; messages.append(message)
-                if live, message.ownerID != me, !message.deleted, isVisible { arrivals += 1; Haptics.impact(.soft); announce(message) }
+                if live, message.ownerID != me, !message.deleted, isVisible { arrivals += 1; Haptics.impact(.soft) }
             }
         }
         messages.sort(by: <)
+        if live { greet(after: 0) }
     }
     private func arrived(_ item: OutboxItem, _ message: ChatMessage) {
         ChatMedia.shared.adopt(item, as: message)
@@ -388,6 +392,7 @@ struct ChatRow: Identifiable, Equatable {
         } catch { theme = old; self.error = error.localizedDescription; return false }
     }
     func readThrough() async {
+        greet()
         guard let app, !legacy, isVisible, UIApplication.shared.applicationState == .active, !hasNewer, let last = messages.last(where: { $0.ownerID != me && !$0.deleted }), last.readAt == nil else { return }
         for message in messages where message.ownerID != me && message.payload.autoplay == true { UserDefaults.standard.set(true, forKey: "rjlove.opened." + message.id) }
         struct Answer: Decodable { let read: Int }
@@ -422,12 +427,18 @@ struct ChatRow: Identifiable, Equatable {
 
     // MARK: Effects
 
-    private func announce(_ message: ChatMessage) {
-        guard let name = message.payload.effect, ChatEffect(rawValue: name)?.fullScreen == true, !played.contains(message.id) else { return }
-        played.insert(message.id); effect = (message.id, name)
+    /// The newest unread effect plays once, and only when the chat can really be seen: right away, or later when somebody comes back to it.
+    func greet(after delay: Double = 0.4) {
+        guard seen else { return }
+        let waiting = messages.filter { $0.ownerID != me && $0.readAt == nil && $0.payload.effect != nil && !$0.deleted && !played.contains($0.id) }
+        guard let message = waiting.last, let name = message.payload.effect, let kind = ChatEffect(rawValue: name) else { return }
+        let ids = Set(waiting.map(\.id)); played.formUnion(ids)
+        let play = { [self] in
+            if kind.fullScreen { effect = (message.id, name) } else { landing = message.id; NotificationCenter.default.post(name: .chatEffectLanded, object: message.id) }
+        }
+        guard delay > 0 else { play(); return }
+        Task { try? await Task.sleep(for: .seconds(delay)); if seen { play() } else { played.subtract(ids) } }
     }
-    /// After opening the chat: the newest unread effect plays once.
-    func greet() { if let message = messages.suffix(12).last(where: { $0.ownerID != me && $0.readAt == nil && $0.payload.effect != nil && !$0.deleted }) { announce(message) } }
 
     // MARK: Older servers
 
@@ -497,3 +508,5 @@ enum ChatArchive {
     }
     static func clear() { queue.sync { try? FileManager.default.removeItem(at: file) } }
 }
+
+extension Notification.Name { static let chatEffectLanded = Notification.Name("rjlove.chat-effect-landed") }

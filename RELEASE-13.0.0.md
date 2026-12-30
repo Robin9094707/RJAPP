@@ -10,6 +10,7 @@ App 13.0.0 (Build 1300) und Server 13.0.0, Protokoll 5. Auf dem Server nur `rj_l
 - Suche für alles, mit Filtern, Zeitraum und Toleranz bei Tippfehlern, ohne KI.
 - Mitteilungen: kurze Selbstprüfung, Ton/nur Vibration/still, auf Wunsch trotz Fokus, auf Wunsch Banner bei offener App. Wer eine öffnet, räumt die übrigen weg.
 - Vibration in der App ist aus und lässt sich einschalten.
+- Sprachnachrichten direkt hintereinander werden automatisch nacheinander abgespielt, auf Wunsch auch über ein paar Textnachrichten hinweg.
 - „online“, „schreibt …“ und „zuletzt …“ stehen immer unter dem Namen.
 
 ## Behoben

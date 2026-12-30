@@ -8,7 +8,7 @@ enum SettingsPage: String, CaseIterable, Hashable, Identifiable {
     var id: String { rawValue }
     var title: String { switch self {
     case .start: "Womit die App startet"; case .events: "Ereignisse im Chat"; case .home: "Übersicht bearbeiten"; case .look: "Hintergrund & Farben"; case .chatStorage: "Chat-Medien aufräumen"
-    case .speech: "Sprache zu Text"; case .backup: "Automatische Sicherung"; case .ai: "KI & ChatGPT"
+    case .speech: "Sprachnachrichten & Text"; case .backup: "Automatische Sicherung"; case .ai: "KI & ChatGPT"
     case .sharing: "Meine Freigaben"; case .privacy: "Privatsphäre & Verhalten"; case .permissions: "iOS-Berechtigungen"; case .delivery: "Push, Wecker & Hintergrund"; case .policy: "Datenschutz"; case .capabilities: "Funktionen auf diesem iPhone"
     case .account: "Mein Zugang"; case .connection: "Verbindung & Diagnose"; case .storage: "Gemeinsamer Speicher"; case .setup: "Einrichtung erneut ansehen"; case .news: "Neu in dieser Version"
     } }
@@ -24,7 +24,7 @@ enum SettingsPage: String, CaseIterable, Hashable, Identifiable {
     /// Words somebody may type while looking for it.
     var words: String { switch self {
     case .start: "startseite starten öffnen beginn tab leiste navigation chat"; case .events: "karten verlauf furz herz momente ausblenden abschalten"; case .home: "startseite karten schnellzugriffe aktionen farbwelt titel widgets übersicht"
-    case .look: "design aussehen blasen farbe hintergrund foto theme"; case .chatStorage: "speicher platz cache löschen aufräumen bilder"; case .speech: "diktieren abschrift transkript schlüssel openai sprachnachricht"
+    case .look: "design aussehen blasen farbe hintergrund foto theme"; case .chatStorage: "speicher platz cache löschen aufräumen bilder"; case .speech: "diktieren abschrift transkript schlüssel openai sprachnachricht sprache zu text nacheinander automatisch abspielen"
     case .backup: "sicherung backup wiederherstellen einstellungen"; case .ai: "chatgpt gpt künstliche intelligenz anmelden modell"; case .sharing: "standort health teilen freigabe wlan musik kopfhörer lautstärke ort"
     case .privacy: "wiedergabe fotowunsch kamera tagesrückblick abspielen süße nachricht"; case .permissions: "mikrofon mitteilungen kalender bewegung erlauben kamera berechtigung"; case .delivery: "benachrichtigung mitteilung ton wecker alarm bark ntfy push nachtruhe"
     case .policy: "daten privat sicherheit"; case .capabilities: "gerät geht was möglich"; case .account: "passwort benutzername ändern konto"; case .connection: "server https synchronisieren debug konsole netz"

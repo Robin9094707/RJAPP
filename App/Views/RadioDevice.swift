@@ -203,7 +203,7 @@ struct RadioStyleView: View {
                 Section {
                     Toggle("Live-Aktivität beim Funken", isOn: $activity)
                     Toggle("RJ Love immer mit Funk öffnen", isOn: $radio.alwaysOpen)
-                } header: { Text("Anzeige") } footer: { Text("Nach einem Funkspruch oder wenn das Funkgerät zuletzt offen war, erscheint es von selbst wieder. Es läuft immer nur eine Live-Aktivität für euch.") }
+                } header: { Text("Anzeige") } footer: { Text("Nach einem Funkspruch erscheint es von selbst wieder. Es läuft immer nur eine Live-Aktivität für euch.") }
             }
             .lovePage().navigationTitle("Funkgerät anpassen").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }

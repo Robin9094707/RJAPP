@@ -114,11 +114,9 @@ extension APIClient {
         guard enabled, !screenVisible else { return false }
         let recent = audioActive || Date.now.timeIntervalSince(lastBackgroundUse) < 180
         lastBackgroundUse = .distantPast
-        return alwaysOpen || recent || reopen
+        // The app opens in the chat. Only a transmission a moment ago, or the switch in the radio, brings the radio back.
+        return alwaysOpen || recent
     }
-    /// The radio was open when the app was closed.
-    @ObservationIgnored private var reopenStored = UserDefaults.standard.bool(forKey: "rjlove.radio-screen")
-    private var reopen: Bool { defer { reopenStored = false }; return reopenStored }
 
     // MARK: Channel
 

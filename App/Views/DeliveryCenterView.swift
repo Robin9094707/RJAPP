@@ -18,6 +18,7 @@ struct DeliveryCenterView: View {
                 if let status {
                     recipientStatus(status)
                     providerSettings(status)
+                    alertSettings
                     quietSettings
                     integrations(status)
                     activeAlarms(status)
@@ -130,11 +131,24 @@ struct DeliveryCenterView: View {
         }
     }
 
+    @ViewBuilder private var alertSettings: some View {
+        if let style = settings.messageAlert, settings.provider == "apns" {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("Ton & Vibration", systemImage: "iphone.radiowaves.left.and.right").font(.headline)
+                Picker("Mitteilungen", selection: Binding(get: { style }, set: { settings.messageAlert = $0 })) {
+                    Text("Ton").tag("sound"); Text("Nur Vibration").tag("vibrate"); Text("Still").tag("silent")
+                }.pickerStyle(.segmented).accessibilityIdentifier("push-alert-style")
+                Text(style == "silent" ? "Das Display geht an, aber nichts klingt oder vibriert." : style == "vibrate" ? "Das iPhone vibriert, bleibt aber leise." : "Mit dem normalen Mitteilungston und Vibration.").font(.footnote)
+                Text("Ob dein iPhone immer, nur im Stummmodus oder nur im Lautmodus vibriert, legst du in den iPhone-Einstellungen unter „Töne & Haptik“ fest. Das gilt für alle Apps. Weckrufe klingen immer.").font(.footnote).foregroundStyle(.secondary)
+            }.loveCard()
+        }
+    }
     private var quietSettings: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Deine Ruhezeiten", systemImage: "moon.zzz.fill").font(.headline)
             Toggle("Wichtige Nachrichten trotzdem zustellen", isOn: Binding(get: { settings.urgentBreaksQuiet ?? true }, set: { settings.urgentBreaksQuiet = $0 }))
-            Text("Während deiner Ruhezeit gehen keine kritischen Hinweise oder Weckrufe raus. Laufende Wiederholungen enden. Normale Nachrichten kommen leise. Der manuelle Nicht-stören-Status sperrt zusätzlich normale Hinweise.").font(.footnote).foregroundStyle(.secondary)
+            if let wakes = settings.quietWakesScreen { Toggle("Display trotzdem kurz einschalten", isOn: Binding(get: { wakes }, set: { settings.quietWakesScreen = $0 })) }
+            Text("Während deiner Ruhezeit gehen keine kritischen Hinweise oder Weckrufe raus. Laufende Wiederholungen enden. Normale Nachrichten kommen ohne Ton. Der manuelle Nicht-stören-Status sperrt zusätzlich normale Hinweise.").font(.footnote).foregroundStyle(.secondary)
             ForEach($settings.quietSchedules) { $schedule in
                 QuietScheduleEditor(schedule: $schedule)
                 Button("Ruheplan entfernen", role: .destructive) { settings.quietSchedules.removeAll { $0.id == schedule.id } }.font(.caption)

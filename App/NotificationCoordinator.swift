@@ -166,9 +166,13 @@ final class NotificationCoordinator: ObservableObject {
     /// nil until iOS answered once.
     private(set) var allowed: Bool?
 
+    /// iOS lets everybody switch these off one by one; then the display stays dark although notifications are allowed.
+    @Published private(set) var hiddenOnLockScreen = false
     func refreshStatus() async {
         defer { allowed = authorizationStatus == .authorized || authorizationStatus == .provisional || authorizationStatus == .ephemeral }
-        authorizationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        authorizationStatus = settings.authorizationStatus
+        hiddenOnLockScreen = settings.authorizationStatus == .authorized && settings.lockScreenSetting == .disabled
     }
 
     func requestAuthorization() async -> Bool {

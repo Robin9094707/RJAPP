@@ -83,9 +83,12 @@ struct ProfileSettingsDetailView: View {
                     title: "Mitteilungen & Push",
                     status: notificationStatus,
                     symbol: "bell.badge.fill",
-                    tint: notifications.authorizationStatus == .authorized ? .green : .orange,
-                    actionTitle: notifications.authorizationStatus == .authorized ? nil : "Erlauben"
-                ) { Task { _ = await notifications.requestAuthorization() } }
+                    tint: notifications.authorizationStatus == .authorized && !notifications.hiddenOnLockScreen ? .green : .orange,
+                    actionTitle: notifications.hiddenOnLockScreen ? "Öffnen" : notifications.authorizationStatus == .authorized ? nil : "Erlauben"
+                ) {
+                    if notifications.hiddenOnLockScreen, let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                    else { Task { _ = await notifications.requestAuthorization() } }
+                }
 
                 PermissionRow(
                     title: "AlarmKit",
@@ -215,7 +218,7 @@ struct ProfileSettingsDetailView: View {
 
     private var notificationStatus: String {
         switch notifications.authorizationStatus {
-        case .authorized, .provisional, .ephemeral: "Erlaubt"
+        case .authorized, .provisional, .ephemeral: notifications.hiddenOnLockScreen ? "Sperrbildschirm ist aus" : "Erlaubt"
         case .denied: "Abgelehnt"
         case .notDetermined: "Nicht gefragt"
         @unknown default: "Unbekannt"

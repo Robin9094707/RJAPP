@@ -6,6 +6,7 @@ import sqlite3
 import unittest
 import urllib.parse
 import uuid
+from unittest.mock import patch
 from Tests import test_server120 as base
 
 server = base.server
@@ -115,6 +116,28 @@ class Server130Tests(unittest.TestCase):
     def test_invisible_ink_is_not_given_away(self):
         self.say(0, 'Ich habe eine Überraschung', effect='ink')
         found = self.find('überraschung', 1)['results']; self.assertEqual(len(found), 1); self.assertNotIn('Überraschung', json.dumps(found, ensure_ascii=False))
+
+    def test_quiet_plan_is_silent_but_lights_the_display(self):
+        self.enable_apns(); self.register(1); hub = self.app.notification_hub
+        plan = {'id': 'a', 'enabled': True, 'label': '', 'start': '00:00', 'end': '00:00', 'days': list(range(7)), 'timezone': 'Europe/Berlin'}
+        event = {'id': new(), 'kind': 'record_chat', 'title': 'a', 'body': 'b', 'payload': {}}
+        with patch.object(self.app.apns, 'deliver', return_value=('200', '')) as deliver, patch.object(self.app.apns, 'issues', return_value=[]):
+            self.register(1); hub.save(self.other, {'quiet_schedules': [plan]})
+            self.assertEqual(hub.send(self.other, event), 'sent'); aps = deliver.call_args.args[3]['aps']
+            self.assertEqual(aps['interruption-level'], 'active'); self.assertNotIn('sound', aps)
+            hub.save(self.other, {'quiet_wakes_screen': False}); hub.send(self.other, event)
+            self.assertEqual(deliver.call_args.args[3]['aps']['interruption-level'], 'passive')
+
+    def test_everybody_chooses_sound_vibration_or_silence(self):
+        self.enable_apns(); self.register(1); hub = self.app.notification_hub; sounds = {}
+        chat, wake = ({'id': new(), 'kind': kind, 'title': 'a', 'body': 'b', 'payload': {}} for kind in ('record_chat', 'wake_request'))
+        with patch.object(self.app.apns, 'deliver', return_value=('200', '')) as deliver, patch.object(self.app.apns, 'issues', return_value=[]):
+            self.register(1)
+            for style in ('sound', 'vibrate', 'silent'):
+                hub.save(self.other, {'message_alert': style}); hub.send(self.other, chat); sounds[style] = deliver.call_args.args[3]['aps'].get('sound')
+                hub.send(self.other, wake); self.assertEqual(deliver.call_args.args[3]['aps']['sound'], 'rj-alarm.caf')
+            self.assertEqual(sounds, {'sound': 'default', 'vibrate': 'rj-silent.caf', 'silent': None})
+            with self.assertRaises(server.APIError): hub.save(self.other, {'message_alert': 'laut'})
 
     def test_a_broken_card_never_stops_the_original(self):
         with sqlite3.connect(self.app.database.path) as db: db.execute('DROP TABLE chat_event_refs')

@@ -1060,7 +1060,7 @@ class NotificationHub:
         legacy = self.app.config.get("ntfy", {})
         default = {"provider": "bark", "bark_device_key": "", "ntfy_server_url": legacy.get("server_url", "https://ntfy.sh"),
                    "ntfy_topic": legacy.get("topics", {}).get(user_id) or "rjlove_" + secrets.token_urlsafe(24),
-                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True,
+                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True, "quiet_wakes_screen": True, "message_alert": "sound",
                    "sound": "alarm", "volume": 10, "repeat_limit_minutes": 0, "quiet_schedules": [], "integration_secret": secrets.token_urlsafe(24)}
         # Serialize creation so a generated private ntfy topic remains stable.
         with self.lock, self.app.database.connect() as db:
@@ -1163,9 +1163,11 @@ class NotificationHub:
         value["integration_secret"] = current["integration_secret"]
         if value["provider"] not in {"apns", "bark", "ntfy"}:
             raise APIError(400, "invalid_provider", "Bitte RJ Love, Bark oder ntfy auswählen.")
-        for flag in ("fallback_ntfy", "allow_critical", "urgent_breaks_quiet"):
+        for flag in ("fallback_ntfy", "allow_critical", "urgent_breaks_quiet", "quiet_wakes_screen"):
             if type(value[flag]) is not bool:
                 raise APIError(400, "invalid_flag", "Push-Schalter ungültig.")
+        if value["message_alert"] not in {"sound", "vibrate", "silent"}:
+            raise APIError(400, "invalid_message_alert", "Bitte Ton, Vibration oder still auswählen.")
         for name, maximum in (("bark_device_key", 200), ("ntfy_topic", 128), ("ntfy_access_token", 1000), ("sound", 100), ("ntfy_server_url", 500)):
             value[name] = safe_text(value[name], maximum)
         # Pasting Bark's whole test URL also works, provided it is our server.
@@ -1333,8 +1335,8 @@ class NotificationHub:
             if alarm:
                 self.app.apns.record(user_id, settings["provider"], "suppressed", quiet["label"] + " · Kritischer Hinweis gesperrt")
                 return "suppressed"
-            # Existing manual DND also silences normal pushes. Recurring night mode
-            # delivers ordinary messages passively (never with sound/call).
+            # Existing manual DND also silences normal pushes. Recurring night mode delivers
+            # ordinary messages without any sound; the display still lights up unless switched off.
             with self.app.database.connect() as db:
                 row = db.execute("SELECT payload FROM user_status WHERE user_id=?", (user_id,)).fetchone()
             important = event.get("payload", {}).get("notification_priority") == "urgent" and settings["urgent_breaks_quiet"]
@@ -1399,9 +1401,11 @@ class NotificationHub:
         body = self.chunks(event["body"], 1500)
         aps = {"alert": {"title": event["title"], "body": body[0] + ("…" if len(body) > 1 else "")},
                "thread-id": "rjlove." + self.navigation(event)["target"], "mutable-content": 1,
-               "interruption-level": "passive" if passive else "time-sensitive" if alarm or details.get("notification_priority") == "urgent" else "active"}
-        if not passive:
-            aps["sound"] = "default"
+               "interruption-level": ("active" if self.settings(user_id)["quiet_wakes_screen"] else "passive") if passive else "time-sensitive" if alarm or details.get("notification_priority") == "urgent" else "active"}
+        # A sound file without any sound: iOS then only vibrates, as far as "Töne & Haptik" allows it. Without a sound nothing vibrates.
+        style = self.settings(user_id)["message_alert"]
+        if not passive and style != "silent":
+            aps["sound"] = "rj-silent.caf" if style == "vibrate" else "default"
         if alarm:
             aps["category"] = "RJ_WAKE"
             aps["sound"] = "rj-alarm.caf"

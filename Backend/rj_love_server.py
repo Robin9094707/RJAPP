@@ -24,6 +24,7 @@ import html
 import re
 import getpass
 import argparse
+import unicodedata
 import urllib.request
 import urllib.error
 import hashlib
@@ -394,10 +395,10 @@ class Database:
         connection.execute("PRAGMA busy_timeout=20000")
         return connection
 
-    SCHEMA = 1200
+    SCHEMA = 1300
 
     def secure_before_upgrade(self) -> None:
-        """A verified copy of the untouched database before 12.0 adds anything. Without it nothing is changed.
+        """A verified copy of the untouched database before 13.0 adds anything. Without it nothing is changed.
 
         An interrupted upgrade starts again from the same untouched copy, so there is never a half-upgraded one.
         """
@@ -407,8 +408,8 @@ class Database:
             if not source.execute("SELECT 1 FROM sqlite_master WHERE name='records'").fetchone(): return
             folder = self.path.parent / "backups"
             folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if any(folder.glob("vor-12.0.0-*.sqlite3")): return
-            target = folder / ("vor-12.0.0-" + utc_now().strftime("%Y%m%dT%H%M%SZ") + ".sqlite3")
+            if any(folder.glob("vor-13.0.0-*.sqlite3")): return
+            target = folder / ("vor-13.0.0-" + utc_now().strftime("%Y%m%dT%H%M%SZ") + ".sqlite3")
             temporary = target.with_name(target.name + ".tmp")
             try:
                 with contextlib.closing(sqlite3.connect(temporary)) as copy:
@@ -417,7 +418,7 @@ class Database:
                 os.chmod(temporary, 0o600)
                 os.replace(temporary, target)
             except (OSError, sqlite3.Error, RuntimeError) as exc:
-                raise RuntimeError(f"Vor der Umstellung auf 12.0.0 konnte die Datenbank nicht gesichert werden ({exc}). Es wurde nichts verändert. Bitte freien Speicherplatz prüfen.") from exc
+                raise RuntimeError(f"Vor der Umstellung auf 13.0.0 konnte die Datenbank nicht gesichert werden ({exc}). Es wurde nichts verändert. Bitte freien Speicherplatz prüfen.") from exc
             finally:
                 for leftover in folder.glob(target.name + ".tmp*"): leftover.unlink(missing_ok=True)
 
@@ -436,6 +437,10 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS speech_settings (id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS speech_usage (day TEXT PRIMARY KEY, requests INTEGER NOT NULL)",
                 "CREATE INDEX IF NOT EXISTS record_timeline ON records(kind,created_at,id)",
+                "CREATE TABLE IF NOT EXISTS chat_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner_id TEXT NOT NULL, refs TEXT NOT NULL, count INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, seq INTEGER NOT NULL)",
+                "CREATE INDEX IF NOT EXISTS chat_event_time ON chat_events(created_at,id)",
+                "CREATE INDEX IF NOT EXISTS chat_event_change ON chat_events(seq)",
+                "CREATE TABLE IF NOT EXISTS chat_event_refs (kind TEXT NOT NULL, ref TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY(kind,ref))",
             ): db.execute(statement)
             db.execute("INSERT OR IGNORE INTO chat_counter VALUES(1,1,?)", (iso_now(),))
             if db.execute("PRAGMA user_version").fetchone()[0] < self.SCHEMA: db.execute(f"PRAGMA user_version={self.SCHEMA}")
@@ -1867,6 +1872,7 @@ class LoveNotes:
             title = {"drawing": f"🎨 {name} hat dir etwas gemalt", "photo": f"📸 {name} schickt dir ein Bild", "signal": f"{signal} von {name}"}[kind]
             text = caption or {"drawing": "Schau auf dein Widget.", "photo": "Schau auf dein Widget.", "signal": "Ein kleines Zeichen, nur für dich."}[kind]
             self.app.create_event(partner, "love_note", title, text, {"note_id": identifier})
+            self.app.happenings.add(user_id, "lovenote", identifier)
             self.push_widgets()
         return self.wire(row)
 
@@ -1889,6 +1895,7 @@ class LoveNotes:
         with self.app.database.connect() as db:
             if not db.execute("DELETE FROM love_notes WHERE id=? AND (sender_id=? OR target_id=?)", (identifier.upper(), user_id, user_id)).rowcount: raise APIError(404, "note_missing", "Dieser Gruß ist nicht mehr da.")
             db.execute("UPDATE events SET read_at=? WHERE kind='love_note' AND UPPER(json_extract(payload,'$.note_id'))=? AND read_at IS NULL", (iso_now(), identifier.upper()))
+        self.app.happenings.gone("lovenote", identifier.upper())
         self.push_widgets()
 
     def seen(self, user_id):
@@ -1965,6 +1972,8 @@ class RJLoveApplication:
         self.notes = LoveNotes(self)
         self.speech = SpeechService(self)
         self.chat = ChatService(self)
+        self.happenings = HappeningService(self)
+        self.finder = SearchService(self)
         self.release_lock = threading.Lock()
         self._release_signature: tuple | None = None
         with contextlib.suppress(OSError):
@@ -3154,6 +3163,13 @@ class RJLoveApplication:
         return {"folders":folders,"files":files,"favorites":favorites}
 
     def save_document(self,user_id,path,body):
+        result=self._save_document(user_id,path,body)
+        if path=="/v1/documents/files":
+            with self.database.connect() as db:row=db.execute("SELECT id FROM shared_documents WHERE asset_id=?",(body.get("asset_id"),)).fetchone()
+            if row:self.happenings.add(user_id,"document",row["id"])
+        return result
+
+    def _save_document(self,user_id,path,body):
         now=iso_now()
         with self.media_lock,self.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -3237,6 +3253,7 @@ class RJLoveApplication:
                 if row["owner_id"]!=user_id:raise APIError(403,"not_owner","Nur selbst hochgeladene Dokumente können entfernt werden.")
                 db.execute("DELETE FROM document_names WHERE document_id=?",(identifier,))
                 db.execute("DELETE FROM shared_documents WHERE id=?",(identifier,))
+                self.happenings.gone("document",identifier,db)
             else:raise APIError(404,"not_found","Route nicht gefunden.")
 
     def preferences(self, user_id: str) -> dict[str, Any]:
@@ -3360,7 +3377,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -3761,8 +3778,9 @@ class ChatService:
             messages = self.wire(db, rows)
             replies = self.replies(db, messages)
             state = self.state(db, user_id)
+            events = self.app.happenings.between(db, user_id, messages, older, newer, self.anchor(db, one("newer"))[0] if one("newer") else None, self.anchor(db, one("before"))[0] if one("before") and not one("newer") and not one("around") else None) if one("events") else []
         self.delivered(user_id, messages)
-        return {"messages": messages, "replies": replies, "has_older": older, "has_newer": newer, "seq": seq, "server_time": iso_now(), **state}
+        return {"messages": messages, "replies": replies, "has_older": older, "has_newer": newer, "seq": seq, "server_time": iso_now(), **({"events": events} if one("events") else {}), **state}
 
     def replies(self, db, messages):
         """Quoted messages that are not part of the page itself."""
@@ -3791,6 +3809,7 @@ class ChatService:
         try: after = max(0, int(query.get("after", ["0"])[0])); wait = min(self.WAIT_SECONDS, max(0, int(query.get("wait", ["0"])[0])))
         except (ValueError, TypeError): raise APIError(400, "invalid_after", "Chatposition ungültig.")
         known, deadline = query.get("state", [""])[0], time.monotonic() + wait
+        cards, events = bool(query.get("events")), []
         while True:
             with self.condition:
                 with self.app.database.connect() as db:
@@ -3801,14 +3820,15 @@ class ChatService:
                     state = self.state(db, user_id)
                     messages = self.wire(db, rows) if rows else []
                     replies = self.replies(db, messages) if rows else []
+                    if cards: events = self.app.happenings.changed(db, user_id, after, messages)
                     db.execute("COMMIT")
                 # A restored backup starts counting lower again: the iPhone then loads everything afresh.
                 reset = after > seq
                 left = deadline - time.monotonic()
-                if rows or reset or (known and state["state"] != known) or left <= 0: break
+                if rows or events or reset or (known and state["state"] != known) or left <= 0: break
                 self.condition.wait(min(left, 2 if state["typing"] else 5))
         self.delivered(user_id, messages)
-        return {"messages": messages, "replies": replies, "seq": rows[-1]["s"] if more else seq, "more": more, "reset": reset, "server_time": iso_now(), **state}
+        return {"messages": messages, "replies": replies, "seq": rows[-1]["s"] if more else seq, "more": more, "reset": reset, "server_time": iso_now(), **({"events": events} if cards else {}), **state}
 
     def delivered(self, user_id, messages=None, *, record_ids=None):
         """Remembers what reached an iPhone. Only new messages count, so opening an old chat writes nothing."""
@@ -3884,6 +3904,7 @@ class ChatService:
             if body["effect"] not in self.EFFECTS: raise APIError(400, "invalid_effect", "Diesen Effekt kennt der Server noch nicht.")
             extra["effect"] = body["effect"]
         if body.get("reply_to"): extra["reply_to"] = safe_text(body["reply_to"], 64)
+        if body.get("reply_event"): extra["reply_event"] = safe_text(body["reply_event"], 64)
         if body.get("forwarded") is True: extra["forwarded"] = True
         if not str(old.get("text") or "").strip() and not old.get("asset_ids") and not extra.get("place") and not old.get("reference_id"):
             raise APIError(400, "empty_message", "Die Nachricht ist leer.")
@@ -4148,6 +4169,283 @@ class ChatService:
             action = {"edit": self.edit, "react": self.react, "pin": self.pin}.get(parts[4])
             if action: return action(user_id, parts[3], body)
         raise APIError(404, "not_found", "Route nicht gefunden.")
+
+
+class HappeningService:
+    """Small cards between the messages: a new moment, a heart, a painted picture.
+
+    A card only points to its original and is drawn from it at the moment of reading, so an edited or deleted
+    original never lives on in the chat. Cards never notify anybody: the original already did. They are no
+    messages, so apps before 13.0 neither see nor count them. Nothing from before the update is added.
+    """
+    RECORDS = {"moment", "instant", "photo_request", "calendar", "reminder", "milestone", "wish", "coupon", "gratitude", "checkin", "ritual", "poop", "diary", "note"}
+    KINDS = RECORDS | {"fart", "heart", "lovenote", "question", "document"}
+    TOGETHER = {"heart": 1800, "moment": 900, "document": 900, "instant": 900, "reminder": 900, "wish": 900, "calendar": 900}  # seconds
+    FIELDS = ("title", "text", "message", "caption", "emoji", "start_at", "due_at", "completed", "media_kind", "rating", "recurrence", "entry_type", "day")
+    LIMIT = 400
+
+    def __init__(self, app): self.app = app
+
+    @staticmethod
+    def _next(db):
+        db.execute("UPDATE chat_counter SET value=value+1 WHERE id=1")
+        return db.execute("SELECT value FROM chat_counter WHERE id=1").fetchone()[0]
+
+    def _write(self, work, db=None):
+        """The original is already stored. A card that fails must never turn that into an error."""
+        try:
+            if db is not None: work(db)
+            else:
+                with self.app.database.connect() as own:
+                    own.execute("BEGIN IMMEDIATE"); work(own); own.execute("COMMIT")
+            self.app.chat.wake()
+        except Exception: self.app.logger.exception("Ereigniskarte konnte nicht gespeichert werden")
+
+    def add(self, user_id, kind, ref):
+        if kind not in self.KINDS: return
+        ref = str(ref) if kind == "question" else str(ref).upper()
+        key = ref + ":" + user_id if kind == "question" else ref
+        def work(db):
+            if db.execute("SELECT 1 FROM chat_event_refs WHERE kind=? AND ref=?", (kind, key)).fetchone(): return
+            now, moment = iso_now(), utc_now()
+            last = db.execute("SELECT * FROM chat_events WHERE deleted_at IS NULL ORDER BY updated_at DESC,id DESC LIMIT 1").fetchone()
+            window = self.TOGETHER.get(kind)
+            if window and last and last["kind"] == kind and last["owner_id"] == user_id and (moment - (parse_iso(last["updated_at"]) or moment)).total_seconds() < window \
+                    and not db.execute("SELECT 1 FROM records WHERE kind='chat' AND deleted_at IS NULL AND created_at>=? LIMIT 1", (last["updated_at"],)).fetchone():
+                refs = (json.loads(last["refs"]) + [ref])[-60:]
+                db.execute("UPDATE chat_events SET refs=?,count=count+1,updated_at=?,seq=? WHERE id=?", (json.dumps(refs), now, self._next(db), last["id"])); identifier = last["id"]
+            else:
+                identifier = str(uuid.uuid4()).upper()
+                db.execute("INSERT INTO chat_events VALUES(?,?,?,?,1,?,?,NULL,?)", (identifier, kind, user_id, json.dumps([ref]), now, now, self._next(db)))
+            db.execute("INSERT INTO chat_event_refs VALUES(?,?,?)", (kind, key, identifier))
+        self._write(work)
+
+    def refresh(self, kind, ref):
+        """The original changed: both iPhones draw the card again."""
+        def work(db):
+            row = db.execute("SELECT event_id FROM chat_event_refs WHERE kind=? AND ref=?", (kind, str(ref) if kind == "question" else str(ref).upper())).fetchone()
+            if row: db.execute("UPDATE chat_events SET seq=? WHERE id=?", (self._next(db), row["event_id"]))
+        self._write(work)
+
+    def gone(self, kind, ref, db=None):
+        ref = str(ref).upper()
+        def work(db):
+            row = db.execute("SELECT e.* FROM chat_event_refs r JOIN chat_events e ON e.id=r.event_id WHERE r.kind=? AND r.ref=? AND e.deleted_at IS NULL", (kind, ref)).fetchone()
+            if not row: return
+            refs = [r for r in json.loads(row["refs"]) if r != ref]
+            db.execute("UPDATE chat_events SET refs=?,count=max(count-1,0),deleted_at=?,seq=? WHERE id=?", (json.dumps(refs), None if refs else iso_now(), self._next(db), row["id"]))
+        self._write(work, db)
+
+    # Reading
+
+    def wire(self, db, user_id, rows): return [self.one(db, user_id, r) for r in rows]
+
+    def one(self, db, user_id, row):
+        item = {"id": row["id"], "kind": row["kind"], "owner_id": row["owner_id"], "count": row["count"], "created_at": row["created_at"], "updated_at": row["updated_at"], "seq": row["seq"]}
+        refs = [] if row["deleted_at"] else json.loads(row["refs"])
+        details = {} if refs else None
+        kind = row["kind"]
+        if refs and kind == "fart":
+            try: details["clip"] = self.app.fart_clip(self._spelling(db, "fart_clips", refs[-1]), db)
+            except APIError: details = None
+        elif refs and kind == "lovenote":
+            note = db.execute("SELECT id,kind,signal,caption,image IS NOT NULL picture FROM love_notes WHERE id=?", (refs[-1],)).fetchone()
+            details = {"note_kind": note["kind"], "emoji": note["signal"], "text": note["caption"], "picture": bool(note["picture"])} if note else None
+        elif refs and kind == "document":
+            rows = [db.execute("SELECT d.id,COALESCE(n.filename,a.filename) name FROM shared_documents d JOIN assets a ON a.id=d.asset_id LEFT JOIN document_names n ON n.document_id=d.id WHERE upper(d.id)=?", (r,)).fetchone() for r in refs]
+            rows = [r for r in rows if r]
+            if rows: refs = [r["id"] for r in rows]; details = {"title": rows[-1]["name"]}
+            else: details = None
+        elif refs and kind == "question":
+            # Never the answer itself: it stays covered until both have written one.
+            answers = {r["user_id"] for r in db.execute("SELECT user_id FROM daily_answers WHERE day=?", (refs[-1],))}
+            question = db.execute("SELECT question FROM daily_answers WHERE day=? AND user_id=?", (refs[-1], row["owner_id"])).fetchone()
+            details = {"day": refs[-1], "title": question["question"], "answered": user_id in answers, "both": len(answers) > 1} if question else None
+        elif refs and kind in self.RECORDS:
+            found = [db.execute("SELECT id,payload FROM records WHERE id IN (?,?) AND kind=? AND deleted_at IS NULL", (r, r.lower(), kind)).fetchone() for r in refs[-12:]]
+            found = [f for f in found if f]
+            if found:
+                payload = json.loads(found[-1]["payload"]); refs = [f["id"] for f in found]
+                details = {k: payload[k] for k in self.FIELDS if payload.get(k) not in (None, "")}
+                if kind == "diary": details.pop("text", None)  # the page itself is read in the diary
+                for key in ("text", "caption", "message"):
+                    if isinstance(details.get(key), str): details[key] = details[key][:400]
+                if kind in {"moment", "instant"}: details["picture"] = bool(payload.get("poster_base64") or payload.get("image_base64") or payload.get("asset_ids"))
+            else: details = None
+        if details is None: item["deleted"] = True; item["refs"] = []
+        else: item["refs"] = refs[-12:]; item["details"] = details
+        return item
+
+    @staticmethod
+    def _spelling(db, table, ref):
+        row = db.execute(f"SELECT id FROM {table} WHERE id IN (?,?)", (ref, ref.lower())).fetchone()
+        return row["id"] if row else ref
+
+    def between(self, db, user_id, messages, older, newer, start=None, end=None):
+        """The cards that belong between the first and the last message of a page."""
+        where, args = ["deleted_at IS NULL"], []
+        first = start or (messages[0]["created_at"] if older and messages else None)
+        last = end or (messages[-1]["created_at"] if newer and messages else None)
+        if first: where.append("created_at>=?"); args.append(first)
+        if last: where.append("created_at<?"); args.append(last)
+        rows = db.execute(f"SELECT * FROM chat_events WHERE {' AND '.join(where)} ORDER BY created_at DESC,id DESC LIMIT ?", (*args, self.LIMIT)).fetchall()
+        known = {r["id"] for r in rows}
+        return [e for e in self.wire(db, user_id, list(reversed(rows)) + self.answered(db, messages, known)) if not e.get("deleted")]
+
+    def answered(self, db, messages, known):
+        """Cards that a message answers, wherever they are in the conversation."""
+        wanted = list({m["payload"].get("reply_event") for m in messages} - known - {None})[:200]
+        if not wanted: return []
+        return db.execute(f"SELECT * FROM chat_events WHERE id IN ({','.join('?' * len(wanted))})", wanted).fetchall()
+
+    def changed(self, db, user_id, after, messages):
+        rows = db.execute("SELECT * FROM chat_events WHERE seq>? ORDER BY seq DESC LIMIT ?", (after, self.LIMIT)).fetchall()
+        return self.wire(db, user_id, list(reversed(rows)) + self.answered(db, messages, {r["id"] for r in rows}))
+
+
+class SearchService:
+    """One search for everything the two share. It forgives typing mistakes and needs neither AI nor a key."""
+    PAGE = 40
+    GROUPS = {"message": "Nachrichten", "voice": "Sprachnachrichten", "photo": "Fotos", "video": "Videos", "link": "Links", "file": "Dokumente", "fart": "Fürze", "moment": "Momente", "place": "Orte", "date": "Termine", "diary": "Tagebuch", "more": "Mehr"}
+    RECORD_GROUPS = {"moment": "moment", "instant": "moment", "calendar": "date", "reminder": "date", "milestone": "date", "geofence": "place", "diary": "diary", "ritual": "diary",
+                     "note": "more", "wish": "more", "coupon": "more", "gratitude": "more", "checkin": "more", "poop": "more", "group": "message"}
+    NAMES = {"heart": "herz", "poop": "drop poop klo", "wish": "wunsch", "coupon": "gutschein", "gratitude": "danke", "checkin": "gefühl", "note": "notiz", "calendar": "termin kalender", "reminder": "erinnerung", "milestone": "besonderer tag jahrestag countdown", "instant": "bereal foto", "moment": "moment", "diary": "tagebuch", "ritual": "abendritual", "geofence": "ort", "group": "gruppenchat"}
+
+    def __init__(self, app): self.app = app
+
+    @staticmethod
+    def fold(text):
+        """Upper case, accents and the two ways to write an umlaut make no difference."""
+        text = unicodedata.normalize("NFKD", str(text or "").casefold())
+        text = "".join(c for c in text if not unicodedata.combining(c))
+        return text.replace("ae", "a").replace("oe", "o").replace("ue", "u")
+
+    @staticmethod
+    def near(a, b, limit):
+        """Whether two words differ by at most that many typing mistakes; swapped neighbours count as one."""
+        if abs(len(a) - len(b)) > limit: return False
+        before, last = None, list(range(len(b) + 1))
+        for i, x in enumerate(a, 1):
+            row = [i]
+            for j, y in enumerate(b, 1):
+                cost = min(last[j] + 1, row[-1] + 1, last[j - 1] + (x != y))
+                if before is not None and j > 1 and x == b[j - 2] and a[i - 2] == y: cost = min(cost, before[j - 2] + 1)
+                row.append(cost)
+            if min(row) > limit: return False
+            before, last = last, row
+        return last[-1] <= limit
+
+    def matcher(self, words):
+        """Best for a whole word, then its beginning, then anywhere, last with a typing mistake."""
+        seen: list[dict[str, bool]] = [{} for _ in words]
+        def close(index, word):
+            known = seen[index].get(word)
+            if known is None:
+                wanted = words[index]; limit = 0 if len(wanted) < 4 else 1 if len(wanted) < 8 else 2
+                known = bool(limit) and word[:1].isalnum() and (self.near(wanted, word, limit) or (len(wanted) >= 5 and len(word) > len(wanted) and self.near(wanted, word[:len(wanted)], 1)))
+                seen[index][word] = known
+            return known
+        def score(text):
+            total, parts = 0, None
+            for index, wanted in enumerate(words):
+                if wanted in text:
+                    if parts is None: parts = re.findall(r"\w+", text)
+                    total += 5 if wanted in parts else 4 if any(p.startswith(wanted) for p in parts) else 3
+                else:
+                    if parts is None: parts = re.findall(r"\w+", text)
+                    if not any(close(index, p) for p in parts): return 0
+                    total += 1
+            return total or 1
+        return score
+
+    def search(self, user_id, query):
+        def one(name, size=64): return safe_text(query.get(name, [""])[0], size).strip()
+        words = re.findall(r"\w+", self.fold(one("q", 200)))[:8]
+        kinds = {k for k in one("kinds", 200).split(",") if k}
+        if kinds - set(self.GROUPS): raise APIError(400, "invalid_kind", "Diese Art gibt es nicht.")
+        start, end = parse_iso(one("from")), parse_iso(one("to"))
+        if (one("from") and not start) or (one("to") and not end): raise APIError(400, "invalid_date", "Der Zeitraum ist ungültig.")
+        owner = one("owner")
+        if owner and not self.app.user_by_id(owner): raise APIError(400, "invalid_owner", "Diese Person gibt es nicht.")
+        offset = RJLoveRequestHandler._page_number(query, "offset", 0, 100000)
+        if not words and not kinds and not start and not end and not owner: return {"results": [], "counts": {}, "has_more": False}
+        score, found = self.matcher(words), []
+        with self.app.database.connect() as db:
+            for entry in self.entries(db, user_id):
+                if owner and entry["owner_id"] != owner: continue
+                if start or end:
+                    at = parse_iso(entry["date"])
+                    if not at or (start and at < start) or (end and at >= end): continue
+                points = score(self.fold(" ".join(str(entry.get(k) or "") for k in ("title", "text", "words")))) if words else 1
+                if points: found.append((points, entry))
+            counts: dict[str, int] = {}
+            for _, entry in found: counts[entry["group"]] = counts.get(entry["group"], 0) + 1
+            if kinds: found = [f for f in found if f[1]["group"] in kinds]
+            exact = max(len(words) * 3, 1)  # everything really containing the words comes before guesses
+            found.sort(key=lambda f: ((f[0] >= exact) if words else True, f[1]["date"] or ""), reverse=True)
+            page = [dict(entry) for _, entry in found[offset:offset + self.PAGE]]
+        for entry in page:
+            entry.pop("words", None); entry["text"] = self.excerpt(str(entry.get("text") or ""), words)
+        return {"results": page, "counts": counts, "has_more": len(found) > offset + self.PAGE, "server_time": iso_now()}
+
+    def excerpt(self, text, words):
+        text = " ".join(text.split())
+        if len(text) <= 220: return text
+        folded = text.casefold(); places = [folded.find(w) for w in words if folded.find(w) >= 0]
+        begin = max(0, (min(places) if places else 0) - 60)
+        return ("…" if begin else "") + text[begin:begin + 220] + ("…" if begin + 220 < len(text) else "")
+
+    def entries(self, db, user_id):
+        hidden = "json_remove(payload,'$.poster_base64','$.image_base64')"
+        for r in db.execute(f"SELECT id,kind,owner_id,created_at,{hidden} body FROM records WHERE deleted_at IS NULL AND kind NOT IN ('album','photo_request')"):
+            payload = json.loads(r["body"]); base = {"id": r["id"], "kind": r["kind"], "owner_id": r["owner_id"], "date": r["created_at"]}
+            if r["kind"] == "chat": yield from self.chat(base, payload); continue
+            group = self.RECORD_GROUPS.get(r["kind"])
+            if not group: continue
+            text = payload.get("text") or payload.get("caption") or payload.get("message") or payload.get("notes") or ""
+            tags = payload.get("tags") or ""
+            place = payload.get("location") if isinstance(payload.get("location"), str) else ""
+            more = [self.NAMES.get(r["kind"], ""), place, tags if isinstance(tags, str) else "", payload.get("message") or "", payload.get("notes") or ""]
+            if r["kind"] == "moment": more += [str(c.get("text", "")) for c in payload.get("comments") or [] if isinstance(c, dict)]
+            date = payload.get("captured_at") or payload.get("start_at") or payload.get("due_at") or r["created_at"]
+            picture = r["kind"] in {"moment", "instant"}
+            yield base | {"group": group, "date": date if isinstance(date, str) else r["created_at"], "title": payload.get("title") or payload.get("name") or "", "text": text, "words": " ".join(map(str, more)), **({"picture": True, "media_kind": payload.get("media_kind") or "image"} if picture else {}),
+                          **({"place": {"latitude": payload["latitude"], "longitude": payload["longitude"]}} if r["kind"] == "geofence" and "latitude" in payload else {})}
+        for r in db.execute("SELECT id,owner_id,title,caption,category,situation,COALESCE(recorded_at,created_at) at FROM fart_clips"):
+            comments = " ".join(c["text"] for c in db.execute("SELECT text FROM fart_comments WHERE clip_id=?", (r["id"],)))
+            yield {"id": r["id"], "kind": "fart", "group": "fart", "owner_id": r["owner_id"], "date": r["at"], "title": r["title"], "text": r["caption"], "words": f"{r['category']} {r['situation'] or ''} furz duftpost {comments}"}
+        for r in db.execute("SELECT d.id,d.folder_id,d.owner_id,d.created_at,a.mime_type,COALESCE(n.filename,a.filename) name,f.name folder FROM shared_documents d JOIN assets a ON a.id=d.asset_id LEFT JOIN document_names n ON n.document_id=d.id LEFT JOIN document_folders f ON f.id=d.folder_id"):
+            yield {"id": r["id"], "kind": "document", "group": "file", "owner_id": r["owner_id"], "date": r["created_at"], "title": r["name"], "text": r["folder"] or "Gemeinsame Dokumente", "words": "dokument datei"}
+        for r in db.execute("SELECT * FROM place_visits WHERE name IS NOT NULL AND name<>''"):
+            yield {"id": r["id"], "kind": "visit", "group": "place", "owner_id": r["user_id"], "date": r["arrived_at"], "title": r["name"], "text": "", "words": "ort besuch", "place": {"latitude": r["latitude"], "longitude": r["longitude"]}}
+        for r in db.execute("SELECT * FROM love_notes"):
+            yield {"id": r["id"], "kind": "lovenote", "group": "more", "owner_id": r["sender_id"], "date": r["created_at"], "title": r["caption"] or r["signal"] or {"drawing": "Gemaltes Bild", "photo": "Bild fürs Widget"}.get(r["kind"], "Zeichen"), "text": "", "words": "gemalt zeichnung herz zeichen widget", "picture": r["image"] is not None}
+        mine = {r["day"] for r in db.execute("SELECT day FROM daily_answers WHERE user_id=?", (user_id,))}
+        for r in db.execute("SELECT * FROM daily_answers"):
+            if r["user_id"] == user_id or r["day"] in mine:  # an answer stays covered until the own one is written
+                yield {"id": r["day"] + ":" + r["user_id"], "kind": "question", "group": "more", "owner_id": r["user_id"], "date": r["updated_at"], "title": r["question"], "text": r["answer"], "words": "frage des tages"}
+
+    def chat(self, base, payload):
+        """One message can be several things at once: a photo with words appears under both."""
+        text, items = payload.get("text") or "", payload.get("attachments") or []
+        if not items and payload.get("media_kind") and payload.get("asset_ids"): items = [{"kind": payload["media_kind"], "asset_id": payload["asset_ids"][0]}]
+        secret = payload.get("effect") == "ink"  # invisible ink is not given away in a list
+        shown = {"title": "", "text": "Nachricht mit Geheimtinte" if secret else text, "words": text if secret else ""}
+        kinds = {"image": "photo", "live": "photo", "gif": "photo", "video": "video", "audio": "voice", "file": "file"}
+        groups: dict[str, dict] = {}
+        for item in items:
+            group = kinds.get(item.get("kind"))
+            if not group: continue
+            names = {"photo": "foto bild", "video": "video film", "voice": "sprachnachricht", "file": "datei dokument"}[group]
+            entry = groups.setdefault(group, {"group": group, "asset_id": item.get("asset_id"), "media_kind": item.get("kind"), **shown, "words": shown["words"] + " " + names})
+            if item.get("name"): entry["words"] += " " + item["name"]
+            if group == "file" and not entry["title"]: entry["title"] = item.get("name") or "Datei"
+        if "voice" in groups and payload.get("transcript"): groups["voice"]["text"] = " ".join(filter(None, [groups["voice"]["text"], payload["transcript"]]))
+        if payload.get("place"):
+            place = payload["place"]; groups["place"] = {"group": "place", "title": place.get("name") or "Standort", "text": place.get("address") or text, "words": "standort ort", "place": {"latitude": place["latitude"], "longitude": place["longitude"]}}
+        if not secret and re.search(r"https?://", text): groups["link"] = {"group": "link", **shown, "words": "link"}
+        if not groups and (text or payload.get("reference_id")): groups["message"] = {"group": "message", **shown}
+        for entry in groups.values(): yield base | entry
 
 
 class TVSharedService:
@@ -5256,6 +5554,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self._walkie_list(self.current_user(), query);return
             if path == "/v1/speech":
                 self.send_json(200,self.app.speech.status(self.current_user()));return
+            if path == "/v1/search":
+                self.send_json(200,self.app.finder.search(self.current_user(),query));return
             if parts[:2] == ["v1","chat"]:
                 answer=self.app.chat.get(self,self.current_user(),parts,query)
                 if answer is not None:self.send_json(200,answer)
@@ -5935,6 +6235,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 prior["completed"]=True;db.execute("UPDATE records SET payload=?,updated_at=? WHERE id=?",(json.dumps(prior),now,parts[2]))
                 sender=self.app.user_by_id(user_id)["display_name"]
                 self.app.create_event(request["owner_id"],"photo_request_completed",f"{sender} hat deinen Fotowunsch erfüllt 📸","Dein Foto ist da."+("\n"+caption if caption else ""),{"record_id":record_id,"request_id":parts[2]},db=db)
+            self.app.happenings.refresh("photo_request",parts[2]);self.app.happenings.add(user_id,"instant",record_id)
             self.send_json(200,{"id":record_id,"kind":"instant","owner_id":user_id,"payload":payload,"created_at":now,"updated_at":now});return True
         return False
 
@@ -5997,6 +6298,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if pending:raise APIError(409,"photo_request_pending","Dein Fotowunsch wartet noch. Erst beantworten lassen oder zurückrufen.")
             self.app.enforce_quota(user_id, len(raw.encode()), db=db)
             db.execute("INSERT INTO records VALUES(?,?,?,?,?,?,?,NULL)", (request_id, "photo_request", user_id, raw, len(raw.encode()), now, now))
+        self.app.happenings.add(user_id, "photo_request", request_id)
         self.app.create_event(target_id, "record_photo_request", "Bitte lächeln 📷", "Ein Fotowunsch wartet in RJ Love.", {"record_id": request_id})
         self.send_json(200, {"id": request_id, "kind": "photo_request", "owner_id": user_id, "payload": payload, "created_at": now, "updated_at": now})
 
@@ -6400,6 +6702,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             state=self.app.daily_question(user_id,day)
             body_text="Ihr habt beide geantwortet. Schau, was dein Lieblingsmensch geschrieben hat." if state["partner_answered"] else "Antworte auch, dann seht ihr beide Antworten."
             self.app.broadcast_event(user_id,"daily_answer",f"{sender} hat die Frage des Tages beantwortet 💬",body_text,{"day":day})
+            self.app.happenings.add(user_id,"question",day)
+            for other in self.app.partner_ids(user_id):self.app.happenings.refresh("question",day+":"+other)
         self.send_json(200,self.app.daily_question(user_id,day))
 
     def _recall_photo_request(self,user_id,request_id):
@@ -6412,6 +6716,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if json.loads(row["payload"]).get("completed"):raise APIError(409,"request_completed","Dieser Fotowunsch wurde bereits beantwortet. Das Foto bleibt erhalten.")
             db.execute("UPDATE records SET deleted_at=?,updated_at=? WHERE id=?",(now,now,request_id))
             db.execute("UPDATE events SET read_at=? WHERE kind='record_photo_request' AND json_extract(payload,'$.record_id')=? AND read_at IS NULL",(now,request_id))
+        self.app.happenings.gone("photo_request",request_id)
         self.send_empty()
 
     def _save_preferences(self, user_id):
@@ -6673,6 +6978,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if not old:
             sender=self.app.user_by_id(user_id) or {"display_name":"Schatzi"}
             for partner in self.app.partner_ids(user_id):self._announce_hearts(partner,sender["display_name"],count,day)
+            self.app.happenings.add(user_id,"heart",event_id)
         self.send_json(200,{"day":day,"count":count,"id":event_id,"occurred_at":stamp,"received_at":old["received_at"] if old else now})
 
     def _announce_hearts(self,target,name,count,day):
@@ -6734,11 +7040,11 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             prior_payload=json.loads(old["payload"]) if old else {}
             if old and kind=="chat" and owner_id==user_id:
                 if prior_payload.get("deleted"):raise APIError(410,"message_deleted","Diese Nachricht wurde bereits gelöscht.")
-                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","reply_to","forwarded","edited_at"}):
+                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","reply_to","reply_event","forwarded","edited_at"}):
                     row=db.execute("SELECT * FROM records WHERE id=?",(record_id,)).fetchone();db.execute("ROLLBACK")
                     self.send_json(200,self._record_dict(row));return  # sent twice after a lost answer
                 self.app.chat.own_recent(db,user_id,record_id,"bearbeiten")
-                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","reply_to","forwarded") if k in prior_payload},**payload,"edited_at":now}
+                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","reply_to","reply_event","forwarded") if k in prior_payload},**payload,"edited_at":now}
                 raw_payload=json.dumps(payload,ensure_ascii=False,separators=(",",":"));size=len(raw_payload.encode())
             if old and kind in {"moment","instant"} and "poster_base64" not in payload and prior_payload.get("poster_base64"):
                 payload["poster_base64"]=prior_payload["poster_base64"];raw_payload=json.dumps(payload,ensure_ascii=False);size=len(raw_payload.encode())
@@ -6813,6 +7119,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if kind == "chat":
             title = (f"Dringende Nachricht von {sender['display_name']} ❗" if payload.get("notification_priority") == "urgent" else f"{sender['display_name']} hat dir geschrieben 💌")
         preview = f"{sender['display_name']} {phrase}" + ("\n" + content if content else "")
+        if old:self.app.happenings.refresh(kind,record_id)
+        else:self.app.happenings.add(user_id,kind,record_id)
         self.app.broadcast_event(user_id, f"record_{kind}", title, preview, {"record_id": record_id, **({"notification_priority": "urgent"} if kind == "chat" and payload.get("notification_priority") == "urgent" else {})})
         self.send_json(
             HTTPStatus.OK,
@@ -6837,6 +7145,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 if not prior or prior["t"]!="together":raise APIError(403,"diary_owner","Persönliche Tagebuchseiten kann nur ihr Autor löschen.")
             db.execute("UPDATE records SET deleted_at=?,updated_at=? WHERE id=?", (now, now, record_id))
             if row["kind"] in {"moment","instant"}:db.execute("DELETE FROM ai_summaries")
+        self.app.happenings.gone(row["kind"],record_id)
         if row["kind"]=="group":
             with self.app.group_condition:self.app.group_condition.notify_all()
             self.send_empty();return
@@ -6940,6 +7249,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 path.unlink(missing_ok=True)
                 raise
         sender = self.app.user_by_id(user_id)["display_name"]
+        if old: self.app.happenings.refresh("fart", clip_id)
+        else: self.app.happenings.add(user_id, "fart", clip_id)
         self.app.broadcast_event(user_id, "fart_clip", "Neue Duftpost 💨", f"{sender} hat Duftpost hinterlassen.\n{title}\n{caption}", {"clip_id": clip_id})
         self.send_json(200, self.app.fart_clip(clip_id))
 
@@ -6981,6 +7292,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             self.app.enforce_quota(user_id,len(text.encode()),db=db)
             db.execute("INSERT INTO fart_comments VALUES(?,?,?,?,?)",(comment_id,clip_id,user_id,text,created))
         sender=self.app.user_by_id(user_id)["display_name"]
+        self.app.happenings.refresh("fart",clip_id)
         self.app.broadcast_event(user_id,"fart_comment","Neue Worte zur Duftpost",sender+" hat kommentiert:\n"+text,{"clip_id":clip_id,"comment_id":comment_id})
         self.send_json(201,{"id":comment_id,"clip_id":clip_id,"user_id":user_id,"text":text,"created_at":created})
 
@@ -7021,6 +7333,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 else:
                     db.execute("INSERT INTO fart_reactions VALUES(?,?,?)", (clip_id, user_id, emoji))
             self.app.write_clip_manifest(clip_id, db)
+        self.app.happenings.refresh("fart", clip_id)
         if action == "rating":
             self.app.broadcast_event(user_id, "fart_rating", "Die Duftjury hat gesprochen 🏆", "Dein Meisterwerk hat eine neue Bewertung.", {"clip_id": clip_id})
         self.send_json(200, self.app.fart_clip(clip_id))
@@ -7048,6 +7361,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     os.replace(trash, directory)
                 raise
             shutil.rmtree(trash, ignore_errors=True)
+        self.app.happenings.gone("fart", clip_id)
         self.send_empty()
 
     def _create_command(self, user_id: str) -> None:

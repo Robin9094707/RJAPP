@@ -83,9 +83,11 @@ for item in json.loads((icons / "Contents.json").read_text())["images"]:
     if not path.is_file():
         fail("missing app icon " + path.name)
     data = path.read_bytes()
-    expected = round(float(item["size"].split("x")[0]) * float(item["scale"].replace("x", "")))
+    expected = round(float(item["size"].split("x")[0]) * float(item.get("scale", "1x").replace("x", "")))
     if data[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", data[16:24]) != (expected, expected):
         fail("incorrect app icon dimensions " + path.name)
+if {tuple(a["value"] for a in item.get("appearances", [])) for item in json.loads((icons / "Contents.json").read_text())["images"]} != {(), ("dark",), ("tinted",)}:
+    fail("app icon needs a normal, a dark and a tinted version")
 if "buildPhase: resources" not in project:
     fail("App resources must be an explicit source with resource build phase")
 with (ROOT / "App/Info.plist").open("rb") as handle:

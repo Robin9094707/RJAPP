@@ -46,7 +46,7 @@ private struct SignalButton: View {
     var size: CGFloat = 25
     var body: some View {
         Button(intent: SendSignalIntent(signal: signal)) {
-            ZStack { if sent { Image(systemName: "checkmark.circle.fill").font(.system(size: size * 0.9)).foregroundStyle(Rose.pink) } else { Text(signal).font(.system(size: size)) } }
+            ZStack { if sent { Image(systemName: "checkmark.circle.fill").font(.system(size: size * 0.9)).foregroundStyle(Rose.pink) } else { WidgetEmoji(signal, size: size) } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }.buttonStyle(.plain).accessibilityLabel(sent ? "\(signal) gesendet" : "\(signal) senden")
     }
@@ -55,21 +55,28 @@ private struct NoteContent: View {
     let entry: LoveNoteEntry
     var body: some View {
         if let image = entry.image { Image(uiImage: image).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill() }
-        else if let signal = entry.feed?.note?.signal, !signal.isEmpty { Text(signal).font(.system(size: 70)).minimumScaleFactor(0.5) }
-        else { VStack(spacing: 6) { Image(systemName: "heart.fill").font(.largeTitle).foregroundStyle(Rose.pink); Text(entry.connected ? "Noch kein Bild" : "RJ Love einmal öffnen").font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center) } }
+        else if let signal = entry.feed?.note?.signal, !signal.isEmpty { WidgetEmoji(signal, size: 70) }
+        else { VStack(spacing: 6) { Image(systemName: "heart.fill").font(.largeTitle).foregroundStyle(Rose.pink).widgetAccentable(); Text(entry.connected ? "Noch kein Bild" : "RJ Love einmal öffnen").font(.caption2).widgetNote().multilineTextAlignment(.center) } }
     }
 }
 private struct LoveNoteWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var mode
     let entry: LoveNoteEntry
     private var name: String { entry.feed?.partnerName ?? "Schatzi" }
     private var caption: String { let words = entry.feed?.note?.caption ?? ""; return words.isEmpty ? "Von \(name)" : words }
     var body: some View {
         switch family {
+        case .systemSmall where mode != .fullColor:
+            // Nothing readable can lie on top of the picture here, so the words move below it.
+            VStack(spacing: 7) {
+                Color.clear.overlay { NoteContent(entry: entry) }.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                HStack(spacing: 6) { Text(entry.feed?.note == nil ? name : caption).font(.system(.caption, design: .rounded, weight: .bold)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading); heart(30) }
+            }.padding(12)
         case .systemSmall:
             Color.clear.overlay { NoteContent(entry: entry) }.clipped()
                 .overlay(alignment: .bottomLeading) { if entry.feed?.note != nil { label.padding(10) } }
-                .overlay(alignment: .bottomTrailing) { Button(intent: SendSignalIntent(signal: "❤️")) { Image(systemName: entry.sent == nil ? "heart.fill" : "checkmark").font(.headline).foregroundStyle(.white).frame(width: 36, height: 36).background(Rose.pink, in: Circle()) }.buttonStyle(.plain).padding(9).accessibilityLabel("Herz an \(name) senden") }
+                .overlay(alignment: .bottomTrailing) { heart(36).padding(9) }
         case .systemMedium:
             HStack(spacing: 12) {
                 Color.clear.aspectRatio(1, contentMode: .fit).overlay { NoteContent(entry: entry) }.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -81,17 +88,22 @@ private struct LoveNoteWidgetView: View {
             }.padding(13)
         default:
             VStack(spacing: 11) {
-                Color.clear.frame(maxHeight: .infinity).overlay { NoteContent(entry: entry) }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)).overlay(alignment: .bottomLeading) { if entry.feed?.note != nil { label.padding(10) } }
+                Color.clear.frame(maxHeight: .infinity).overlay { NoteContent(entry: entry) }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)).overlay(alignment: .bottomLeading) { if entry.feed?.note != nil, mode == .fullColor { label.padding(10) } }
+                if entry.feed?.note != nil, mode != .fullColor { Text(caption).font(.system(.caption, design: .rounded, weight: .bold)).lineLimit(1) }
                 HStack(spacing: 7) { ForEach(LoveWidgetLink.signals, id: \.self) { SignalButton(signal: $0, sent: entry.sent == $0) } }.frame(height: 46)
                 draw
             }.padding(14)
         }
     }
+    private func heart(_ size: CGFloat) -> some View {
+        Button(intent: SendSignalIntent(signal: "❤️")) { Image(systemName: entry.sent == nil ? "heart.fill" : "checkmark").font(.system(size: size * 0.47, weight: .semibold)).frame(width: size, height: size).widgetFill(Rose.pink, in: Circle()) }
+            .buttonStyle(.plain).accessibilityLabel("Herz an \(name) senden")
+    }
     private var label: some View { Text(caption).font(.system(.caption, design: .rounded, weight: .bold)).lineLimit(1).padding(.horizontal, 9).padding(.vertical, 5).background(.ultraThinMaterial, in: Capsule()) }
     private var grid: some View {
         VStack(spacing: 6) { ForEach(0..<2) { line in HStack(spacing: 6) { ForEach(LoveWidgetLink.signals[(line * 3)..<(line * 3 + 3)], id: \.self) { SignalButton(signal: $0, sent: entry.sent == $0, size: 20) } } } }
     }
-    private var draw: some View { Link(destination: URL(string: "rjlove://draw")!) { Label("Malen", systemImage: "paintbrush.pointed.fill").font(.system(.caption, design: .rounded, weight: .bold)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 7).background(Rose.pink, in: Capsule()) } }
+    private var draw: some View { Link(destination: URL(string: "rjlove://draw")!) { Label("Malen", systemImage: "paintbrush.pointed.fill").font(.system(.caption, design: .rounded, weight: .bold)).frame(maxWidth: .infinity).padding(.vertical, 7).widgetFill(Rose.pink, in: Capsule()) } }
 }
 struct LoveNoteWidget: Widget {
     var body: some WidgetConfiguration {
@@ -120,9 +132,9 @@ private struct PhoneFeedView: View {
                 HStack { Text(feed?.partnerName ?? "Schatzi").font(.system(.headline, design: .rounded, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7); Spacer(minLength: 2); Image(systemName: feed?.network == "wifi" ? "wifi" : "antenna.radiowaves.left.and.right").font(.caption) }
                 Spacer(minLength: 0)
                 Text(level.map { "\($0) %" } ?? "–").font(.system(size: 34, weight: .heavy, design: .rounded)).contentTransition(.numericText())
-                GeometryReader { size in ZStack(alignment: .leading) { Capsule().fill(.primary.opacity(0.12)); Capsule().fill(tint).frame(width: max(6, size.size.width * Double(level ?? 0) / 100)) } }.frame(height: 8)
-                Text(state).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-                if let date = feed?.updatedAt?.rjDate { Text(date, style: .relative).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
+                GeometryReader { size in ZStack(alignment: .leading) { Capsule().fill(.primary.opacity(0.12)); Capsule().fill(tint).widgetAccentable().frame(width: max(6, size.size.width * Double(level ?? 0) / 100)) } }.frame(height: 8)
+                Text(state).font(.caption2.weight(.semibold)).widgetNote().lineLimit(1)
+                if let date = feed?.updatedAt?.rjDate { Text(date, style: .relative).font(.caption2).widgetNote().lineLimit(1) }
             }
         }
     }

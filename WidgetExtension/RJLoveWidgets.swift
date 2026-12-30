@@ -74,9 +74,8 @@ private struct ThoughtWidgetView: View {
                 Button(intent: SendThoughtIntent()) {
                     Image(systemName: "heart.fill")
                         .font(.system(size: 42))
-                        .foregroundStyle(.white)
                         .frame(width: 72, height: 72)
-                        .background(.pink.gradient, in: Circle())
+                        .widgetFill(.pink, in: Circle())
                 }
                 .buttonStyle(.plain)
                 Text("Heute \(entry.snapshot.myThoughts)×")
@@ -88,9 +87,8 @@ private struct ThoughtWidgetView: View {
                 Button(intent: SendThoughtIntent()) {
                     Image(systemName: "heart.fill")
                         .font(.system(size: 38))
-                        .foregroundStyle(.white)
                         .frame(width: 76, height: 76)
-                        .background(.pink.gradient, in: Circle())
+                        .widgetFill(.pink, in: Circle())
                 }
                 .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 7) {
@@ -105,7 +103,7 @@ private struct ThoughtWidgetView: View {
                     .foregroundStyle(.white.opacity(0.76))
                     Text("Wird beim nächsten App-Sync gesendet")
                         .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.56))
+                        .foregroundStyle(.white.opacity(0.78))
                 }
             }
         }
@@ -141,7 +139,7 @@ private struct PartnerStatusWidgetView: View {
             HStack {
                 Image(systemName: "location.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(.cyan).widgetAccentable()
                 Text(entry.snapshot.partnerName)
                     .font(.headline)
                     .foregroundStyle(.white)
@@ -155,12 +153,12 @@ private struct PartnerStatusWidgetView: View {
             }
             HStack(spacing: 12) {
                 status(entry.snapshot.partnerNetwork == "wifi" ? "WLAN" : entry.snapshot.partnerNetwork == "cellular" ? "Mobilfunk" : "Offline", symbol: entry.snapshot.partnerNetwork == "wifi" ? "wifi" : "antenna.radiowaves.left.and.right")
-                status(entry.snapshot.partnerMotion ?? "Unbekannt", symbol: motionSymbol)
+                status(MotionPresentation.title(entry.snapshot.partnerMotion ?? "Unbekannt"), symbol: motionSymbol)
             }
             if let value = entry.snapshot.partnerLastSeen?.rjDate {
                 Text("Aktualisiert \(value, style: .relative)")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(.white.opacity(0.78))
             }
         }
     }

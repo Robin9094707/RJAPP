@@ -67,10 +67,10 @@ struct CountdownWidgetFace:View {
                 }
             }else{
                 VStack(alignment:.leading,spacing:8) {
-                    Label(item.anniversary ? "Unser Jahrestag":"Vorfreude",systemImage:item.anniversary ? "heart.fill":"sparkles").font(.caption).foregroundStyle(.pink)
+                    Label(item.anniversary ? "Unser Jahrestag":"Vorfreude",systemImage:item.anniversary ? "heart.fill":"sparkles").font(.caption).foregroundStyle(.pink).widgetAccentable()
                     Text(item.days(at:now)==0 ? "Heute":abs(item.days(at:now) ?? 0).formatted()).font(.system(size:family == .systemMedium ? 48:40,weight:.light,design:.rounded)).minimumScaleFactor(0.6)
                     Text(item.title).font(.headline).lineLimit(2)
-                    Text(dayLabel(item)).font(.caption).foregroundStyle(.secondary)
+                    Text(dayLabel(item)).font(.caption).widgetNote()
                     if let date=item.nextDate(at:now),date>now,date.timeIntervalSince(now)<86400,!item.anniversary {
                         Text(timerInterval:now...date,countsDown:true).font(.caption.monospacedDigit())
                     }

@@ -88,6 +88,7 @@ struct WhatsNewView: View {
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)
+        .background(.bar)
     }
 }
 

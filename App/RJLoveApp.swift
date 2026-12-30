@@ -24,12 +24,14 @@ struct RJLoveApp: App {
             case .active:
                 // Resume independently of a still-finishing health/server sync.
                 CinemaCoordinator.shared.setForeground(true)
+                ChatUploadKeeper.shared.returned()
                 appState.nearby.resumeForeground()
                 Task { await appState.refreshNearbySearch() }
                 Task { await appState.activate() }
                 Task { await appState.returnToRadio() }
             case .inactive:
                 appState.prepareToLeaveForeground()
+                ChatUploadKeeper.shared.leaving()
             case .background:
                 CinemaCoordinator.shared.setForeground(false)
                 appState.deactivateForeground()

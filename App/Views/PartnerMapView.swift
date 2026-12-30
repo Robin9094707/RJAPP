@@ -393,7 +393,7 @@ private struct GeofenceListView: View {
                     }
                 }
             }
-            .lovePage().navigationTitle("Gemeinsame Orte")
+            .lovePage().navigationTitle("Gemeinsame Orte").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .alert("Ort löschen?", isPresented: Binding(
                 get: { deleting != nil },

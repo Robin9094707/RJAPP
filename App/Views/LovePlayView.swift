@@ -63,7 +63,7 @@ struct LovePlayView: View {
                 ForEach(coupons) { coupon in couponCard(coupon) }
                 Text("Nähe braucht keinen perfekten Plan. Nur ein bisschen Zeit füreinander.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical)
             }.padding(22)
-        }.chatReturn().lovePage().navigationTitle("Euer Spielplatz").navigationBarTitleDisplayMode(.large)
+        }.chatReturn().lovePage().navigationTitle("Euer Spielplatz").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showCoupon) { couponComposer }
     }
     private var dateRoulette: some View {

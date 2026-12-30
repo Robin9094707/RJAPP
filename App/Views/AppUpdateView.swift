@@ -28,7 +28,7 @@ struct AppUpdateView:View {
         Text("Die Quelle gibt nur die zuletzt veröffentlichte RJ-Love-IPA frei, keine persönlichen Inhalte. Ihre geheime Adresse vertraulich behandeln. Bei einem Reverse-Proxy wird die Quelladresse aus der gespeicherten HTTPS-Serveradresse erzeugt.").font(.footnote).foregroundStyle(.secondary)
         Text("Eine App kann ihr eigenes signiertes Programm nicht selbst ersetzen. Feather übernimmt den Installationsschritt; Haupt-App und Widget gemeinsam signieren.").font(.footnote).foregroundStyle(.secondary)
         if let error{Text(error).foregroundStyle(.orange)}
-    }.padding(24)}.background(LoveBackground()).chatReturn().navigationTitle("App aktualisieren").task{do{release=try await app.api.latestRelease()}catch{self.error=error.localizedDescription}}
+    }.padding(24)}.background(LoveBackground()).chatReturn().navigationTitle("App aktualisieren").navigationBarTitleDisplayMode(.inline).task{do{release=try await app.api.latestRelease()}catch{self.error=error.localizedDescription}}
         .sheet(isPresented:$share,onDismiss:{if let sharedFile{try? FileManager.default.removeItem(at:sharedFile)};sharedFile=nil}){if let sharedFile{FileShareView(urls:[sharedFile])}}
         .fileImporter(isPresented:$importing,allowedContentTypes:[.item]){result in switch result{case .success(let url):Task{await upload(url)};case .failure(let error):if (error as NSError).code != NSUserCancelledError{self.error=error.localizedDescription}}}
     }

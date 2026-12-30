@@ -340,7 +340,6 @@ struct ChatRow: Identifiable, Equatable {
             let item = try ChatSender.shared.add(payload, drafts: drafts)
             lastTyping = .distantPast
             if let name = payload.effect { played.insert(item.id); if ChatEffect(rawValue: name)?.fullScreen == true { effect = (item.id, name) } }
-            if !item.files.isEmpty { ChatUploadKeeper.shared.keepAlive() }
         } catch { self.error = "Die Nachricht konnte nicht vorbereitet werden: " + error.localizedDescription }
     }
     private func change(_ call: () async throws -> ChatAnswer) async -> Bool {

@@ -18,6 +18,6 @@ struct PrivacyView: View {
                     Text(topic.2).font(.subheadline).foregroundStyle(.secondary)
                 }
             }.padding(.vertical, 6)
-        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Datenschutz")
+        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Datenschutz").navigationBarTitleDisplayMode(.inline)
     }
 }

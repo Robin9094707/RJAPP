@@ -177,18 +177,26 @@ private final class DownloadProgress: NSObject, URLSessionDownloadDelegate, @unc
 extension Array { subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil } }
 
 /// Lets a running upload finish after the app was left. iOS shows it with its progress and can stop it.
+/// iOS vibrates and animates for that on its own, which no app can switch off. So it is asked only when somebody leaves
+/// RJ Love while something large is still on its way; voice messages are small and always finish without it.
 @MainActor final class ChatUploadKeeper {
     static let shared = ChatUploadKeeper()
     private var short: UIBackgroundTaskIdentifier = .invalid
     private var running = false
+    private var identifier: String?
+    private var work: Task<Void, Never>?
     private static let prefix = "de.rj.love.upload."
 
-    func keepAlive() {
-        guard !running else { return }
+    /// The app is about to leave the screen; later iOS would no longer accept the request.
+    func leaving() {
+        let large = ChatSender.shared.items.contains { item in item.failure == nil && !item.files.isEmpty && item.payload.items.contains { $0.kind != .audio } }
+        guard !running, large, ChatSender.shared.busyFiles else { return }
         running = true
-        let identifier = Self.prefix + UUID().uuidString.lowercased()
+        let identifier = Self.prefix + UUID().uuidString.lowercased(); self.identifier = identifier
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
             guard let task = task as? BGContinuedProcessingTask else { task.setTaskCompleted(success: false); return }
+            // Back in the app before iOS got to it.
+            guard self.identifier == identifier else { task.setTaskCompleted(success: true); return }
             task.progress.totalUnitCount = 1000
             let work = Task { @MainActor in
                 while ChatSender.shared.busyFiles, !Task.isCancelled {
@@ -197,13 +205,21 @@ extension Array { subscript(safe index: Int) -> Element? { indices.contains(inde
                     task.progress.completedUnitCount = Int64(done * 1000)
                     try? await Task.sleep(for: .seconds(1))
                 }
-                self.running = false; task.setTaskCompleted(success: !Task.isCancelled)
+                let returned = self.identifier != identifier
+                if !returned { self.running = false; self.identifier = nil; self.work = nil }
+                task.setTaskCompleted(success: returned || !Task.isCancelled)
             }
+            self.work = work
             task.expirationHandler = { work.cancel() }
         }
         let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Anhang wird gesendet", subtitle: "Für deinen Lieblingsmenschen")
         request.strategy = .queue
-        do { try BGTaskScheduler.shared.submit(request) } catch { running = false; briefly() }
+        do { try BGTaskScheduler.shared.submit(request) } catch { running = false; self.identifier = nil; briefly() }
+    }
+    /// Back on screen: the upload simply goes on inside the app and the display of iOS disappears.
+    func returned() {
+        if let identifier { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier) }
+        identifier = nil; running = false; work?.cancel(); work = nil
     }
     /// What iOS always grants: about half a minute. The rest continues with the next opening.
     func briefly() {

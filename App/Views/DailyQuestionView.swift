@@ -155,7 +155,7 @@ struct DailyQuestionHistoryView: View {
                 }
             }
         }
-        .chatReturn().lovePage().navigationTitle("Eure Fragen")
+        .chatReturn().lovePage().navigationTitle("Eure Fragen").navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
     }

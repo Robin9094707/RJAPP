@@ -412,7 +412,7 @@ struct WakeComposerView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Schatzi wecken")
+            .navigationTitle("Schatzi wecken").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

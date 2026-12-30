@@ -15,4 +15,5 @@ App 13.0.0 (Build 1300) und Server 13.0.0, Protokoll 5. Auf dem Server nur `rj_l
 ## Behoben
 - Text und Sprechblasen bewegen sich bei Tastatur und Tippen gemeinsam; der Verlauf bleibt nicht mehr leer.
 - In einer Ruhezeit blieb das Display dunkel und Mitteilungen landeten nur in der Mitteilungszentrale. Sie kommen jetzt sichtbar, aber ohne Ton (abschaltbar).
+- Beim Senden erscheint keine iOS-Fortschrittsanzeige mit Vibration mehr. Sie kommt nur, wenn die App verlassen wird, während Fotos, Videos oder Dateien laden.
 - Das Funkgerät öffnet sich nicht mehr von selbst, nur weil es zuletzt offen war.

@@ -276,7 +276,7 @@ struct TVSettingsView: View {
                 Toggle("Infos neben dem Kino-Player",isOn: $tv.showInfo)
             }
             Section { Text("Die Anordnung wird automatisch in deinem Konto auf eurem RJ-Server gesichert. Zeichnungen, Spielzüge und Signale teilen eure beiden angemeldeten Apps. iOS aktualisiert die eigene TV-Oberfläche zuverlässig im Vordergrund; eine gesperrte oder beendete App kann keinen dauerhaft live aktualisierten TV-Bildschirm garantieren.").font(.footnote) }
-        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("AirPlay gestalten").toolbar { EditButton() }.accessibilityIdentifier("tv-settings-screen")
+        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("AirPlay gestalten").navigationBarTitleDisplayMode(.inline).toolbar { EditButton() }.accessibilityIdentifier("tv-settings-screen")
     }
 }
 

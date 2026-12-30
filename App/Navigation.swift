@@ -146,8 +146,8 @@ struct MainView: View {
         .onChange(of: appState.path) { old, new in
             dismissKeyboard()
             if old.contains(.action(.timeline)), !new.contains(.action(.timeline)) { appState.openedTrip = nil }
-            if new.isEmpty { appState.offerForegroundMoments() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now }
         .modifier(MainSheets())
         .modifier(MainCovers())
     }

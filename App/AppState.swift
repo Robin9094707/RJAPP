@@ -74,6 +74,8 @@ final class AppState {
     /// Trip that a notification asked for.
     var openedTrip: String?
     var showingEvening = false
+    /// The daily look back only comes right after opening the app, never while somebody is writing.
+    var activeSince = Date.now
     private var eveningPresentedDay=Date.now
     var pendingSweet: SharedRecord?
     var pendingPhotoRequest: SharedRecord?
@@ -682,7 +684,7 @@ final class AppState {
         if pendingSweet == nil, defaults.object(forKey:"rjlove.instant-enabled") == nil || defaults.bool(forKey:"rjlove.instant-enabled") {
             pendingPhotoRequest = records.first { $0.kind == .photo_request && $0.payload.targetID == me?.id && $0.payload.completed != true && !Self.photoRequestSkipped($0.id) }
         }
-        if pendingSweet==nil,pendingPhotoRequest==nil,path.isEmpty,
+        if pendingSweet==nil,pendingPhotoRequest==nil,path.isEmpty,Date.now.timeIntervalSince(activeSince)<20,(UserDefaults.standard.string(forKey:"rjlove.chat-draft") ?? "").isEmpty,
            UserDefaults.standard.object(forKey:"rjlove.evening-auto") == nil || UserDefaults.standard.bool(forKey:"rjlove.evening-auto"),
            Calendar.current.component(.hour,from:.now)>=19,
            UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).flatMap(\.windows).first(where:{$0.isKeyWindow})?.rootViewController?.presentedViewController == nil,

@@ -35,7 +35,7 @@ struct PuffMascot: View {
             ForEach(0..<3) { i in
                 Image(systemName: "cloud.fill").font(.system(size: 24 + Double(i) * 7))
                     .foregroundStyle(LovePalette.violet.opacity(0.12 + Double(i) * 0.04))
-                    .offset(x: CGFloat(46 + i * 23), y: CGFloat(-i * 9))
+                    .offset(x: CGFloat(34 + i * 11), y: CGFloat(-24 - i * 8))
             }
             Image(systemName: "cloud.fill").font(.system(size: 100)).foregroundStyle(LinearGradient(colors: [Color(red: 0.84, green: 0.74, blue: 0.98), LovePalette.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
             HStack(spacing: 22) {

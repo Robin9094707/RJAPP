@@ -54,7 +54,7 @@ private struct RitualComposer:View {
                 Section("Ein kleines Danke an dich"){TextField("Heute danke ich dir für …",text:$thanks,axis:.vertical).lineLimit(3...6)}
                 Section("Darauf freue ich mich mit dir"){TextField("Morgen oder irgendwann …",text:$tomorrow,axis:.vertical).lineLimit(3...6)}
                 Section {Text("Dein Lieblingsmensch kann deinen gespeicherten Beitrag direkt lesen. Du kannst deinen eigenen Beitrag später ändern oder löschen.").font(.caption).foregroundStyle(.secondary)}
-            }.navigationTitle("Mein Abendmoment").navigationBarTitleDisplayMode(.inline)
+            }.lovePage().navigationTitle("Mein Abendmoment").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("Später"){dismiss()}.disabled(saving)};ToolbarItem(placement:.confirmationAction){Button("Teilen"){Task{await save()}}.disabled(!valid || saving)}}
             .onAppear {
                 guard !loaded else{return};loaded=true

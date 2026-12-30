@@ -121,7 +121,7 @@ private struct HubComposerView: View {
                 TextField(kind == .wish ? "Das möchte ich mit dir erleben" : kind == .milestone ? "Unser besonderer Tag" : "So geht es mir gerade", text: $title)
                 TextField("Ein paar Worte dazu", text: $text, axis: .vertical).lineLimit(4...8)
                 if kind == .milestone { DatePicker("Datum", selection: $date, displayedComponents: .date) }
-            }.navigationTitle(kind == .wish ? "Ein Wunsch" : kind == .milestone ? "Unsere Zeit" : "Mein Gefühl")
+            }.lovePage().navigationTitle(kind == .wish ? "Ein Wunsch" : kind == .milestone ? "Unsere Zeit" : "Mein Gefühl")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

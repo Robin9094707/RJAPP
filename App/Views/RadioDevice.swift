@@ -205,7 +205,7 @@ struct RadioStyleView: View {
                     Toggle("RJ Love immer mit Funk öffnen", isOn: $radio.alwaysOpen)
                 } header: { Text("Anzeige") } footer: { Text("Nach einem Funkspruch oder wenn das Funkgerät zuletzt offen war, erscheint es von selbst wieder. Es läuft immer nur eine Live-Aktivität für euch.") }
             }
-            .navigationTitle("Funkgerät anpassen").navigationBarTitleDisplayMode(.inline)
+            .lovePage().navigationTitle("Funkgerät anpassen").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .fileImporter(isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }), allowedContentTypes: [.audio]) { [importing] result in
                 if let importing, case .success(let url) = result { tones.adopt(url, for: importing) }

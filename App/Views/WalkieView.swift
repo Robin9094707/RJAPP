@@ -231,7 +231,7 @@ struct WalkieHistoryView: View {
                 .onChange(of: walkie.messages.count) { _, _ in withAnimation(LoveMotion.gentle) { proxy.scrollTo("bottom", anchor: .bottom) } }
                 .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            .navigationTitle("Funkverlauf").navigationBarTitleDisplayMode(.inline)
+            .lovePage().navigationTitle("Funkverlauf").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .confirmationDialog("Funknachricht zurückrufen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
                 Button("Für beide zurückrufen", role: .destructive) { if let deleting { Task { await walkie.delete(deleting) } }; deleting = nil }

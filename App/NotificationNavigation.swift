@@ -98,7 +98,7 @@ private struct NotificationRecordDetail: View {
                 if let notes = record.payload.notes, !notes.isEmpty, record.kind != .ritual { Text(notes).textSelection(.enabled) }
                 if editable { Button("Bearbeiten", systemImage: "pencil") { editing = true }.buttonStyle(.borderedProminent) }
             }.padding(20)
-        }.chatReturn().navigationTitle(record.kind == .poop ? "Drop-Poop" : record.payload.title ?? "Für euch")
+        }.chatReturn().lovePage().navigationTitle(record.kind == .poop ? "Drop-Poop" : record.payload.title ?? "Für euch")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $editing) {
                 switch record.kind {

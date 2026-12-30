@@ -57,7 +57,7 @@ struct PlannerEditor:View {
             Section("Ein schöner Plan"){TextField("Zum Beispiel: Unser Jahrestag",text:$title).focused($titleFocused).submitLabel(.done).onSubmit{titleFocused=false};TextField("Eine Notiz für uns",text:$notes,axis:.vertical);DatePicker("Beginn",selection:$start);DatePicker("Ende",selection:$end,in:start...)}
             Section("Wiedersehen"){Toggle("Jedes Jahr",isOn:$yearly);Toggle("Mit AlarmKit-Wecker",isOn:$alarm);Text("Der Wecker wird auf dem anderen iPhone beim nächsten Öffnen der App synchronisiert. Plant wichtige Termine im Voraus.").font(.caption)}
             Section("Apple-Apps"){Toggle("In Apple Kalender synchronisieren",isOn:$calendar);Toggle("In Apple Erinnerungen synchronisieren",isOn:$reminder)}
-        }.scrollDismissesKeyboard(.interactively).navigationTitle(initial == nil ? "Zeit für uns":"Unseren Plan bearbeiten").toolbar{
+        }.scrollDismissesKeyboard(.interactively).lovePage().navigationTitle(initial == nil ? "Zeit für uns":"Unseren Plan bearbeiten").toolbar{
             ToolbarItem(placement:.cancellationAction){Button("Abbrechen"){dismiss()}.disabled(saving)}
             ToolbarItem(placement:.confirmationAction){Button(saving ? "Speichere …":"Speichern"){
                 saving=true;Task{

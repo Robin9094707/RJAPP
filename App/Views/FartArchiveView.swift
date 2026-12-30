@@ -257,7 +257,7 @@ struct FartStudioView: View {
                 DatePicker("Von", selection: $from, in: ...until, displayedComponents: .date).disabled(!useDates)
                 DatePicker("Bis", selection: $until, in: from...Date.now, displayedComponents: .date).disabled(!useDates)
                 Button("Filter zurücksetzen") { useDates = false; searchText = ""; query = ""; owner = "all"; category = "all"; favorites = false }
-            }.navigationTitle("Euer Zeitraum").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showingDates = false } } }
+            }.lovePage().navigationTitle("Euer Zeitraum").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { showingDates = false } } }
         }.presentationDetents([.medium,.large])
     }
 }

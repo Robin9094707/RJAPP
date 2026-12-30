@@ -63,7 +63,7 @@ struct HomeEditorView: View {
                     }
                 }
             }.environment(\.editMode, .constant(.active)).disabled(saving)
-                .modifier(ChatReturnIf(on: pushed)).navigationTitle("Übersicht bearbeiten").navigationBarTitleDisplayMode(.inline)
+                .modifier(ChatReturnIf(on: pushed)).lovePage().navigationTitle("Übersicht bearbeiten").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if !pushed { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() }.disabled(saving) } }
                     ToolbarItem(placement: .confirmationAction) {

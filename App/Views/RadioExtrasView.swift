@@ -104,7 +104,7 @@ struct RadioVolumeView: View {
                     }
                 } header: { Text("Bei \(name)") } footer: { Text("RJ Love stellt das iPhone nur für den Funkspruch lauter und danach wieder zurück. Mit Kopfhörern wird nie lauter gestellt, damit nichts in den Ohren wehtut.") }
             }
-            .navigationTitle("Lautstärke").navigationBarTitleDisplayMode(.inline)
+            .lovePage().navigationTitle("Lautstärke").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .onAppear { radio.error = nil; partner = radio.server?.partnerVolume ?? 0.8 }
             .onDisappear { AudioRouteService.shared.refresh(); Task { await radio.shareVolume() } }
@@ -148,7 +148,7 @@ struct RadioPauseView: View {
                 Section { Toggle("Auch Mitteilungen von RJ Love stumm", isOn: $quiet) } footer: { Text("Während der Pause spricht niemand live aus deinem iPhone. Funksprüche warten im Verlauf. Wichtige Nachrichten kommen weiter an, wenn du das in den Mitteilungen erlaubst.") }
                 Section { Button { save(minutes) } label: { Text(running == nil ? "Funkpause beginnen" : "Funkpause ändern").frame(maxWidth: .infinity) }.disabled(saving) }
             }
-            .navigationTitle("Funkpause").navigationBarTitleDisplayMode(.inline)
+            .lovePage().navigationTitle("Funkpause").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Schließen") { dismiss() } } }
             .onAppear { if running != nil { message = app.myStatus?.radioPauseMessage ?? "" } }
         }.presentationDetents([.large]).presentationDragIndicator(.visible)

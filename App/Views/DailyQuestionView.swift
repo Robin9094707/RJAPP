@@ -112,7 +112,7 @@ private struct DailyAnswerSheet: View {
                 }
                 if let error { Section { Text(error).foregroundStyle(.orange) } }
             }
-            .navigationTitle("Frage des Tages").navigationBarTitleDisplayMode(.inline)
+            .lovePage().navigationTitle("Frage des Tages").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -155,7 +155,7 @@ struct DailyQuestionHistoryView: View {
                 }
             }
         }
-        .chatReturn().navigationTitle("Eure Fragen")
+        .chatReturn().lovePage().navigationTitle("Eure Fragen")
         .task { await load() }
         .refreshable { await load() }
     }

@@ -343,7 +343,7 @@ private struct GeofenceEditorView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Ort merken")
+            .lovePage().navigationTitle("Ort merken")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -393,7 +393,7 @@ private struct GeofenceListView: View {
                     }
                 }
             }
-            .navigationTitle("Gemeinsame Orte")
+            .lovePage().navigationTitle("Gemeinsame Orte")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .alert("Ort löschen?", isPresented: Binding(
                 get: { deleting != nil },

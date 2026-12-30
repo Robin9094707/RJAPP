@@ -89,7 +89,7 @@ struct CountdownEditor:View {
                 }
                 if let error {Text(error).foregroundStyle(.orange)}
                 if initial != nil {Section{Button("Countdown löschen",role:.destructive){confirmDelete=true}.disabled(saving)}}
-            }.navigationTitle(anniversary ? "Unser Jahrestag":"Unser Countdown").navigationBarTitleDisplayMode(.inline)
+            }.lovePage().navigationTitle(anniversary ? "Unser Jahrestag":"Unser Countdown").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction){Button("Abbrechen"){dismiss()}.disabled(saving)}
                     ToolbarItem(placement:.confirmationAction){Button(saving ? "Speichert …":"Speichern"){Task{await save()}}.disabled(saving || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || title.count>120)}

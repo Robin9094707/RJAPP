@@ -45,7 +45,7 @@ struct WidgetDiagnosticsView:View {
             Section("Gut zu wissen") {
                 Text("Standort und Entfernung erscheinen nur mit eurer Freigabe und aktuellen Messungen.")
             }.font(.footnote)
-        }.chatReturn().navigationTitle("Widgets verbinden")
+        }.chatReturn().lovePage().navigationTitle("Widgets verbinden")
     }
     private var extensionProfiles:[(id:String,profile:String,matches:Bool)] {
         guard let folder=Bundle.main.builtInPlugInsURL,let urls=try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil) else{return []}

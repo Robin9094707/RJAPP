@@ -484,3 +484,8 @@ extension View {
         #endif
     }
 }
+
+extension View {
+    /// Lists and forms on the same soft background as every other page.
+    func lovePage() -> some View { scrollContentBackground(.hidden).background(LoveBackground().ignoresSafeArea()) }
+}

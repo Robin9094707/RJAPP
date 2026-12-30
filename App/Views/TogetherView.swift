@@ -256,7 +256,7 @@ struct NoteEditorView: View {
                 TextField("Eure Notiz", text: $text, axis: .vertical)
                     .lineLimit(8...18)
             }
-            .navigationTitle(record == nil ? "Neue Notiz" : "Notiz bearbeiten")
+            .lovePage().navigationTitle(record == nil ? "Neue Notiz" : "Notiz bearbeiten")
             .toolbar { editorToolbar(save: save) }
         }
     }
@@ -325,7 +325,7 @@ struct ReminderEditorView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle(record == nil ? "Neue Erinnerung" : "Erinnerung")
+            .lovePage().navigationTitle(record == nil ? "Neue Erinnerung" : "Erinnerung")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -395,7 +395,7 @@ struct CalendarEditorView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle(record == nil ? "Neuer Termin" : "Termin bearbeiten")
+            .lovePage().navigationTitle(record == nil ? "Neuer Termin" : "Termin bearbeiten")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

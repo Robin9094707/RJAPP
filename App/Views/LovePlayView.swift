@@ -63,7 +63,7 @@ struct LovePlayView: View {
                 ForEach(coupons) { coupon in couponCard(coupon) }
                 Text("Nähe braucht keinen perfekten Plan. Nur ein bisschen Zeit füreinander.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical)
             }.padding(22)
-        }.chatReturn().navigationTitle("Euer Spielplatz").navigationBarTitleDisplayMode(.large)
+        }.chatReturn().lovePage().navigationTitle("Euer Spielplatz").navigationBarTitleDisplayMode(.large)
         .sheet(isPresented: $showCoupon) { couponComposer }
     }
     private var dateRoulette: some View {
@@ -133,7 +133,7 @@ struct LovePlayView: View {
                     }
                     TextField("Ein paar persönliche Worte", text: $couponNote, axis: .vertical).lineLimit(3...6)
                 }
-            }.navigationTitle("Ein kleines Versprechen").toolbar {
+            }.lovePage().navigationTitle("Ein kleines Versprechen").toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { showCoupon = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Verschenken") {

@@ -91,7 +91,7 @@ struct AISettingsView:View {
             }
             if status?.available==false {Section("Einmal am Server einrichten") {Text("Im openai-Abschnitt von rjapp_config.json enabled aktivieren und den API-Schlüssel dort oder als OPENAI_API_KEY hinterlegen. Standardmodell: gpt-6-luna. Der Schlüssel wird nie in der App gespeichert. Anleitung im Updatepaket.").font(.footnote).textSelection(.enabled)}}
             if let error{Section{Text(error).foregroundStyle(.orange);Button("Erneut laden"){Task{await load()}}}}
-        }.chatReturn().navigationTitle("KI-Rückblick").navigationBarTitleDisplayMode(.inline).task{await load()}
+        }.chatReturn().lovePage().navigationTitle("KI-Rückblick").navigationBarTitleDisplayMode(.inline).task{await load()}
     }
     private func load() async {do{status=try await app.api.aiStatus();error=nil}catch{self.error=error.localizedDescription}}
     private func setConsent(_ enabled:Bool) async {busy=true;defer{busy=false};do{status=try await app.api.setAIConsent(enabled);error=nil}catch{self.error=error.localizedDescription}}

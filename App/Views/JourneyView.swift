@@ -272,7 +272,7 @@ struct JourneySettingsView: View {
                 Section { Button("Alle meine Wege löschen", role: .destructive) { deleting = true } }
                 Section("So bleibt der Akku voll") { Text("In Ruhe nutzt RJ Love nur WLAN und Funkmasten. Erst wenn der Bewegungssensor merkt, dass du losgehst oder losfährst, wird genau gemessen.").font(.footnote).foregroundStyle(.secondary) }
             }
-            .navigationTitle("Zeitachse").navigationBarTitleDisplayMode(.inline)
+            .lovePage().navigationTitle("Zeitachse").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
             .onChange(of: model.settings) { old, new in if old != new { Task { await model.save(api: app.api) } } }
             .confirmationDialog("Alle eigenen Orte und Fahrten löschen?", isPresented: $deleting, titleVisibility: .visible) {

@@ -342,7 +342,7 @@ private struct DocumentMovePicker:View {
                         Button {selected(folder.id)} label:{Label(path(folder),systemImage:"folder")}.disabled(folder.id==target.parentID)
                     }
                 }
-            }.navigationTitle("Verschieben").navigationBarTitleDisplayMode(.inline)
+            }.lovePage().navigationTitle("Verschieben").navigationBarTitleDisplayMode(.inline)
                 .toolbar {ToolbarItem(placement:.cancellationAction) {Button("Abbrechen") {dismiss()}}}
         }
     }

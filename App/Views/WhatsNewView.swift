@@ -13,6 +13,8 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "tab", symbol: "dock.rectangle", tint: LovePalette.pink, title: "Euer Chat hat einen eigenen Tab",
+                        detail: "Unten auf „Chat“ tippen, schon seid ihr da. Neue Nachrichten stehen als Zahl am Tab. Wünsche, Unsere Zeit und Gefühle bleiben unter „Für uns“."),
         WhatsNewFeature(id: "chat", symbol: "bubble.left.and.bubble.right.fill", tint: LovePalette.blue, title: "Schreiben, wie ihr es mögt",
                         detail: "Reaktionen, Antworten, Sticker, GIFs und Sprachnachrichten. Eigene Nachrichten könnt ihr eine Stunde lang bearbeiten oder für beide löschen."),
         WhatsNewFeature(id: "effects", symbol: "sparkles", tint: LovePalette.pink, title: "Effekte mit Gefühl",

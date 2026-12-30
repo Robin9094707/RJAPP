@@ -36,6 +36,8 @@ final class AppState {
     private(set) var lastSync: Date?
     private(set) var connectionMessage = "Verbindung wird geprüft …"
     var homeLayout = HomeLayout.standard
+    /// The message a notification asked for; the chat tab goes there and clears it.
+    var chatJump: String?
     var homeRevision = 0
     var selectedTab: AppTab = .home
     var notificationDestination: NotificationRoute?
@@ -688,7 +690,7 @@ final class AppState {
     private var eveningSeenKey:String {"rjlove.evening-seen."+(profile?.baseURL ?? "")+"."+(me?.id ?? "")}
     func didCloseEvening(){UserDefaults.standard.set(JournalDates.key(eveningPresentedDay),forKey:eveningSeenKey);offerForegroundMoments()}
     func applyPreferences(_ value: UserPreferences) {
-        homeLayout = value.dashboard; homeRevision = value.revision
+        homeLayout = value.dashboard.withChatTab; homeRevision = value.revision
         if let profile, let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: "rjlove.home-layout." + profile.baseURL + "." + profile.username)
         }
@@ -814,7 +816,7 @@ final class AppState {
         api.configure(baseURL: url, token: token)
         if let data = UserDefaults.standard.data(forKey: "rjlove.home-layout." + profile.baseURL + "." + profile.username),
            let preferences = try? JSONDecoder().decode(UserPreferences.self, from: data) {
-            homeLayout = preferences.dashboard; homeRevision = preferences.revision
+            homeLayout = preferences.dashboard.withChatTab; homeRevision = preferences.revision
         }
         if let cached = AppCache.load(matching: profile) {
             apply(cached); ChatStore.shared.attach(self)
@@ -991,6 +993,10 @@ final class AppState {
         showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false
         pendingSweet=nil; pendingPhotoRequest=nil
         if route.target == "home" { notificationDestination=nil; selectedTab = .home }
+        else if route.target == "chat", homeLayout.hasChatTab {
+            notificationDestination=nil; showingRadio=false; showingNotes=false; showingTimeline=false; showingUpdate=false; showingPoop=false
+            chatJump=route.identifier; selectedTab = .shortcut(.messenger)
+        }
         else { notificationDestination=route }
     }
 
@@ -1020,7 +1026,9 @@ final class AppState {
             selectedTab = .moments; experienceSection = .farts
             quickFartRecording = false; showingFartRecorder = true
         case "funk", "radio": openRadio()
-        case "messenger": notificationDestination = NotificationRoute(url: URL(string: "rjlove://open?target=chat")!)
+        case "messenger":
+            if homeLayout.hasChatTab { selectedTab = .shortcut(.messenger) }
+            else { notificationDestination = NotificationRoute(url: URL(string: "rjlove://open?target=chat")!) }
         case "settings", "health": selectedTab = .home; showingProfile=true
         case "countdowns": selectedTab = .home;showingCountdowns=true
         case "partner": selectedTab = .home;showingPartnerProfile=true
@@ -1239,6 +1247,7 @@ extension AppState {
         records.append(SharedRecord(id: UUID().uuidString, kind: .coupon, ownerID: "partner", payload: RecordPayload(title: "Eine Massage nur für dich", text: "Mit ganz viel Liebe und ohne auf die Uhr zu schauen.", targetID: "me", completed: false), createdAt: now, updatedAt: now))
         records.append(SharedRecord(id: UUID().uuidString, kind: .gratitude, ownerID: "partner", payload: RecordPayload(title: "Heute mag ich an dir …", text: "Dass ich mit dir über jeden Quatsch lachen kann."), createdAt: now, updatedAt: now))
         if ProcessInfo.processInfo.arguments.contains("--preview-hub") { selectedTab = .together }
+        if ProcessInfo.processInfo.arguments.contains("--preview-chattab") { selectedTab = .shortcut(.messenger) }
         if ProcessInfo.processInfo.arguments.contains("--preview-farts") { selectedTab = .moments; experienceSection = .farts }
         if ProcessInfo.processInfo.arguments.contains("--preview-love") { selectedTab = .moments; experienceSection = .love }
     }

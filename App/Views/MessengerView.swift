@@ -4,7 +4,6 @@ import SwiftUI
 struct MessengerView: View {
     var initialMessageID: String? = nil
     /// Shown inside another screen with its own title and tabs.
-    var embedded = false
     @Environment(AppState.self) private var app
     @Environment(\.isPresented) private var presented
     @Environment(\.scenePhase) private var phase
@@ -41,13 +40,13 @@ struct MessengerView: View {
             .overlay { if model.menu { Color.black.opacity(0.08).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.28)) { model.menu = false } }.transition(.opacity).accessibilityHidden(true) } }
             .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.leading, 12).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
             .safeAreaBar(edge: .bottom, spacing: 0) { ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send) }
-            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy, compact: embedded) { focused = false; detailStart = nil; details = true }; pinnedBar; legacyNote }.padding(.top, embedded ? 2 : -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
+            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; detailStart = nil; details = true }; pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
             .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "") { store.effect = nil }.id(effect.id) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
-            .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(embedded ? .automatic : .hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             // A pushed chat uses the whole screen; as its own tab it must not lock anyone in.
-            .toolbar(presented && !embedded ? .hidden : .automatic, for: .tabBar)
-            .toolbar { if !embedded { ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { focused = false; searching = true } } } }
+            .toolbar(presented ? .hidden : .automatic, for: .tabBar)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { focused = false; searching = true } } }
             .modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say))
             .sheet(isPresented: $details) { ChatDetailsView(jump: { go($0) }, start: detailStart) }
             .sheet(isPresented: $searching) { ChatSearchView { id in searching = false; go(id) } }
@@ -57,6 +56,7 @@ struct MessengerView: View {
             .alert("Das hat nicht geklappt", isPresented: Binding(get: { store.error != nil || model.note != nil }, set: { if !$0 { store.error = nil; model.note = nil } })) { Button("OK", role: .cancel) {} } message: { Text(store.error ?? model.note ?? "") }
             .onAppear { wire(); store.appear(app); store.greet() }
             .onDisappear { store.disappear(); ChatAudio.shared.stop() }
+            .task(id: app.chatJump) { if !presented, let id = app.chatJump { app.chatJump = nil; Task { await store.refresh(); try? await Task.sleep(for: .milliseconds(250)); go(id) } } }
             .task { if let id = initialMessageID { try? await Task.sleep(for: .milliseconds(250)); go(id) } }
             #if DEBUG
             .task { await preview() }

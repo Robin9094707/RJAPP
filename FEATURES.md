@@ -1,8 +1,8 @@
-# RJ Love – aktuelle Funktionen (App 12.0.0)
+# RJ Love – aktuelle Funktionen (App 12.0.1)
 
 ## Stand 12.0.0
 
-- **Messenger:** Blasen, Reaktionen, Antworten, Bearbeiten und Löschen bis eine Stunde nach dem Senden, Suche, Anheften, Weiterleiten, Linkvorschau, Sprachnachrichten, Sticker, GIFs, Blasen- und Bildschirmeffekte, gemeinsames Design.
+- **Messenger:** eigener Tab „Chat“, Blasen, Reaktionen, Antworten, Bearbeiten und Löschen bis eine Stunde nach dem Senden, Suche, Anheften, Weiterleiten, Linkvorschau, Sprachnachrichten, Sticker, GIFs, Blasen- und Bildschirmeffekte, gemeinsames Design.
 - **Anhänge und Teilen:** Fotos, Videos, Dateien, Kamera und Orte; aus anderen Apps über „Teilen“. Abgebrochene Uploads laufen weiter.
 - **Speicher:** Verlauf und Medien liegen auf dem Server, das iPhone räumt eigene Kopien ab einer einstellbaren Größe auf.
 - **Kopfhörer und Musik:** AirPods oder Bluetooth-Gerät, Lautstärke und auf Wunsch das Lied aus Apple Music. Funk kommt bei Bluetooth höchstens mit 40 % an (einstellbar).

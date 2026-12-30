@@ -138,6 +138,9 @@ class Server130Tests(unittest.TestCase):
                 hub.send(self.other, wake); self.assertEqual(deliver.call_args.args[3]['aps']['sound'], 'rj-alarm.caf')
             self.assertEqual(sounds, {'sound': 'default', 'vibrate': 'rj-silent.caf', 'silent': None})
             with self.assertRaises(server.APIError): hub.save(self.other, {'message_alert': 'laut'})
+            level = lambda: (hub.send(self.other, chat), deliver.call_args.args[3]['aps']['interruption-level'])[1]
+            self.assertEqual(level(), 'active'); hub.save(self.other, {'break_focus': True}); self.assertEqual(level(), 'time-sensitive')
+            self.assertFalse(hub.settings(self.user)['break_focus'])  # everybody decides for their own phone
 
     def test_a_broken_card_never_stops_the_original(self):
         with sqlite3.connect(self.app.database.path) as db: db.execute('DROP TABLE chat_event_refs')

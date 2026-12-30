@@ -176,6 +176,7 @@ final class AppState {
         if let entry = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-login=") }) {
             let parts = entry.dropFirst(12).split(separator: "|").map(String.init)
             if parts.count == 3, profile?.username != parts[1] || profile?.baseURL != parts[0] || phase != .authenticated { await login(server: parts[0], username: parts[1], password: parts[2]) }
+            if phase == .authenticated { openFromArguments() }
         }
         #endif
         if phase == .restoring { restoreSession() }
@@ -1199,6 +1200,18 @@ final class AppState {
 
 #if DEBUG
 extension AppState {
+    func openFromArguments() {
+        for argument in ProcessInfo.processInfo.arguments {
+            let value = argument.split(separator: "=", maxSplits: 1).last.map(String.init) ?? ""
+            if argument.hasPrefix("--seen="), let minutes = Double(value) { activity["partner"] = PartnerActivity(foregroundAt: Date.now.addingTimeInterval(-minutes * 60).rjISO8601, foregroundEndedAt: minutes < 1 ? nil : Date.now.addingTimeInterval(-minutes * 60 + 1).rjISO8601) }
+            if argument.hasPrefix("--start="), let page = HomeQuickAction(rawValue: value) { startPage = page }
+            if argument.hasPrefix("--open="), let page = HomeQuickAction(rawValue: value) { open(page) }
+            if argument.hasPrefix("--setting="), let page = SettingsPage(rawValue: value) { open(.setting(page)) }
+            if argument.hasPrefix("--shared"), let tab = ChatDetailsView.Tab.allCases.first(where: { $0.key == value }) { open(.shared(tab)) }
+            if argument == "--facts" { open(.facts) }
+            if argument.hasPrefix("--search") { showingSearch = true }
+        }
+    }
     func loadPreview() {
         homeLayout = .standard; homeRevision = 0
         if ProcessInfo.processInfo.arguments.contains("--preview-empty-recorder") { studio.discard() }
@@ -1221,7 +1234,7 @@ extension AppState {
         presence.updatedAt = Date.now.rjISO8601; presence.healthUpdatedAt = Date.now.rjISO8601
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
         if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
-        partners = [PartnerSnapshot(id: "partner", displayName: "Sonne", accent: "pink", storageLimitMB: 0, presence: presence)]
+        partners = [PartnerSnapshot(id: "partner", displayName: ProcessInfo.processInfo.arguments.contains("--long-name") ? "Allerliebster Sonnenschein Maximiliane" : "Sonne", accent: "pink", storageLimitMB: 0, presence: presence)]
         if ProcessInfo.processInfo.arguments.contains("--ui-test-server") {
             Task { if let value = try? await api.preferences() { applyPreferences(value) } }
         }
@@ -1256,16 +1269,7 @@ extension AppState {
         records.append(SharedRecord(id: UUID().uuidString, kind: .coupon, ownerID: "partner", payload: RecordPayload(title: "Eine Massage nur für dich", text: "Mit ganz viel Liebe und ohne auf die Uhr zu schauen.", targetID: "me", completed: false), createdAt: now, updatedAt: now))
         records.append(SharedRecord(id: UUID().uuidString, kind: .gratitude, ownerID: "partner", payload: RecordPayload(title: "Heute mag ich an dir …", text: "Dass ich mit dir über jeden Quatsch lachen kann."), createdAt: now, updatedAt: now))
         if ProcessInfo.processInfo.arguments.contains("--preview-hub") { jump(.together) }
-        for argument in ProcessInfo.processInfo.arguments {
-            let value = argument.split(separator: "=", maxSplits: 1).last.map(String.init) ?? ""
-            if argument.hasPrefix("--seen="), let minutes = Double(value) { activity["partner"] = PartnerActivity(foregroundAt: Date.now.addingTimeInterval(-minutes * 60).rjISO8601, foregroundEndedAt: minutes < 1 ? nil : Date.now.addingTimeInterval(-minutes * 60 + 1).rjISO8601) }
-            if argument.hasPrefix("--start="), let page = HomeQuickAction(rawValue: value) { startPage = page }
-            if argument.hasPrefix("--open="), let page = HomeQuickAction(rawValue: value) { open(page) }
-            if argument.hasPrefix("--setting="), let page = SettingsPage(rawValue: value) { open(.setting(page)) }
-            if argument.hasPrefix("--shared"), let tab = ChatDetailsView.Tab.allCases.first(where: { $0.key == value }) { open(.shared(tab)) }
-            if argument == "--facts" { open(.facts) }
-            if argument.hasPrefix("--search") { showingSearch = true }
-        }
+        openFromArguments()
         if ProcessInfo.processInfo.arguments.contains("--preview-chattab") { openChat() }
         if ProcessInfo.processInfo.arguments.contains("--preview-farts") { jump(.studio) }
         if ProcessInfo.processInfo.arguments.contains("--preview-love") { experienceSection = .love; jump(.experience) }

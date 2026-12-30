@@ -190,7 +190,7 @@ def default_actions():
 def default_tabs():
     return [{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"rjlove/tab/"+action)),"action":action,"title":title} for action,title in [("home","Wir"),("together","Für uns"),("experience","Erleben"),("map","Karte")]]
 
-BACKUP_KEYS = {"rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden","rjlove.radio-bluetooth-limit","rjlove.radio-bluetooth-limit-on","rjlove.share-audio","rjlove.share-music","rjlove.cache-auto","rjlove.cache-limit-mb","rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
+BACKUP_KEYS = {"rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden", "rjlove.banner-in-app","rjlove.radio-bluetooth-limit","rjlove.radio-bluetooth-limit-on","rjlove.share-audio","rjlove.share-music","rjlove.cache-auto","rjlove.cache-limit-mb","rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
 
 
 def record_payload_wire(kind,payload):
@@ -1060,7 +1060,7 @@ class NotificationHub:
         legacy = self.app.config.get("ntfy", {})
         default = {"provider": "bark", "bark_device_key": "", "ntfy_server_url": legacy.get("server_url", "https://ntfy.sh"),
                    "ntfy_topic": legacy.get("topics", {}).get(user_id) or "rjlove_" + secrets.token_urlsafe(24),
-                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True, "quiet_wakes_screen": True, "message_alert": "sound",
+                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True, "quiet_wakes_screen": True, "message_alert": "sound", "break_focus": False,
                    "sound": "alarm", "volume": 10, "repeat_limit_minutes": 0, "quiet_schedules": [], "integration_secret": secrets.token_urlsafe(24)}
         # Serialize creation so a generated private ntfy topic remains stable.
         with self.lock, self.app.database.connect() as db:
@@ -1163,7 +1163,7 @@ class NotificationHub:
         value["integration_secret"] = current["integration_secret"]
         if value["provider"] not in {"apns", "bark", "ntfy"}:
             raise APIError(400, "invalid_provider", "Bitte RJ Love, Bark oder ntfy auswählen.")
-        for flag in ("fallback_ntfy", "allow_critical", "urgent_breaks_quiet", "quiet_wakes_screen"):
+        for flag in ("fallback_ntfy", "allow_critical", "urgent_breaks_quiet", "quiet_wakes_screen", "break_focus"):
             if type(value[flag]) is not bool:
                 raise APIError(400, "invalid_flag", "Push-Schalter ungültig.")
         if value["message_alert"] not in {"sound", "vibrate", "silent"}:
@@ -1401,7 +1401,7 @@ class NotificationHub:
         body = self.chunks(event["body"], 1500)
         aps = {"alert": {"title": event["title"], "body": body[0] + ("…" if len(body) > 1 else "")},
                "thread-id": "rjlove." + self.navigation(event)["target"], "mutable-content": 1,
-               "interruption-level": ("active" if self.settings(user_id)["quiet_wakes_screen"] else "passive") if passive else "time-sensitive" if alarm or details.get("notification_priority") == "urgent" else "active"}
+               "interruption-level": ("active" if self.settings(user_id)["quiet_wakes_screen"] else "passive") if passive else "time-sensitive" if alarm or details.get("notification_priority") == "urgent" or self.settings(user_id)["break_focus"] else "active"}
         # A sound file without any sound: iOS then only vibrates, as far as "Töne & Haptik" allows it. Without a sound nothing vibrates.
         style = self.settings(user_id)["message_alert"]
         if not passive and style != "silent":

@@ -35,7 +35,7 @@ extension APIClient {
         }
     }
     /// Known to servers from 13.0 on. An older one would refuse the whole backup.
-    private static let newKeys=["rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden"]
+    private static let newKeys=["rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden","rjlove.banner-in-app"]
     private var modern=false
     private var allKeys:[String] {Self.keys+["tv.layout","cinema.autoJoin"]+(modern ? Self.newKeys:[])}
     private func capture()->[String:String] {

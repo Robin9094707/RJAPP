@@ -24,6 +24,8 @@ struct ExternalPushSettings: Codable, Equatable {
     var quietWakesScreen: Bool? = nil
     /// "sound", "vibrate" or "silent" for ordinary messages. Missing on older servers.
     var messageAlert: String? = nil
+    /// Ordinary messages also arrive during a Focus. Everybody decides for their own phone. Missing on older servers.
+    var breakFocus: Bool? = nil
     var sound = "alarm"
     var volume = 10
     var repeatLimitMinutes = 0
@@ -33,7 +35,7 @@ struct ExternalPushSettings: Codable, Equatable {
         case barkDeviceKey = "bark_device_key", ntfyServerURL = "ntfy_server_url"
         case ntfyTopic = "ntfy_topic", ntfyAccessToken = "ntfy_access_token"
         case repeatLimitMinutes = "repeat_limit_minutes"
-        case fallbackNtfy = "fallback_ntfy", allowCritical = "allow_critical", quietSchedules = "quiet_schedules", urgentBreaksQuiet = "urgent_breaks_quiet", quietWakesScreen = "quiet_wakes_screen", messageAlert = "message_alert"
+        case fallbackNtfy = "fallback_ntfy", allowCritical = "allow_critical", quietSchedules = "quiet_schedules", urgentBreaksQuiet = "urgent_breaks_quiet", quietWakesScreen = "quiet_wakes_screen", messageAlert = "message_alert", breakFocus = "break_focus"
     }
 }
 

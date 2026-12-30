@@ -20,6 +20,9 @@ import SwiftUI
         let key = "rjlove.setup-2.2." + profile.baseURL + "." + userID
         accountKey = key
         if UserDefaults.standard.bool(forKey: key) { finished = true; step = steps.count }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--lab-login=") }) { return }
+        #endif
         if !UserDefaults.standard.bool(forKey: key), !presented { step = 0; finished = false; presented = true }
     }
     func run(app: AppState) async {

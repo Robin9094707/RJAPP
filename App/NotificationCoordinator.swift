@@ -137,7 +137,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Whoever is looking at the conversation sees the message itself.
         // A notification sound makes the iPhone vibrate, so it stays silent while the app is open. Alarms always sound.
         let alarm = notification.request.content.categoryIdentifier.hasPrefix("RJ_WAKE") || info["rj_job_id"] != nil
-        Task { @MainActor in completionHandler(chat && ChatStore.shared.isVisible ? [] : alarm || Haptics.enabled ? [.banner, .sound, .list] : [.banner, .list]) }
+        // A test somebody just asked for is always shown. Everything else only as a banner if that is switched on.
+        let test = ["push_test", "external_test"].contains(info["rj_event_kind"] as? String ?? "")
+        Task { @MainActor in
+            if chat && ChatStore.shared.isVisible { completionHandler([]); return }
+            var options: UNNotificationPresentationOptions = .list
+            if alarm || test || UserDefaults.standard.bool(forKey: NotificationCoordinator.bannerKey) { options.insert(.banner) }
+            if alarm || Haptics.enabled && options.contains(.banner) { options.insert(.sound) }
+            completionHandler(options)
+        }
     }
 }
 
@@ -159,6 +167,8 @@ final class NotificationCoordinator: ObservableObject {
     var deviceTokenAvailable: Bool { UserDefaults.standard.string(forKey: Self.deviceTokenKey) != nil }
     static let shared = NotificationCoordinator()
     static let deviceTokenKey = "rjlove.apns-device-token"
+    /// Banners while RJ Love itself is open. Off unless somebody wants them.
+    nonisolated static let bannerKey = "rjlove.banner-in-app"
 
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
 
@@ -168,10 +178,20 @@ final class NotificationCoordinator: ObservableObject {
 
     /// iOS lets everybody switch these off one by one; then the display stays dark although notifications are allowed.
     @Published private(set) var hiddenOnLockScreen = false
+    /// What iOS allows, for the short check in the push settings.
+    @Published private(set) var checks: [NotificationCheck] = []
+    private static func word(_ setting: UNNotificationSetting) -> String { setting == .enabled ? "An" : setting == .disabled ? "Aus" : "Nicht möglich" }
     func refreshStatus() async {
         defer { allowed = authorizationStatus == .authorized || authorizationStatus == .provisional || authorizationStatus == .ephemeral }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         authorizationStatus = settings.authorizationStatus
+        checks = settings.authorizationStatus == .notDetermined ? [] : [
+            NotificationCheck(name: "Erlaubt", detail: settings.authorizationStatus == .authorized ? "Ja" : settings.authorizationStatus == .provisional ? "Nur leise" : "Nein", good: settings.authorizationStatus == .authorized, symbol: "bell.badge.fill"),
+            NotificationCheck(name: "Sperrbildschirm", detail: Self.word(settings.lockScreenSetting), good: settings.lockScreenSetting == .enabled, symbol: "lock.iphone"),
+            NotificationCheck(name: "Banner", detail: settings.alertSetting != .enabled || settings.alertStyle == .none ? "Aus" : settings.alertStyle == .alert ? "Bleibt stehen" : "Kurz", good: settings.alertSetting == .enabled && settings.alertStyle != .none, symbol: "rectangle.topthird.inset.filled"),
+            NotificationCheck(name: "Ton", detail: Self.word(settings.soundSetting), good: settings.soundSetting == .enabled, symbol: "speaker.wave.2.fill"),
+            NotificationCheck(name: "Zustellung", detail: settings.scheduledDeliverySetting == .enabled ? "Gesammelt" : "Sofort", good: settings.scheduledDeliverySetting != .enabled, symbol: "bolt.fill"),
+            NotificationCheck(name: "Trotz Fokus", detail: Self.word(settings.timeSensitiveSetting), good: settings.timeSensitiveSetting == .enabled, symbol: "moon.fill")]
         hiddenOnLockScreen = settings.authorizationStatus == .authorized && settings.lockScreenSetting == .disabled
     }
 
@@ -210,3 +230,5 @@ final class NotificationCoordinator: ObservableObject {
     }
 }
 
+
+struct NotificationCheck: Identifiable, Equatable { let name: String, detail: String, good: Bool, symbol: String; var id: String { name } }

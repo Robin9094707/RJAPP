@@ -3,6 +3,8 @@ import UIKit
 
 struct DeliveryCenterView: View {
     @Environment(AppState.self) private var app
+    @ObservedObject private var notifications = NotificationCoordinator.shared
+    @AppStorage(NotificationCoordinator.bannerKey) private var bannerInApp = false
     @State private var status: ExternalPushStatus?
     @State private var settings = ExternalPushSettings()
     @State private var deliveries: [CommandDelivery] = []
@@ -14,11 +16,17 @@ struct DeliveryCenterView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                introduction
+                shortCheck(status)
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(isOn: $bannerInApp) { Label("Banner auch bei offener App", systemImage: "rectangle.topthird.inset.filled").font(.headline) }.accessibilityIdentifier("push-banner-in-app")
+                    Text(bannerInApp ? "Neues erscheint oben, auch wenn du gerade in RJ Love bist. Im offenen Chat siehst du es direkt." : "Bist du in RJ Love, bleibt es oben ruhig. Weckrufe erscheinen immer.").font(.footnote).foregroundStyle(.secondary)
+                }.loveCard()
                 if let status {
-                    recipientStatus(status)
-                    providerSettings(status)
+                    focusSettings
                     alertSettings
+                    recipientStatus(status)
+                    introduction
+                    providerSettings(status)
                     quietSettings
                     integrations(status)
                     activeAlarms(status)
@@ -131,6 +139,41 @@ struct DeliveryCenterView: View {
         }
     }
 
+    /// The whole way of a notification at a glance: what iOS allows here and whether the server reaches this phone.
+    private func shortCheck(_ status: ExternalPushStatus?) -> some View {
+        let checks = notifications.checks + (status.map { [NotificationCheck(name: "Server", detail: $0.ready ? "Verbunden" : "Offen", good: $0.ready, symbol: "server.rack"), NotificationCheck(name: "Ruhezeit", detail: $0.quiet.active ? "Läuft gerade" : "Aus", good: !$0.quiet.active, symbol: "moon.zzz.fill")] } ?? [])
+        let open = checks.filter { !$0.good }
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: open.isEmpty && !checks.isEmpty ? "checkmark.circle.fill" : "exclamationmark.circle.fill").font(.system(size: 34)).foregroundStyle(.white, open.isEmpty && !checks.isEmpty ? Color.green : .orange).contentTransition(.symbolEffect(.replace))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notifications.checks.isEmpty ? "Noch nicht erlaubt" : open.isEmpty ? "Alles bereit" : open.count == 1 ? "Eine Sache prüfen" : "\(open.count) Sachen prüfen").font(.headline)
+                    Text(open.isEmpty ? "Mitteilungen kommen auf diesem iPhone an." : "Nicht optimal: " + open.map(\.name).joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+                }
+            }.accessibilityElement(children: .combine)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 10)], alignment: .leading, spacing: 12) {
+                ForEach(checks) { check in
+                    HStack(spacing: 9) {
+                        Image(systemName: check.symbol).font(.footnote.weight(.semibold)).foregroundStyle(check.good ? .green : .orange).frame(width: 28, height: 28).background((check.good ? Color.green : .orange).opacity(0.14), in: Circle())
+                        VStack(alignment: .leading, spacing: 0) { Text(check.name).font(.caption).foregroundStyle(.secondary); Text(check.detail).font(.subheadline.weight(.medium)) }.lineLimit(1).minimumScaleFactor(0.8)
+                    }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+                }
+            }
+            if notifications.checks.isEmpty { Button("Mitteilungen erlauben") { Task { _ = await notifications.requestAuthorization() } }.buttonStyle(.glassProminent) }
+            else if !open.isEmpty { Button("In iOS öffnen", systemImage: "gear") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) } }.buttonStyle(.glass) }
+        }.loveCard().task { await notifications.refreshStatus() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await notifications.refreshStatus() } }
+            .accessibilityIdentifier("push-short-check")
+    }
+    @ViewBuilder private var focusSettings: some View {
+        if let breaks = settings.breakFocus, settings.provider == "apns" {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(isOn: Binding(get: { breaks }, set: { settings.breakFocus = $0 })) { Label("Auch bei Fokus durchlassen", systemImage: "moon.fill").font(.headline) }.accessibilityIdentifier("push-break-focus")
+                Text(breaks ? "Alles von RJ Love kommt auch bei „Nicht stören“ an. In iOS muss dafür „Dringliche Mitteilungen“ an sein." : "Bei Fokus bleibt es ruhig. Nur Weckrufe und als wichtig markierte Nachrichten kommen durch.").font(.footnote).foregroundStyle(.secondary)
+                Text("Gilt nur für dein iPhone.").font(.footnote).foregroundStyle(.secondary)
+            }.loveCard()
+        }
+    }
     @ViewBuilder private var alertSettings: some View {
         if let style = settings.messageAlert, settings.provider == "apns" {
             VStack(alignment: .leading, spacing: 14) {

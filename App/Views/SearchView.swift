@@ -168,10 +168,10 @@ struct SearchView: View {
     }
     /// Servers before 13.0 only search messages; the rest comes from what this iPhone already has.
     private func older(_ offset: Int) async throws -> FoundPage {
-        var list = offset == 0 ? local().filter { $0.kind != "chat" } : [], more = false
+        var list = offset == 0 ? local() : [], more = false
         if words.count > 1, group == nil || group == .message, app.features?.messengerEnabled == true {
             let page = try await app.api.chat("/search", ["q": words, "offset": String(offset)], as: ChatFindings.self)
-            list += page.messages.filter { inside($0.date) }.map(Self.item); more = page.hasMore
+            let known = Set(list.map(\.id)); list += page.messages.filter { inside($0.date) && !known.contains($0.id) }.map(Self.item); more = page.hasMore
         }
         return FoundPage(results: list, counts: nil, hasMore: more)
     }

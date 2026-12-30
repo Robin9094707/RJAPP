@@ -11,7 +11,7 @@ struct LoveNoteEntry: TimelineEntry {
     var connected = true
 }
 struct LoveNoteProvider: TimelineProvider {
-    private static let sample = LoveWidgetFeed(partnerName: "Schatzi", note: LoveNote(id: "sample", senderID: "a", targetID: "b", kind: "signal", signal: "🥰", caption: "Ich denk an dich", createdAt: "2026-01-01T12:00:00Z", seenAt: nil, hasImage: false, senderName: "Schatzi"), batteryLevel: 82, batteryState: "unplugged", lowPowerMode: false, network: "wifi", motion: "Zu Fuß", status: nil, focused: false, updatedAt: nil)
+    private static let sample = LoveWidgetFeed(partnerName: "Schatzi", note: LoveNote(id: "sample", senderID: "a", targetID: "b", kind: "signal", signal: "🥰", caption: "Ich denk an dich", createdAt: "2026-01-01T12:00:00Z", seenAt: nil, hasImage: false, senderName: "Schatzi"), batteryLevel: 82, batteryState: "unplugged", lowPowerMode: false, network: "wifi", motion: "Zu Fuß", status: nil, focused: false, updatedAt: nil, chat: WidgetChat(messages: [.init(id: "1", mine: false, text: "Bin gleich zu Hause 🥰", createdAt: "2026-01-01T12:00:00Z"), .init(id: "2", mine: true, text: "Ich freu mich auf dich!", createdAt: "2026-01-01T12:01:00Z"), .init(id: "3", mine: false, text: "Ich mich auch 💗", createdAt: "2026-01-01T12:02:00Z")], unread: 1))
     func placeholder(in context: Context) -> LoveNoteEntry { .init(date: .now, feed: Self.sample, image: nil, sent: nil) }
     func getSnapshot(in context: Context, completion: @escaping (LoveNoteEntry) -> Void) { completion(context.isPreview ? placeholder(in: context) : entry(LoveWidgetLink.load(), at: .now)) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LoveNoteEntry>) -> Void) {
@@ -161,4 +161,4 @@ struct LoveSignalControl: ControlWidget {
             .displayName("Kuss senden").description("Schickt sofort einen Kuss, auch vom Sperrbildschirm.")
     }
 }
-struct LoveNoteWidgets: WidgetBundle { var body: some Widget { LoveNoteWidget(); PartnerPhoneWidget(); LoveSignalControl() } }
+struct LoveNoteWidgets: WidgetBundle { var body: some Widget { LoveNoteWidget(); PartnerPhoneWidget(); ChatWidget(); LoveSignalControl() } }

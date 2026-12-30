@@ -1,4 +1,14 @@
-# RJ Love – aktuelle Funktionen (App 12.0.1)
+# RJ Love – aktuelle Funktionen (App 12.1.0)
+
+## Stand 12.1.0
+
+- Eigener Chat-Tab im Vollbild mit Zahl für Ungelesenes.
+- Sprachnachrichten: halten, loslassen zum Senden, nach oben wischen zum Feststellen und Anhören, nach links zum Verwerfen.
+- Sprache zu Text mit einem gemeinsamen OpenAI-Schlüssel auf dem eigenen Server; Diktieren im Textfeld.
+- Chat-Widget mit den letzten Nachrichten und Aufnahmeknopf.
+- Lange drücken auf jede Nachricht, auch Bilder, Sticker und Sprachnachrichten: reagieren, antworten, mit Effekt antworten.
+
+Details: [Release 12.1.0](RELEASE-12.1.0.md).
 
 ## Stand 12.0.0
 

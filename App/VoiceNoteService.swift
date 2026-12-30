@@ -22,7 +22,7 @@ import Observation
         guard await AVAudioApplication.requestRecordPermission() else{error="Bitte Mikrofonzugriff erlauben.";return}
         MomentVideoAudio.shared.stop();stop();error=nil
         do {
-            let session=AVAudioSession.sharedInstance();try session.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker]);try session.setActive(true)
+            let session=AVAudioSession.sharedInstance();try session.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker]);try? session.setAllowHapticsAndSystemSoundsDuringRecording(true);try session.setActive(true)
             let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".m4a")
             let recorder=try AVAudioRecorder(url:url,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44100,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:96000]);recorder.delegate=self;recorder.isMeteringEnabled=true
             guard recorder.record(forDuration:limit) else{throw MediaError.unreadable};self.recorder=recorder;file=url;recording=true;duration=0;levels=[]
@@ -37,7 +37,7 @@ import Observation
     }
     func speak(_ text:String,volume:Double=1){MomentVideoAudio.shared.stop();EveningPlaylistService.shared.stop();SpeechPlayback.shared.speak(text,volume:Float(volume))}
     func stop(){stopRecording();player?.stop();player=nil;playing=false;onFinish=nil;SpeechPlayback.shared.stop();if !EveningPlaylistService.shared.active && !MomentVideoAudio.shared.active {AudioSessionGate.release()}}
-    nonisolated func audioRecorderDidFinishRecording(_ recorder:AVAudioRecorder,successfully flag:Bool){Task{@MainActor [weak self] in self?.stopRecording()}}
+    nonisolated func audioRecorderDidFinishRecording(_ recorder:AVAudioRecorder,successfully flag:Bool){let ended=ObjectIdentifier(recorder);Task{@MainActor [weak self] in guard let self,let current=self.recorder,ObjectIdentifier(current)==ended else{return};self.stopRecording()}}  // the news about an old recording must not end the next one
     nonisolated func audioPlayerDidFinishPlaying(_ player:AVAudioPlayer,successfully flag:Bool){Task{@MainActor [weak self] in guard let self,self.player === player else{return};let callback=self.onFinish;self.stop();callback?()}}
 }
 @MainActor final class SpeechPlayback:NSObject,AVSpeechSynthesizerDelegate {

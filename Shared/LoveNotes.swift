@@ -17,15 +17,26 @@ struct LoveWidgetFeed: Codable, Sendable {
     var partnerName: String
     var note: LoveNote?
     var batteryLevel: Int?, batteryState: String?, lowPowerMode: Bool?, network: String?, motion: String?, status: String?, focused: Bool?, updatedAt: String?
+    var chat: WidgetChat? = nil
     enum CodingKeys: String, CodingKey {
-        case note, network, motion, status, focused
+        case note, network, motion, status, focused, chat
         case partnerName = "partner_name", batteryLevel = "battery_level", batteryState = "battery_state", lowPowerMode = "low_power_mode", updatedAt = "updated_at"
     }
+}
+
+/// The last lines of the conversation, for the chat widget.
+struct WidgetChat: Codable, Sendable {
+    struct Line: Codable, Identifiable, Sendable {
+        let id: String, mine: Bool, text: String, createdAt: String
+        enum CodingKeys: String, CodingKey { case id, mine, text; case createdAt = "created_at" }
+    }
+    var messages: [Line], unread: Int
 }
 
 /// Storage and network shared by the app, the widgets and the notification extension.
 enum LoveWidgetLink {
     static let group = "group.de.rj.love"
+    static let chatKind = "RJLoveChatWidget"
     static let addressKey = "rjlove.widget-address", tokenKey = "rjlove.widget-push-token", sentKey = "rjlove.widget-signal-sent"
     static var folder: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) }
     static var defaults: UserDefaults? { folder == nil ? nil : UserDefaults(suiteName: group) }

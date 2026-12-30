@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 12.0.0)
+# RJ Love – Datenschutz und Datenflüsse (App 12.1.0)
+
+**Neu in 12.1.0:** Sprache zu Text ist freiwillig. Tragt ihr dafür einen OpenAI-Schlüssel ein, schickt euer Server Sprachnachrichten aus dem Chat und Diktate an OpenAI und erhält Text zurück. Der Text einer Sprachnachricht wird mit der Nachricht gespeichert und mit ihr gelöscht; Diktate werden auf dem Server nicht gespeichert. Der Schlüssel liegt in einer eigenen, nur für den Server lesbaren Datei, nicht in der Datenbank, und wird nie an eine App gesendet. Ohne Schlüssel verlässt keine Aufnahme den Server. Das Chat-Widget lädt die letzten fünf Nachrichten als Kurztext über die private Widget-Adresse; Geheimtinte bleibt verborgen.
 
 **Neu in 12.0.0:** Der Chat speichert Reaktionen, Anheftungen, Zustell- und Lesezeit, Tippanzeige (nur im Arbeitsspeicher) und das gemeinsame Design auf eurem Server. Gelöschte Nachrichten verlieren dort Text und Anhänge; es bleibt nur der Hinweis „Nachricht wurde gelöscht“. Sicherungen von vorher können sie weiter enthalten. Für „Teilen“ aus anderen Apps liegt die Anmeldung im gemeinsamen Schlüsselbund von App und Erweiterung auf diesem iPhone. Linkvorschauen lädt das iPhone direkt von der verlinkten Seite. Kopfhörerart, Gerätename und Lautstärke werden geteilt, solange „Kopfhörer und Lautstärke“ eingeschaltet ist. Das Lied aus Apple Music wird nur nach eigener Freigabe geteilt.
 
@@ -165,7 +167,7 @@ Private Tagebuchseiten liegen nur auf dem iPhone (Dateischutz „vollständig“
 
 ## Tagebuch 2.0, Gruppenchat und Sprache (9.0)
 
-Spracheingaben (Sprach-Tagebuch, Sprachnachrichten im Gruppenchat) werden mit Apples Spracherkennung auf dem iPhone in Text umgewandelt, wenn das Gerät es unterstützt; sonst nutzt iOS Apples Spracherkennungsdienst. Audio wird nie an OpenAI gesendet. Sprachnachrichten im Gruppenchat werden wie Funk-Aufnahmen auf eurem eigenen Server gespeichert.
+Spracheingaben (Sprach-Tagebuch, Sprachnachrichten im Gruppenchat) werden mit Apples Spracherkennung auf dem iPhone in Text umgewandelt, wenn das Gerät es unterstützt; sonst nutzt iOS Apples Spracherkennungsdienst. Diese Aufnahmen werden nicht an OpenAI gesendet; für Sprachnachrichten im Chat gilt der Abschnitt zu 12.1.0 oben. Sprachnachrichten im Gruppenchat werden wie Funk-Aufnahmen auf eurem eigenen Server gespeichert.
 
 Tagebuchseiten können Kontext speichern: einen ungefähren Ortsnamen und auf etwa 100 m gerundete Koordinaten (abschaltbar), Tageszeit, Schritte, Herzgedanken und Momente des Tages. Bei privaten Seiten bleibt das auf dem iPhone. Rückfragen, Stimmungs- und Themenvorschläge senden den aktuellen Entwurf an dein ChatGPT, wenn du angemeldet bist und die Funktionen eingeschaltet sind (KI & ChatGPT → Fähigkeiten).
 

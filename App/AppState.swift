@@ -38,6 +38,8 @@ final class AppState {
     var homeLayout = HomeLayout.standard
     /// The message a notification asked for; the chat tab goes there and clears it.
     var chatJump: String?
+    /// What the chat widget asked for: "record" or "write".
+    var chatStart: String?
     var homeRevision = 0
     var selectedTab: AppTab = .home
     var notificationDestination: NotificationRoute?
@@ -1027,6 +1029,8 @@ final class AppState {
             quickFartRecording = false; showingFartRecorder = true
         case "funk", "radio": openRadio()
         case "messenger":
+            let wish = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { ["record", "write"].contains($0.name) }?.name
+            chatStart = wish; showingRadio = false; showingProfile = false; notificationDestination = nil
             if homeLayout.hasChatTab { selectedTab = .shortcut(.messenger) }
             else { notificationDestination = NotificationRoute(url: URL(string: "rjlove://open?target=chat")!) }
         case "settings", "health": selectedTab = .home; showingProfile=true

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The held message: lifted out of the conversation, reactions above, actions below.
 struct ChatFocusView: View {
-    enum Action { case reply, copy, select, edit, delete, forward, share, pin, info, save }
+    enum Action { case reply, effect, copy, select, edit, delete, forward, share, pin, info, save }
     let row: ChatRow
     let frame: CGRect
     let mine: Bool
@@ -53,8 +53,9 @@ struct ChatFocusView: View {
     }
     private struct Entry { let action: Action; let title: String; let symbol: String; var red = false }
     private var actions: [Entry] {
-        var list = [Entry(action: .reply, title: "Antworten", symbol: "arrowshape.turn.up.left")]
+        var list = [Entry(action: .reply, title: "Antworten", symbol: "arrowshape.turn.up.left"), Entry(action: .effect, title: "Mit Effekt antworten", symbol: "sparkles")]
         if !message.payload.words.isEmpty { list += [Entry(action: .copy, title: "Kopieren", symbol: "doc.on.doc"), Entry(action: .select, title: "Text auswählen", symbol: "character.cursor.ibeam")] }
+        else if message.payload.transcript?.isEmpty == false { list.append(Entry(action: .copy, title: "Text kopieren", symbol: "doc.on.doc")) }
         if message.payload.items.contains(where: \.visual) { list.append(Entry(action: .save, title: "In Fotos sichern", symbol: "square.and.arrow.down")) }
         list += [Entry(action: .forward, title: "Weiterleiten", symbol: "arrowshape.turn.up.right"), Entry(action: .pin, title: message.pinnedAt == nil ? "Anheften" : "Nicht mehr anheften", symbol: message.pinnedAt == nil ? "pin" : "pin.slash"), Entry(action: .info, title: "Info", symbol: "info.circle")]
         if changeable {

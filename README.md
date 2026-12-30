@@ -2,9 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 12.0.1 (Build 1201), Python-Server 12.0.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 12.1.0 (Build 1210), Python-Server 12.1.0, Protokoll 5.**
 
-- **[12.0.1 – Eigener Chat-Tab](RELEASE-12.0.1.md):** nur die App; der Server bleibt bei 12.0.0.
+- **[12.1.0 – Chat-Tab, Sprachnachrichten und Text](RELEASE-12.1.0.md):** eigener Chat-Tab, Halten zum Aufnehmen, Sprache zu Text, Chat-Widget. Auf dem Server nur `rj_love_server.py` ersetzen.
 - **[12.0.0 – Unser Messenger](RELEASE-12.0.0.md):** neuer Chat mit Reaktionen, Effekten, Anhängen und Teilen aus anderen Apps, Kopfhörer und Musik im Status, sichere Umstellung des Servers. Auf dem Server nur die Python-Datei ersetzen.
 - **[11.0.0 – Zwei iPhones, ein Herz](RELEASE-11.0.0.md):** Zeitachse und Fahrten, Malen über Widgets, neue Profile, Funkpause. Auf dem Server nur die Python-Datei ersetzen.
 - **[10.2.1 – Push-Test und Selbstprüfung bei Apple](RELEASE-10.2.1.md):** auf dem Server nur die Python-Datei ersetzen.

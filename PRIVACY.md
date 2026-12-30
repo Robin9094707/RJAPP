@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 12.1.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.0.0)
+
+**Neu in 13.0.0:** Die Suche läuft nur auf eurem Server und auf dem iPhone, ohne KI und ohne fremde Dienste. Ereigniskarten im Chat zeigen nur, was ihr ohnehin teilt; private Tagebuchseiten bleiben auf dem iPhone.
 
 **Neu in 12.1.0:** Sprache zu Text ist freiwillig. Tragt ihr dafür einen OpenAI-Schlüssel ein, schickt euer Server Sprachnachrichten aus dem Chat und Diktate an OpenAI und erhält Text zurück. Der Text einer Sprachnachricht wird mit der Nachricht gespeichert und mit ihr gelöscht; Diktate werden auf dem Server nicht gespeichert. Der Schlüssel liegt in einer eigenen, nur für den Server lesbaren Datei, nicht in der Datenbank, und wird nie an eine App gesendet. Ohne Schlüssel verlässt keine Aufnahme den Server. Das Chat-Widget lädt die letzten fünf Nachrichten als Kurztext über die private Widget-Adresse; Geheimtinte bleibt verborgen.
 

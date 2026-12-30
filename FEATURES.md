@@ -1,4 +1,8 @@
-# RJ Love – aktuelle Funktionen (App 12.1.0)
+# RJ Love – aktuelle Funktionen (App 13.0.0)
+
+## Stand 13.0.0
+
+Start im Chat ohne untere Leiste, Kontaktseite des Partners, Profil mit durchsuchbaren Einstellungen, Ereigniskarten im Verlauf, Suche für alles, Mitteilungen mit Selbstprüfung. Wo jede Funktion jetzt liegt, steht in [FUNKTIONSLISTE-13.0.0.md](FUNKTIONSLISTE-13.0.0.md).
 
 ## Stand 12.1.0
 

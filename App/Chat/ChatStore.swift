@@ -126,9 +126,15 @@ struct ChatRow: Identifiable, Equatable {
     func appear(_ app: AppState) {
         attach(app); watchers += 1
         guard scope != "preview" else { rebuild(); return }
-        legacy = app.features != nil && app.features?.messengerEnabled != true
-        if legacy { adoptLegacy(); return }
-        if loop == nil { loop = Task { [weak self] in await self?.listen() } }
+        decide()
+    }
+    /// The server can be older than this app, and it can be updated while the chat is open. Then the chat changes over by itself.
+    private func decide() {
+        if let features = app?.features {
+            if features.messengerEnabled != true { loop?.cancel(); loop = nil; legacy = true; loading = false; typing = nil; adoptLegacy(); return }
+            if legacy { legacy = false; messages = []; seq = 0; state = ""; hasOlder = false; ChatSender.shared.kick() }
+        }
+        if watchers > 0, loop == nil { loop = Task { [weak self] in await self?.listen() } }
     }
     func disappear() {
         watchers = max(0, watchers - 1)
@@ -139,6 +145,7 @@ struct ChatRow: Identifiable, Equatable {
     }
     /// A short look without waiting, used by the regular sync so the chat is already there when it opens.
     func refresh() async {
+        if !scope.isEmpty, scope != "preview" { decide() }
         guard loop == nil, !scope.isEmpty, scope != "preview", app?.features?.messengerEnabled == true else { return }
         _ = try? await pull(wait: 0)
         ChatSender.shared.kick()

@@ -101,7 +101,7 @@ struct ShareView: View {
         NavigationStack {
             VStack(spacing: 18) {
                 if !model.signedIn { ContentUnavailableView("Erst in RJ Love anmelden", systemImage: "heart.slash", description: Text("Öffne RJ Love einmal, dann kannst du von hier aus direkt senden.")) }
-                else if model.finished { ContentUnavailableView(model.later ? "Liegt im Ausgang" : "Gesendet", systemImage: model.later ? "clock.badge.checkmark" : "checkmark.circle.fill", description: Text(model.later ? "Gerade gibt es keine Verbindung. RJ Love sendet es, sobald du die App öffnest." : "Ist schon in eurem Chat.")).foregroundStyle(pink) }
+                else if model.finished { ContentUnavailableView(model.later ? "Liegt im Ausgang" : "Gesendet", systemImage: model.later ? "clock.badge.checkmark" : "checkmark.circle.fill", description: Text(model.later ? "Gerade ist der Server nicht erreichbar. RJ Love sendet es, sobald es geht." : "Ist schon in eurem Chat.")).foregroundStyle(pink) }
                 else {
                     if model.loading { ProgressView("Wird vorbereitet …").padding(40) }
                     else if !model.drafts.isEmpty {

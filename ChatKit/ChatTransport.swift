@@ -4,7 +4,8 @@ import Security
 
 /// The sign-in, readable for the app and its "Teilen" extension only. It never leaves this iPhone.
 enum ChatAccess {
-    struct Account: Codable { var base: String; var token: String; var userID: String }
+    /// `ready` is false while the server is still older than this chat: then everything waits in the outbox.
+    struct Account: Codable { var base: String; var token: String; var userID: String; var ready: Bool? }
     static let group = "group.de.rj.love"
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "de.rj.love.share", kSecAttrAccount as String: "account", kSecAttrAccessGroup as String: group]
@@ -54,7 +55,7 @@ struct ChatTransport: Sendable {
     private struct Failure: Decodable { let message: String?; let received: Int64? }
     struct Upload: Decodable { let id: String; var size: Int64?; var received: Int64?; var ready: Bool? }
 
-    init?(_ account: ChatAccess.Account? = ChatAccess.load()) { guard let account else { return nil }; base = account.base; token = account.token }
+    init?(_ account: ChatAccess.Account? = ChatAccess.load()) { guard let account, account.ready != false else { return nil }; base = account.base; token = account.token }
 
     private func request(_ path: String, _ method: String, query: [URLQueryItem] = [], json: Data? = nil) throws -> URLRequest {
         guard var parts = URLComponents(string: base) else { throw ChatSendError.signedOut }

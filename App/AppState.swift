@@ -168,7 +168,7 @@ final class AppState {
         #if DEBUG
         if let entry = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-login=") }) {
             let parts = entry.dropFirst(12).split(separator: "|").map(String.init)
-            if parts.count == 3, profile?.username != parts[1] || phase != .authenticated { await login(server: parts[0], username: parts[1], password: parts[2]) }
+            if parts.count == 3, profile?.username != parts[1] || profile?.baseURL != parts[0] || phase != .authenticated { await login(server: parts[0], username: parts[1], password: parts[2]) }
         }
         #endif
         if phase == .restoring { restoreSession() }
@@ -753,7 +753,7 @@ final class AppState {
     /// Lets "Teilen" send from other apps with this sign-in.
     private func shareAccess() {
         guard let profile, let me, let token = KeychainStore.get(Self.tokenKey) else { return }
-        ChatAccess.save(.init(base: profile.baseURL, token: token, userID: me.id))
+        ChatAccess.save(.init(base: profile.baseURL, token: token, userID: me.id, ready: features?.messengerEnabled == true))
     }
     func markOpened(_ record: SharedRecord) async {
         UserDefaults.standard.set(true,forKey:"rjlove.opened."+record.id)

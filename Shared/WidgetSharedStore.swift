@@ -25,15 +25,11 @@ struct WidgetSnapshot: Codable, Hashable, Sendable {
 struct PendingThought:Codable {let id:String;let occurredAt:String?}
 
 enum WidgetSharedStore {
-    // The same unsigned IPA can be signed for either Apple team. Detect the
-    // container authorized by this installed signature (app and widget alike).
-    static let configuredSuite = "group.dfbc88d056a46f1b.1"
-    static let supportedSuites: [String] =
-        (1...5).map { "group.dfbc88d056a46f1b.\($0)" } +
-        (1...5).map { "group.4d9963ba648cf299.\($0)" }
+    static let configuredSuite = "group.de.rj.love"
+    static let supportedSuites = [configuredSuite]
     static let suiteName: String = {
         let configured = Bundle.main.object(forInfoDictionaryKey: "RJAppGroupIdentifier") as? String
-        let candidates = [configured].compactMap { $0 } + supportedSuites + ["group.eu.rjuhas.rjlove"]
+        let candidates = [configured].compactMap { $0 } + supportedSuites
         for candidate in candidates {
             if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: candidate) != nil {
                 return candidate
@@ -104,11 +100,9 @@ enum WidgetSharedStore {
     static func clearPendingThoughts(){withQueue{$0.removeAll()};defaults?.removeObject(forKey:pendingThoughtsKey);defaults?.removeObject(forKey:pendingThoughtsDayKey)}
     static func migrateLegacyAppData() {
         guard let defaults,let target=queueURL,!defaults.bool(forKey:"rjlove.group-migration-392") else{return}
-        var oldDefaults:[UserDefaults]=[.standard]
-        if suiteName != "group.eu.rjuhas.rjlove",FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.eu.rjuhas.rjlove") != nil,let old=UserDefaults(suiteName:"group.eu.rjuhas.rjlove"){oldDefaults.append(old)}
+        let oldDefaults:[UserDefaults]=[.standard]
         if defaults.data(forKey:snapshotKey)==nil,let data=oldDefaults.compactMap({$0.data(forKey:snapshotKey)}).first,let value=try? JSONDecoder().decode(WidgetSnapshot.self,from:data){saveSnapshot(value)}
-        var candidates=[FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("pending-hearts-v3.json")]
-        if let old=FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.eu.rjuhas.rjlove"){candidates.append(old.appendingPathComponent("pending-hearts-v3.json"))}
+        let candidates=[FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("pending-hearts-v3.json")]
         for source in candidates where source != target {
             guard let bytes=try? Data(contentsOf:source),let values=try? JSONDecoder().decode([PendingThought].self,from:bytes) else{continue}
             let success=withQueue{queue in let ids=Set(queue.map(\.id));queue += values.filter{!ids.contains($0.id)};return true} ?? false

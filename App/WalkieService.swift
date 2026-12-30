@@ -1,4 +1,3 @@
-import AudioToolbox
 import AVFoundation
 import Foundation
 import Observation
@@ -42,7 +41,7 @@ extension APIClient {
     }
 }
 
-/// Walkie-talkie without Apple's Push-to-Talk entitlement: hold to talk, release to send.
+/// Recorded walkie messages and their history. Live voice is handled by RadioService.
 /// While both apps are open, a long poll delivers messages within a moment. Unheard messages
 /// play out loud as soon as the app is in the foreground, unless quiet mode is on.
 @MainActor @Observable final class WalkieService: NSObject, AVAudioRecorderDelegate, AVAudioPlayerDelegate {
@@ -67,10 +66,6 @@ extension APIClient {
         get { _ = settingsRevision; return UserDefaults.standard.object(forKey: "rjlove.walkie-loud") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "rjlove.walkie-loud"); settingsRevision += 1 }
     }
-    var roger: Bool {
-        get { _ = settingsRevision; return UserDefaults.standard.object(forKey: "rjlove.walkie-roger") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "rjlove.walkie-roger"); settingsRevision += 1 }
-    }
     private var settingsRevision = 0
 
     private weak var app: AppState?
@@ -88,6 +83,11 @@ extension APIClient {
     var unheard: [WalkieMessage] { messages.filter { $0.targetID == myID && $0.playedAt == nil && !playedLocally.contains($0.id) } }
 
     func attach(_ app: AppState) { self.app = app }
+
+    /// During live radio the audio session belongs to the system.
+    private func releaseSession() {
+        AudioSessionGate.release()
+    }
 
     // MARK: Live connection
 
@@ -154,8 +154,8 @@ extension APIClient {
     func autoplayIfAllowed() {
         guard autoplay, let app, app.phase == .authenticated, app.myStatus?.isQuiet != true,
               UIApplication.shared.applicationState == .active,
-              !recording, !app.showingFartRecorder, app.studio.mode != .recording else { return }
-        let pending = unheard.filter { candidate in !queue.contains { $0.id == candidate.id } && candidate.id != playingID }
+              !recording, !RadioService.shared.audioActive, !app.showingFartRecorder, app.studio.mode != .recording else { return }
+        let pending = unheard.filter { candidate in !RadioService.shared.heard.contains(candidate.id.uppercased()) && !queue.contains { $0.id == candidate.id } && candidate.id != playingID }
         guard !pending.isEmpty else { return }
         queue.append(contentsOf: pending)
         if playingID == nil { playNextInQueue() }
@@ -209,7 +209,7 @@ extension APIClient {
         if clearQueue { queue.removeAll() }
         progressTask?.cancel(); progressTask = nil
         player?.stop(); player = nil; playingID = nil; playProgress = 0
-        if !recording { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        if !recording { releaseSession() }
     }
 
     private func cachedAudio(_ message: WalkieMessage, api: APIClient) async throws -> URL {
@@ -229,7 +229,7 @@ extension APIClient {
             self.progressTask?.cancel(); self.progressTask = nil
             self.player = nil; self.playingID = nil; self.playProgress = 0
             if self.queue.isEmpty {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                releaseSession()
             } else {
                 try? await Task.sleep(for: .milliseconds(450))
                 self.playNextInQueue()
@@ -246,7 +246,6 @@ extension APIClient {
         VoiceNoteService.shared.stop()
         error = nil
         do {
-            if roger { AudioServicesPlaySystemSound(1113) }
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try session.setActive(true)
@@ -256,7 +255,7 @@ extension APIClient {
             recorder.isMeteringEnabled = true
             guard recorder.record(forDuration: Self.maximumSeconds) else { throw MediaError.unreadable }
             self.recorder = recorder; recordURL = url; recording = true; recordDuration = 0; level = 0
-            Haptics.impact(.medium)
+            Haptics.impact(.medium); RadioTones.shared.play(.press)
             meterTask = Task { [weak self] in
                 while !Task.isCancelled {
                     guard let self, let recorder = self.recorder else { return }
@@ -277,7 +276,7 @@ extension APIClient {
         recorder?.stop(); recorder = nil
         if let recordURL { try? FileManager.default.removeItem(at: recordURL) }
         recordURL = nil; recording = false; level = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        releaseSession()
     }
 
     /// Stops the recorder and sends the message. Very short taps are discarded.
@@ -286,8 +285,8 @@ extension APIClient {
         let duration = recorder.currentTime
         meterTask?.cancel(); meterTask = nil
         recorder.stop(); self.recorder = nil; recording = false; level = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        if roger { AudioServicesPlaySystemSound(1114) }
+        let tone = RadioTones.shared.play(.release)
+        Task { try? await Task.sleep(for: .seconds(tone + 0.05)); if !self.recording, self.playingID == nil { self.releaseSession() } }
         guard duration >= 0.6 else {
             try? FileManager.default.removeItem(at: url); recordURL = nil
             error = "Halte die Taste gedrückt, solange du sprichst."
@@ -295,6 +294,17 @@ extension APIClient {
         }
         recordURL = nil
         await send(file: url, duration: min(duration, Self.maximumSeconds))
+    }
+
+    /// Keeps a live transmission in the history. The server knows whether it was already heard.
+    func store(file: URL, id: String, duration: Double, api: APIClient) async {
+        do {
+            let asset = try await api.uploadAsset(file: file, mime: "audio/mp4") { _ in }
+            let message = try await api.sendWalkie(id: id, assetID: asset, duration: duration)
+            merge([message], full: false)
+            if message.playedAt == nil { RadioService.shared.notHeard() }
+        } catch { self.error = "Funk nicht gespeichert: " + error.localizedDescription }
+        try? FileManager.default.removeItem(at: file)
     }
 
     private func send(file: URL, duration: Double) async {

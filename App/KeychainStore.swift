@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 enum KeychainStore {
-    private static let service = "eu.rjuhas.rjlove.credentials"
+    private static let service = "de.rj.love.credentials"
 
     static func set(_ value: String, for key: String) throws {
         let data = Data(value.utf8)

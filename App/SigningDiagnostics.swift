@@ -12,7 +12,7 @@ struct SigningProfile {
     var homeKit: Bool = false
     static let current = inspect()
     static func inspect() -> SigningProfile {
-        let id = Bundle.main.bundleIdentifier ?? "eu.rjuhas.rjlove"
+        let id = Bundle.main.bundleIdentifier ?? "de.rj.love"
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let bytes = try? Data(contentsOf: url),
               let start = bytes.range(of: Data("<plist".utf8)), let end = bytes.range(of: Data("</plist>".utf8)),
@@ -37,7 +37,7 @@ struct SigningProfile {
         #endif
     }
     var profileDescription: String {
-        guard found else { return "Kein auswertbares Profil eingebettet. Auf Simulator und unsigned IPA normal; auf dem iPhone Signatur prüfen." }
+        guard found else { return "Kein auswertbares Profil eingebettet. Bei TestFlight und im Simulator ist das normal." }
         return development == true ? "Developer-/JIT-Profil" : "Distribution-Profil"
     }
 

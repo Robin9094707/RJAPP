@@ -46,7 +46,7 @@ struct CapabilitiesView: View {
     var body: some View {
         List {
             Section("Auf diesem iPhone") {
-                row("Gemeinsame Widget-Daten", appGroup ? "App Group erreichbar" : "App Group nicht erreichbar – Signaturprofil prüfen", "square.stack.3d.up", appGroup)
+                row("Gemeinsame Widget-Daten", appGroup ? "App Group erreichbar" : "Nicht erreichbar. RJ Love neu aus TestFlight installieren.", "square.stack.3d.up", appGroup)
                 row("Push-Registrierung", notifications.deviceTokenAvailable ? "APNs-Gerätetoken empfangen" : "Noch kein APNs-Gerätetoken", "bell.badge", notifications.deviceTokenAvailable)
                 row("Push-Server", appState.features?.apnsEnabled == true ? "Auf dem Server aktiviert" : "APNs nicht konfiguriert", "server.rack", appState.features?.apnsEnabled == true)
                 row("Apple Health", health.requested ? "Auswahl angefragt; Daten in Health verwalten" : "Noch nicht angefragt", "heart.text.square", health.requested)
@@ -56,12 +56,11 @@ struct CapabilitiesView: View {
             Section("Widget-Verbindung im Detail") {
                 NavigationLink("App Group & Erweiterung prüfen"){WidgetDiagnosticsView()}
             }
-            Section("Signieren mit ArcticSign / Feather") {
-                Text("Signiere die Haupt-App und die eingebettete Widget-Extension zusammen. Behalte deren zusammengehörige Bundle-IDs und dieselbe App Group bei. HealthKit und eigene APNs brauchen passende Berechtigungen im Provisioningprofil. Ein Signaturdienst kann diese Apple-Berechtigungen nicht allein durch Hinzufügen von Text freischalten.")
-                Text("Bark oder ntfy senden eure vollständigen Hinweise unabhängig von den eigenen RJ-APNs. Dafür installiert ihr zusätzlich die ntfy-App und abonniert den jeweils eigenen privaten Topic. Die RJ-Love-App selbst wird dadurch nicht dauerhaft im Hintergrund ausgeführt.")
+            Section("Gut zu wissen") {
+                Text("Mitteilungen kommen direkt von RJ Love, sobald der Apple-Push-Schlüssel auf eurem Server liegt. Bark und ntfy bleiben als Alternative wählbar.")
                 Text("Widgets werden nach iOS-Zeitplan aktualisiert. Live-Aktivitäten zeigen den letzten empfangenen Stand; eine veraltete Anzeige wird als solche markiert. Kritische Hinweise werden nicht angefordert.")
             }.font(.footnote)
-        }.navigationTitle("Funktionen & Signatur")
+        }.navigationTitle("Funktionen")
     }
     private func row(_ title: String, _ detail: String, _ symbol: String, _ available: Bool) -> some View {
         Label {

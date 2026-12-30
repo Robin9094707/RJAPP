@@ -37,6 +37,9 @@ final class AlarmService {
             fireDate: max(date, .now.addingTimeInterval(1))
         )
         remember(command.id)
+        UserDefaults.standard.set(Array((Array(commandIDs) + [command.id]).suffix(60)), forKey: commandKey)
+        var dues = commandDues.filter { $0.value > Date.now.timeIntervalSince1970 - 86_400 }
+        dues[command.id] = date.timeIntervalSince1970; UserDefaults.standard.set(dues, forKey: "rjlove.command-alarm-dues")
         DebugLogger.shared.log("Weckruf \(command.id) geplant", category: "Alarm")
     }
 
@@ -68,8 +71,20 @@ final class AlarmService {
     func reconcile(reminders: [SharedRecord], myID: String, senderName: String) async {
         // The server is authoritative for receiver quiet hours. Remove alarms
         // installed by older app versions so they cannot bypass those rules.
-        for id in Array(scheduledIDs) { cancel(id: id) }
+        // Wake calls from the partner stay: they are what this iPhone is supposed to ring for.
+        let wakes = commandIDs
+        for id in scheduledIDs where !wakes.contains(id) { cancel(id: id) }
     }
+    private let commandKey = "rjlove.command-alarm-ids"
+    private var commandIDs: Set<String> { Set(UserDefaults.standard.stringArray(forKey: commandKey) ?? []) }
+
+    private var commandDues: [String: Double] { UserDefaults.standard.dictionary(forKey: "rjlove.command-alarm-dues") as? [String: Double] ?? [:] }
+    /// A wake call that was taken back before its time must not ring any more.
+    func dropMissing(_ present: [String]) {
+        for (id, due) in commandDues where due > Date.now.timeIntervalSince1970 + 5 && scheduledIDs.contains(id) && !present.contains(id) { cancel(id: id) }
+    }
+    /// Whether this iPhone already rings for the wake call by itself.
+    func isPlanned(_ command: String) -> Bool { scheduledIDs.contains(command) }
 
     func cancel(id: String) {
         guard let uuid = UUID(uuidString: id) else { return }

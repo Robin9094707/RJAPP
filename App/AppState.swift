@@ -1,3 +1,4 @@
+import ActivityKit
 import CoreLocation
 import Foundation
 import Observation
@@ -57,6 +58,14 @@ final class AppState {
     var activity:[String:PartnerActivity] = [:]
     var showingStatus = false
     var showingHealthUpgrade = false
+    var showingDiagnosis = false
+    var push: ExternalPushStatus?
+    var showingPermissionReminder = false
+    var showingUpdate = false
+    var showingNotes = false
+    var showingTimeline = false
+    /// Trip that a notification asked for.
+    var openedTrip: String?
     var showingEvening = false
     private var eveningPresentedDay=Date.now
     var pendingSweet: SharedRecord?
@@ -81,6 +90,8 @@ final class AppState {
     var openedRecords: [OpenedRecord] = []
     private var lastHealthRefresh = Date.distantPast
     private var activating = false
+    private var updateOfferedVersion:String?
+    private var updateOfferedDay=""
     private var archiveKinds:Set<RecordKind> = []
 
     var myStatus: PresencePayload?
@@ -106,7 +117,7 @@ final class AppState {
     private(set) var profile: ServerProfile?
     private var pollTask: Task<Void, Never>?
     private var notificationTasks: [Task<Void, Never>] = []
-    private var lastPresenceUpload = Date.distantPast
+    private(set) var lastPresenceUpload = Date.distantPast
     private var queuedPresenceTask: Task<Void, Never>?
     private var isActivated = false
     private var serverLocalDay = WidgetSharedStore.localDayStamp()
@@ -115,6 +126,7 @@ final class AppState {
         statusMessage = UserDefaults.standard.string(forKey: "rjlove.status-message") ?? "Bin für dich da 💗"
         shareWiFiName = UserDefaults.standard.bool(forKey: "rjlove.share-wifi-name")
         profile = Self.loadProfile()
+        PresenceReporter.app = self
         WidgetSharedStore.migrateLegacyAppData()
         configureCallbacks()
         quickCaptureObserver = NotificationCenter.default.addObserver(forName: QuickCaptureRequests.notification, object: nil, queue: .main) { [weak self] _ in
@@ -160,7 +172,7 @@ final class AppState {
         acceptQuickCaptureRequest()
         nearby.resumeForeground()
         Task{await refreshNearbySearch()}
-        if phase == .authenticated { try? await api.recordAppOpen(); WalkieService.shared.attach(self); WalkieService.shared.start() }
+        if phase == .authenticated { try? await api.recordAppOpen(); WalkieService.shared.attach(self); WalkieService.shared.start(); Task { await RadioService.shared.prepare() } }
         if health.sharingEnabled { await health.refresh(force:true); lastHealthRefresh = .now }
 
         if profile != nil {
@@ -174,6 +186,7 @@ final class AppState {
             return
         }
         isActivated = true
+        await liveActivity.tidy(recording:studio.mode == .recording,searching:nearby.running)
         liveActivity.restorePushObservers()
         deviceStatus.start()
         location.start()
@@ -190,6 +203,8 @@ final class AppState {
         observeSystemEvents()
         startPolling()
         await scheduleSharedReminders()
+        await NotificationCoordinator.shared.refreshStatus()
+        Task { await reportPhone() }
         await syncNow(showErrors: false)
         offerForegroundMoments()
     }
@@ -205,9 +220,11 @@ final class AppState {
         location.enterBackground()
         WalkieService.shared.stop()
         studio.finishRecording()
-        if !EveningPlaylistService.shared.active {studio.stopPlayback()}
+        // A running transmission owns the audio session and must survive locking the iPhone.
+        let radio=RadioService.shared.audioActive
+        if !EveningPlaylistService.shared.active,!radio {studio.stopPlayback()}
         nearby.enterBackground(api: api)
-        if !EveningPlaylistService.shared.active {VoiceNoteService.shared.stop()}
+        if !EveningPlaylistService.shared.active,!radio {VoiceNoteService.shared.stop()}
         pollTask?.cancel()
         pollTask = nil
         BackgroundRefreshCoordinator.shared.schedule()
@@ -264,6 +281,7 @@ final class AppState {
         await CinemaCoordinator.shared.leave()
         CinemaCoordinator.shared.reset()
         EveningPlaylistService.shared.stop()
+        await RadioService.shared.reset()
         WalkieService.shared.reset()
         dailyQuestion = nil
         nearby.stop(api: api)
@@ -290,6 +308,7 @@ final class AppState {
         lastSync = nil
         pollTask?.cancel()
         AppCache.clear()
+        LoveNotesService.shared.reset()
         WidgetSharedStore.clearPendingThoughts()
         WidgetSharedStore.saveSnapshot(WidgetSnapshot())
         lastWidgetContent=nil
@@ -337,6 +356,8 @@ final class AppState {
             lastOpened = snapshot.lastOpened ?? [:]
             openedRecords = snapshot.openedRecords ?? []
             features = snapshot.features
+            LoveNotesService.adopt(address: snapshot.features.widgetURL, base: profile?.baseURL)
+            Task { await LoveNotesService.shared.refresh(app: self) }
             if let question = snapshot.dailyQuestion { dailyQuestion = question }
             WalkieService.shared.attach(self)
             if UIApplication.shared.applicationState == .active { WalkieService.shared.refresh() }
@@ -528,18 +549,33 @@ final class AppState {
         }
     }
 
-    func setStatus(text: String, hours: Int, quiet: Bool) async -> Bool {
+    func setStatus(text: String, hours: Int, quiet: Bool, radioPause: Bool? = nil, radioMessage: String = "") async -> Bool {
         do {
             let duration=min(8,max(0,hours))
             let deadline=duration>0 ? Date.now.addingTimeInterval(Double(duration)*3600).rjISO8601 : ""
-            let body=["status_message":String(text.prefix(120)), "status_expires_at":deadline, "dnd_until":quiet ? (deadline.isEmpty ? Date.now.addingTimeInterval(28800).rjISO8601:deadline):""]
+            let rest=deadline.isEmpty ? Date.now.addingTimeInterval(28800).rjISO8601:deadline
+            var body=["status_message":String(text.prefix(120)), "status_expires_at":deadline, "dnd_until":quiet ? rest:""]
+            // Left out, a running radio break simply continues.
+            if let radioPause {body["radio_pause_until"]=radioPause ? rest:"";body["radio_pause_message"]=String(radioMessage.prefix(120))}
             _ = try await api.execute(try api.request(path:"/v1/status",method:"POST",body:JSONEncoder().encode(body)),as:EmptyResponse.self)
             statusMessage=text
             _ = await syncNow(showErrors:false)
+            await RadioService.shared.refresh()
             return true
         } catch { alert=AppAlert(title:"Status nicht geteilt",message:error.localizedDescription); return false }
     }
-
+    /// A radio break, on its own or together with quiet time. `minutes` 0 ends it.
+    func pauseRadio(minutes: Int, message: String, quiet: Bool) async -> Bool {
+        do {
+            let until=minutes>0 ? Date.now.addingTimeInterval(Double(min(480,minutes))*60).rjISO8601:""
+            var body=["status_message":myStatus==nil ? statusMessage:myStatus?.visibleStatus ?? "","status_expires_at":myStatus?.statusExpiresAt ?? "","radio_pause_until":until,"radio_pause_message":String(message.prefix(120))]
+            body["dnd_until"]=minutes>0 ? (quiet ? until:myStatus?.isQuiet==true ? myStatus?.dndUntil ?? "":""):quiet ? "":myStatus?.isQuiet==true ? myStatus?.dndUntil ?? "":""
+            _ = try await api.execute(try api.request(path:"/v1/status",method:"POST",body:JSONEncoder().encode(body)),as:EmptyResponse.self)
+            await RadioService.shared.refresh()
+            _ = await syncNow(showErrors:false)
+            Haptics.success();return true
+        } catch { alert=AppAlert(title:"Funkpause nicht gespeichert",message:error.localizedDescription); return false }
+    }
     func uploadPresence() async {
         guard phase == .authenticated else { return }
         var payload = PresencePayload()
@@ -553,10 +589,12 @@ final class AppState {
             payload.locationTimestamp = value.timestamp.rjISO8601
         }
         payload.locationSharing = location.sharingEnabled
+        payload.permissions = PhoneReport.current()
         payload.batteryLevel = deviceStatus.batteryLevel
         payload.batteryState = deviceStatus.batteryState
         payload.lowPowerMode = deviceStatus.lowPowerMode
         payload.networkType = deviceStatus.networkType
+        payload.networkDetail = deviceStatus.networkDetail
         payload.wifiName = shareWiFiName ? deviceStatus.wifiName : nil
         payload.motion = deviceStatus.motion
         payload.motionConfidence=deviceStatus.motionConfidence
@@ -570,28 +608,53 @@ final class AppState {
             payload.sleepSummary = health.shareSleep ? health.sleepSummary:nil
             payload.healthUpdatedAt = health.lastUpdated?.rjISO8601
         }
+        payload.focused = FocusService.shared.refresh()
         payload.appState = UIApplication.shared.applicationState == .active ? "foreground":"background"
         payload.statusMessage = statusMessage
         payload.deviceName = UIDevice.current.model
         payload.appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         do {
-            try await api.postPresence(payload)
+            let answer = try await api.postPresence(payload)
+            location.setLive(until: answer.liveUntil?.rjDate)
             lastPresenceUpload = .now
         } catch {
             DebugLogger.shared.log("Status-Upload: \(error.localizedDescription)", category: "Server")
         }
     }
 
+    func receivePartnerPresence(_ presence: PresencePayload) {
+        guard !partners.isEmpty else { return }
+        partners[0].presence = presence
+        updateWidgetSnapshot()
+    }
+
     func didReadChangelog() {
         UserDefaults.standard.set(RJVersion.app,forKey:"rjlove.changelog-seen")
         showingChangelog = false
     }
+    /// The partner already uses a newer RJ Love. Asked once per opening of the app, until it is installed.
+    var newerVersion: String? {
+        guard let latest=features?.latestAppVersion,latest.split(separator:".").count==3,RJVersion.older(RJVersion.app,than:latest) else {return nil}
+        return latest
+    }
+    private var updateDue: Bool {
+        guard let version=newerVersion,updateOffered != version else {return false}
+        updateOffered=version;return true
+    }
+    private var updateOffered:String? {
+        get {updateOfferedDay==WidgetSharedStore.localDayStamp() ? updateOfferedVersion:nil}
+        set {updateOfferedVersion=newValue;updateOfferedDay=WidgetSharedStore.localDayStamp()}
+    }
     func offerForegroundMoments() {
         if pendingQuickCapture != nil { acceptQuickCaptureRequest(); return }
         presentPendingNotification()
-        guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingProfile, !showingPartnerProfile, !showingCountdowns, !showingStatus, !showingHealthUpgrade, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
+        guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingProfile, !showingPartnerProfile, !showingCountdowns, !showingStatus, !showingHealthUpgrade, !showingDiagnosis, !showingPermissionReminder, !showingUpdate, !showingNotes, !showingTimeline, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
+        // A new iPhone goes through the setup first; nothing else may take its place.
+        guard setupJourney.finished || ProcessInfo.processInfo.arguments.contains("--preview") else { return }
         let defaults = UserDefaults.standard
         if defaults.string(forKey:"rjlove.changelog-seen") != RJVersion.app {showingChangelog=true;return}
+        if updateDue {showingUpdate=true;return}
+        if permissionReminderDue {defaults.set(Date.now,forKey:Self.permissionAskedKey);showingPermissionReminder=true;return}
         if health.needsExpandedAccess {showingHealthUpgrade=true;return}
         if defaults.object(forKey:"rjlove.sweet-autoplay") == nil || defaults.bool(forKey:"rjlove.sweet-autoplay") {
             pendingSweet = records.filter { $0.kind == .chat && $0.ownerID != me?.id && $0.payload.autoplay == true }.sorted { $0.createdAt < $1.createdAt }.first { record in !openedRecords.contains { $0.recordID == record.id && $0.userID == me?.id } && !defaults.bool(forKey:"rjlove.opened."+record.id) }
@@ -740,8 +803,13 @@ final class AppState {
         connectionMessage = lastSync == nil ? "Gespeicherte Sitzung" : "Offline-Daten geladen · synchronisiere …"
     }
 
+    func openPendingNotification() {
+        guard phase == .authenticated, me != nil, let url = AppDelegate.openedURL else { return }
+        AppDelegate.openedURL = nil; handleDeepLink(url)
+    }
     func acceptQuickCaptureRequest(){
         guard phase == .authenticated else {return}
+        openPendingNotification()
         if let route=WidgetSharedStore.defaults?.string(forKey:"rjlove.route-requested"),let url=URL(string:route) {
             WidgetSharedStore.defaults?.removeObject(forKey:"rjlove.route-requested");handleDeepLink(url)
         }
@@ -764,7 +832,7 @@ final class AppState {
             return
         }
         showingProfile=false; showingPartnerProfile=false; showingCountdowns=false
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingNotes=false; showingTimeline=false
         showingPoop=false; notificationDestination=nil; pendingSweet=nil; pendingPhotoRequest=nil
         alert=nil
         // Wait for actual sheet dismissal instead of presenting two sheets in one frame.
@@ -785,6 +853,9 @@ final class AppState {
         pendingQuickCapture = nil
     }
     private func observeSystemEvents() {
+        notificationTasks.append(Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: .rjNotificationOpened) { self?.openPendingNotification() }
+        })
 
         notificationTasks.append(Task { [weak self] in
             for await notification in NotificationCenter.default.notifications(named: .rjDeviceTokenReceived) {
@@ -897,13 +968,14 @@ final class AppState {
             return
         }
         showingProfile=false; showingPartnerProfile=false; showingCountdowns=false
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false
         pendingSweet=nil; pendingPhotoRequest=nil
         if route.target == "home" { notificationDestination=nil; selectedTab = .home }
         else { notificationDestination=route }
     }
 
     func handleDeepLink(_ url: URL) {
+        openedLinkAt = .now
         if let route = NotificationRoute(url: url) {
             pendingNotificationRoute=route
             presentPendingNotification()
@@ -927,11 +999,18 @@ final class AppState {
             studio.finishRecording()
             selectedTab = .moments; experienceSection = .farts
             quickFartRecording = false; showingFartRecorder = true
-        case "radio", "messenger": selectedTab = .together
+        case "funk", "radio": openRadio()
+        case "messenger": selectedTab = .together
         case "settings", "health": selectedTab = .home; showingProfile=true
         case "countdowns": selectedTab = .home;showingCountdowns=true
         case "partner": selectedTab = .home;showingPartnerProfile=true
+        case "notes", "draw": selectedTab = .home;LoveNotesService.shared.composing = url.host?.lowercased() == "draw";showingNotes=true
+        case "timeline":
+            selectedTab = .home
+            openedTrip=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first{$0.name=="trip"}?.value;showingTimeline=true
+        case "update": selectedTab = .home;showingUpdate=true
         case "status": selectedTab = .home; showingStatus=true
+        case "diagnosis": selectedTab = .home; showingDiagnosis=true
         case "bereal": selectedTab = .moments; experienceSection = .moments
         case "diary": selectedTab = .shortcut(.diary)
         case "ai", "chat": selectedTab = .shortcut(.aiChat)
@@ -940,9 +1019,41 @@ final class AppState {
         }
     }
 
+    private var partnerNetworkLabel: String? { partner?.presence?.networkType.map { ConnectionLabel.text($0, partner?.presence?.networkDetail) } }
+    /// The radio screen brings back the one shared Live Activity without ever adding a second one.
+    func showRadioActivity() async {
+        // Right after launch the scene needs a moment before iOS accepts a new Live Activity.
+        for _ in 0..<20 where UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(200)) }
+        guard phase == .authenticated, !liveActivity.isRunning, UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        if !liveActivity.enabled { UserDefaults.standard.set(true, forKey: "rjlove.live-from-radio") }
+        await startLiveActivity()
+    }
+    /// The switch in the radio. One that only the radio had started goes away with it; your own Live Activity stays.
+    func setRadioActivity(_ on: Bool) async {
+        LiveActivityService.shared.radioChanged(RadioService.shared.activityState)
+        if on { if RadioService.shared.enabled { await showRadioActivity() } }
+        else if UserDefaults.standard.bool(forKey: "rjlove.live-from-radio") { UserDefaults.standard.set(false, forKey: "rjlove.live-from-radio"); await liveActivity.stop() }
+    }
+    var showingRadio = false
+    @ObservationIgnored private var openedLinkAt = Date.distantPast
+    /// Brings the walkie-talkie back after a transmission or when it was the last open screen.
+    func returnToRadio() async {
+        for _ in 0..<40 where phase != .authenticated { try? await Task.sleep(for: .milliseconds(250)) }
+        guard phase == .authenticated, UIApplication.shared.applicationState == .active, RadioService.shared.shouldOpenScreen() else { return }
+        // A tapped notification or link decides itself where to go.
+        guard pendingNotificationRoute == nil, notificationDestination == nil, !showingChangelog, Date.now.timeIntervalSince(openedLinkAt) > 4 else { return }
+        openRadio()
+    }
+    /// Opens the walkie-talkie over whatever is on screen.
+    func openRadio() {
+        guard phase == .authenticated, !setupJourney.presented, !showingFartRecorder, pendingQuickCapture == nil, !RadioService.shared.screenVisible, !showingRadio else { return }
+        showingProfile=false; showingPartnerProfile=false; showingCountdowns=false; showingStatus=false; showingEvening=false; showingPoop=false; notificationDestination=nil
+        Task { try? await Task.sleep(for: .milliseconds(350)); showingRadio = true }
+    }
+
     func startLiveActivity() async {
         do {
-            try await liveActivity.start(partnerName:partner?.displayName ?? "Schatzi",battery:partner?.presence?.batteryLevel,motion:partner?.presence?.motion ?? "Noch kein Status",mine:myThoughtCount,partner:partnerThoughtCount,updatedAt:partner?.presence?.updatedAt?.rjDate,status:partner?.presence?.visibleStatus,quietUntil:partner?.presence?.dndUntil?.rjDate)
+            try await liveActivity.start(partnerName:partner?.displayName ?? "Schatzi",battery:partner?.presence?.batteryLevel,motion:partner?.presence?.motion ?? "Noch kein Status",mine:myThoughtCount,partner:partnerThoughtCount,updatedAt:partner?.presence?.updatedAt?.rjDate,status:partner?.presence?.visibleStatus,quietUntil:partner?.presence?.dndUntil?.rjDate,network:partnerNetworkLabel)
         }catch {alert=AppAlert(title:"Live-Aktivität",message:error.localizedDescription)}
     }
 
@@ -958,7 +1069,8 @@ final class AppState {
             partner: partnerThoughtCount,
             updatedAt: partner?.presence?.updatedAt?.rjDate,
             status: partner?.presence?.visibleStatus,
-            quietUntil: partner?.presence?.dndUntil?.rjDate
+            quietUntil: partner?.presence?.dndUntil?.rjDate,
+            network: partnerNetworkLabel
         )
     }
 
@@ -1058,49 +1170,54 @@ extension AppState {
             Task { try? await api.checkCompatibility() }
         }
         if ProcessInfo.processInfo.arguments.contains("--preview-draft") { studio.preparePreviewDraft() }
-        if ProcessInfo.processInfo.arguments.contains("--ui-test-server") { profile=ServerProfile(baseURL:"http://127.0.0.1:8787",username:"robin");api.configure(baseURL: URL(string: "http://127.0.0.1:8787")!, token: "ui-test-token") }
+        if ProcessInfo.processInfo.arguments.contains("--ui-test-server") { profile=ServerProfile(baseURL:"http://127.0.0.1:8787",username:"me");api.configure(baseURL: URL(string: "http://127.0.0.1:8787")!, token: "ui-test-token") }
         phase = .authenticated
-        me = UserProfile(id: "robin", displayName: "Robin", accent: "cyan", storageLimitMB: 0)
+        me = UserProfile(id: "me", displayName: "Stern", accent: "cyan", storageLimitMB: 0)
         var presence = PresencePayload()
-        presence.batteryLevel = 82; presence.batteryState = "unplugged"
+        presence.batteryLevel = 82; presence.batteryState = "unplugged"; presence.networkType = "cellular"; presence.networkDetail = "5G"
+        if ProcessInfo.processInfo.arguments.contains("--preview-permissions") {
+            presence.locationSharing = true; presence.latitude = 51.4344; presence.longitude = 6.7623; presence.horizontalAccuracy = 20; presence.locationTimestamp = Date.now.addingTimeInterval(-2400).rjISO8601
+            presence.permissions = PhonePermissions(location: "when_in_use", precise: true, backgroundLocation: true, notifications: false, microphone: true, backgroundRefresh: true, radio: true, radioReady: true, closed: true, backgroundStartAt: Date.now.addingTimeInterval(-7200).rjISO8601)
+        }
         presence.motion = "Zu Fuß"; presence.statusMessage = "Mit dir ist jeder Tag ein bisschen schöner."
         presence.steps = 6840; presence.sleepMinutes = 462; presence.sleepScore = 96
         presence.updatedAt = Date.now.rjISO8601; presence.healthUpdatedAt = Date.now.rjISO8601
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
-        partners = [PartnerSnapshot(id: "raphaela", displayName: "Raphaela", accent: "pink", storageLimitMB: 0, presence: presence)]
+        if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
+        partners = [PartnerSnapshot(id: "partner", displayName: "Sonne", accent: "pink", storageLimitMB: 0, presence: presence)]
         if ProcessInfo.processInfo.arguments.contains("--ui-test-server") {
             Task { if let value = try? await api.preferences() { applyPreferences(value) } }
         }
         if ProcessInfo.processInfo.arguments.contains("--preview-instant-camera") {
-            pendingPhotoRequest = SharedRecord(id: "CA82F1DB-2379-4A43-8AD0-24AB34D089CE", kind: .photo_request, ownerID: "raphaela", payload: RecordPayload(title: "Bitte lächeln · UI", targetID: "robin", completed: false), createdAt: Date.now.rjISO8601, updatedAt: Date.now.rjISO8601)
+            pendingPhotoRequest = SharedRecord(id: "CA82F1DB-2379-4A43-8AD0-24AB34D089CE", kind: .photo_request, ownerID: "partner", payload: RecordPayload(title: "Bitte lächeln · UI", targetID: "me", completed: false), createdAt: Date.now.rjISO8601, updatedAt: Date.now.rjISO8601)
         }
-        thoughts = ["robin": 4, "raphaela": 7]; lastSync = .now; connectionMessage = "Vorschau"
+        thoughts = ["me": 4, "partner": 7]; lastSync = .now; connectionMessage = "Vorschau"
         let now = Date.now.rjISO8601
         records = [
-            SharedRecord(id: UUID().uuidString, kind: .chat, ownerID: "raphaela", payload: RecordPayload(text: "Ich freue mich schon auf dich. 💗"), createdAt: now, updatedAt: now),
-            SharedRecord(id: UUID().uuidString, kind: .chat, ownerID: "robin", payload: RecordPayload(text: "Noch einen Spaziergang zusammen, bevor die Sonne untergeht?"), createdAt: now, updatedAt: now),
-            SharedRecord(id: UUID().uuidString, kind: .milestone, ownerID: "robin", payload: RecordPayload(title: "Unser nächstes Wochenende", startAt: Date.now.addingTimeInterval(3 * 86400).rjISO8601), createdAt: now, updatedAt: now)
+            SharedRecord(id: UUID().uuidString, kind: .chat, ownerID: "partner", payload: RecordPayload(text: "Ich freue mich schon auf dich. 💗"), createdAt: now, updatedAt: now),
+            SharedRecord(id: UUID().uuidString, kind: .chat, ownerID: "me", payload: RecordPayload(text: "Noch einen Spaziergang zusammen, bevor die Sonne untergeht?"), createdAt: now, updatedAt: now),
+            SharedRecord(id: UUID().uuidString, kind: .milestone, ownerID: "me", payload: RecordPayload(title: "Unser nächstes Wochenende", startAt: Date.now.addingTimeInterval(3 * 86400).rjISO8601), createdAt: now, updatedAt: now)
         ]
         if !ProcessInfo.processInfo.arguments.contains("--ui-test-server") {
             records += PreviewFixtures.moments()
             var anniversary=RecordPayload(title:"Unser Jahrestag",startAt:(Calendar.current.date(byAdding:.month,value:-5,to:.now) ?? .now).rjISO8601);anniversary.countdownType="anniversary"
-            records.append(SharedRecord(id:UUID().uuidString,kind:.milestone,ownerID:"robin",payload:anniversary,createdAt:now,updatedAt:now))
-            for index in 0..<2{var p=RecordPayload(title:index==0 ? "Heimathafen":"Königlicher Zwischenstopp",text:"Eine kleine Legende im privaten Thronarchiv.");p.emoji=index==0 ? "💩":"👑";p.duration=7+index;p.rating=4;p.capturedAt=now;p.latitude=51.43+Double(index)*0.03;p.longitude=6.76+Double(index)*0.02;p.location="Ein stilles Örtchen";records.append(SharedRecord(id:UUID().uuidString,kind:.poop,ownerID:index==0 ? "robin":"raphaela",payload:p,createdAt:now,updatedAt:now))}
+            records.append(SharedRecord(id:UUID().uuidString,kind:.milestone,ownerID:"me",payload:anniversary,createdAt:now,updatedAt:now))
+            for index in 0..<2{var p=RecordPayload(title:index==0 ? "Heimathafen":"Königlicher Zwischenstopp",text:"Eine kleine Legende im privaten Thronarchiv.");p.emoji=index==0 ? "💩":"👑";p.duration=7+index;p.rating=4;p.capturedAt=now;p.latitude=51.43+Double(index)*0.03;p.longitude=6.76+Double(index)*0.02;p.location="Ein stilles Örtchen";records.append(SharedRecord(id:UUID().uuidString,kind:.poop,ownerID:index==0 ? "me":"partner",payload:p,createdAt:now,updatedAt:now))}
         }
         farts = [
-            FartClip(id: "3D1E7C40-93D7-4947-9C0A-BB8A00110762", ownerID: "raphaela", title: "Ein Hauch von Wochenende", caption: "Klein, aber mit Persönlichkeit.", category: "Liebeslüftchen", duration: 3.2,
+            FartClip(id: "3D1E7C40-93D7-4947-9C0A-BB8A00110762", ownerID: "partner", title: "Ein Hauch von Wochenende", caption: "Klein, aber mit Persönlichkeit.", category: "Liebeslüftchen", duration: 3.2,
                      waveform: (0..<60).map { i in max(0.03, abs(sin(Double(i) * 0.43)) * exp(-abs(Double(i) - 27) / 18)) }, sizeBytes: 32000, createdAt: now,
-                     ratings: [FartRating(userID: "robin", overall: 5, power: 3, style: 5, comment: "Ein zartes Meisterwerk. 😂", updatedAt: now)], reactions: [FartReaction(userID: "robin", emoji: "❤️"), FartReaction(userID: "raphaela", emoji: "😂")])
+                     ratings: [FartRating(userID: "me", overall: 5, power: 3, style: 5, comment: "Ein zartes Meisterwerk. 😂", updatedAt: now)], reactions: [FartReaction(userID: "me", emoji: "❤️"), FartReaction(userID: "partner", emoji: "😂")])
         ]
         for index in 0..<24 {
             let date = Calendar.current.date(byAdding: .day, value: -index*15, to: .now)!
             let categories = FartCategory.allCases
             let point: FartLocation? = index%3 == 0 ? FartLocation(latitude: 51.43+Double(index)*0.0008,longitude:6.76+Double(index)*0.001,accuracy:25,capturedAt:date.rjISO8601) : nil
-            farts.append(FartClip(id: UUID().uuidString,ownerID:index%2 == 0 ? "robin" : "raphaela",title:["Ein Hauch von Sonntag","Ninja im Flur","Kleines Abendkonzert","Donner überm Sofa"][index%4],caption:"Ein kleiner Insider für uns zwei.",category:categories[index%categories.count].rawValue,duration:Double(index%8+1),waveform:(0..<35).map { abs(sin(Double($0)*0.4)) },sizeBytes:24000,createdAt:date.rjISO8601,ratings:[],reactions:[],recordedAt:date.rjISO8601,location:point,situation:FartSituation.allCases[index%8].rawValue))
+            farts.append(FartClip(id: UUID().uuidString,ownerID:index%2 == 0 ? "me" : "partner",title:["Ein Hauch von Sonntag","Ninja im Flur","Kleines Abendkonzert","Donner überm Sofa"][index%4],caption:"Ein kleiner Insider für uns zwei.",category:categories[index%categories.count].rawValue,duration:Double(index%8+1),waveform:(0..<35).map { abs(sin(Double($0)*0.4)) },sizeBytes:24000,createdAt:date.rjISO8601,ratings:[],reactions:[],recordedAt:date.rjISO8601,location:point,situation:FartSituation.allCases[index%8].rawValue))
         }
         if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--preview-fart-") }) { selectedTab = .moments; experienceSection = .farts }
-        records.append(SharedRecord(id: UUID().uuidString, kind: .coupon, ownerID: "raphaela", payload: RecordPayload(title: "Eine Massage nur für dich", text: "Mit ganz viel Liebe und ohne auf die Uhr zu schauen.", targetID: "robin", completed: false), createdAt: now, updatedAt: now))
-        records.append(SharedRecord(id: UUID().uuidString, kind: .gratitude, ownerID: "raphaela", payload: RecordPayload(title: "Heute mag ich an dir …", text: "Dass ich mit dir über jeden Quatsch lachen kann."), createdAt: now, updatedAt: now))
+        records.append(SharedRecord(id: UUID().uuidString, kind: .coupon, ownerID: "partner", payload: RecordPayload(title: "Eine Massage nur für dich", text: "Mit ganz viel Liebe und ohne auf die Uhr zu schauen.", targetID: "me", completed: false), createdAt: now, updatedAt: now))
+        records.append(SharedRecord(id: UUID().uuidString, kind: .gratitude, ownerID: "partner", payload: RecordPayload(title: "Heute mag ich an dir …", text: "Dass ich mit dir über jeden Quatsch lachen kann."), createdAt: now, updatedAt: now))
         if ProcessInfo.processInfo.arguments.contains("--preview-hub") { selectedTab = .together }
         if ProcessInfo.processInfo.arguments.contains("--preview-farts") { selectedTab = .moments; experienceSection = .farts }
         if ProcessInfo.processInfo.arguments.contains("--preview-love") { selectedTab = .moments; experienceSection = .love }

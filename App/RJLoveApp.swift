@@ -27,6 +27,7 @@ struct RJLoveApp: App {
                 appState.nearby.resumeForeground()
                 Task { await appState.refreshNearbySearch() }
                 Task { await appState.activate() }
+                Task { await appState.returnToRadio() }
             case .inactive:
                 appState.prepareToLeaveForeground()
             case .background:

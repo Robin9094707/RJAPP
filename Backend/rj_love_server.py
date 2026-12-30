@@ -53,7 +53,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "9.0.0"
+APP_VERSION = "11.0.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -64,6 +64,23 @@ PROTOCOL_VERSION = 5
 CONFIG_FILENAME = "rjapp_config.json"
 ALLOWED_RECORD_KINDS = {"note", "reminder", "moment", "geofence", "calendar", "chat", "wish", "milestone", "checkin", "coupon", "gratitude", "album", "instant", "photo_request", "ritual", "poop", "diary", "group"}
 ALLOWED_COMMAND_KINDS = {"wake", "love_alarm"}
+
+
+APP_BUNDLE_ID = "de.rj.love"
+LEGACY_BUNDLE_ID = "eu.rjuhas.rjlove"
+RADIO_FLOOR_SECONDS = 12
+RADIO_REPEAT_SECONDS = 4
+RADIO_MISSED_SECONDS = 12
+LOCATION_NUDGE_SECONDS = 300
+RADIO_MAX_SECONDS = 120
+RADIO_MAX_CHUNK_BYTES = 64 * 1024
+LIVE_LOCATION_SECONDS = 600
+LOCATE_SECONDS = 60  # "Neu laden" on the map: one fresh position
+NETWORK_DETAILS = {"5G", "4G", "3G", "2G"}
+BATTERY_LEVELS = (15, 10, 5)
+HEART_BUNDLE_SECONDS = 6      # hearts in a row become one notification
+HEART_BUNDLE_LIMIT = 30
+PROFILE_REFRESH_SECONDS = 15
 
 
 def utc_now() -> dt.datetime:
@@ -115,13 +132,30 @@ def version_tuple(value: str) -> tuple[int, int, int]:
     return tuple(map(int, value.split(".")))
 
 
+def clean_permissions(value: Any) -> dict[str, Any]:
+    """What an iPhone currently allows RJ Love, shown to the partner. Unknown entries are dropped."""
+    if not isinstance(value, dict): return {}
+    clean = {key: value[key] for key in ("precise", "background_location", "notifications", "microphone", "background_refresh", "radio", "radio_ready", "closed", "focus_allowed") if isinstance(value.get(key), bool)}
+    if value.get("location") in ("always", "when_in_use", "denied", "not_determined"): clean["location"] = value["location"]
+    if isinstance(value.get("background_start_at"), str) and parse_iso(value["background_start_at"]): clean["background_start_at"] = value["background_start_at"]
+    volume = value.get("output_volume")
+    if isinstance(volume, (int, float)) and not isinstance(volume, bool) and math.isfinite(volume) and 0 <= volume <= 1: clean["output_volume"] = round(float(volume), 2)
+    if isinstance(value.get("push_received_at"), str) and parse_iso(value["push_received_at"]): clean["push_received_at"] = value["push_received_at"]
+    return clean
+
+
+def network_label(presence: dict[str, Any]) -> str | None:
+    kind = presence.get("network_type")
+    return {"wifi": "WLAN", "cellular": presence.get("network_detail") or "Mobil", "ethernet": "LAN", "offline": "Offline"}.get(kind)
+
+
 def compatibility_info() -> dict[str, Any]:
     return {"version": APP_VERSION, "minimum_app_version": MINIMUM_APP_VERSION,
             "minimum_protocol": PROTOCOL_VERSION, "maximum_protocol": PROTOCOL_VERSION,
             "update_url": "https://github.com/Robin9094707/RJAPP/actions"}
 
 
-QUICK_ACTIONS={"wake","home","together","experience","cinema","homeKit","airplay","documents","moments","captureMoment","instant","studio","recordFart","playlist","journal","feed","messenger","status","partner","nearby","map","health","countdowns","planner","ritual","notes","live","profile","updates","aiSummary","poop","logPoop","momentMap","walkie","question","diary","aiChat","companion","groupChat"}
+QUICK_ACTIONS={"wake","home","together","experience","cinema","homeKit","airplay","documents","moments","captureMoment","instant","studio","recordFart","playlist","journal","feed","messenger","status","partner","nearby","map","health","countdowns","planner","ritual","notes","live","profile","updates","aiSummary","poop","logPoop","momentMap","walkie","question","diary","aiChat","companion","groupChat","loveNotes","timeline"}
 
 def default_shortcuts():
     return [{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"rjlove/shortcut/"+action)),"action":action,"title":title} for action,title in [("moments","Momente"),("captureMoment","Aufnehmen"),("playlist","Unser Abend"),("instant","BeReal"),("status","Mein Status"),("journal","Unser Tag")]]
@@ -133,7 +167,7 @@ def default_actions():
 def default_tabs():
     return [{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"rjlove/tab/"+action)),"action":action,"title":title} for action,title in [("home","Wir"),("together","Für uns"),("experience","Erleben"),("map","Karte")]]
 
-BACKUP_KEYS = {"tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
+BACKUP_KEYS = {"rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger"}
 
 
 def record_payload_wire(kind,payload):
@@ -209,7 +243,7 @@ def default_config() -> dict[str, Any]:
             "environment": "production",
             "team_id": "",
             "key_id": "",
-            "bundle_id": "eu.rjuhas.rjlove",
+            "bundle_id": APP_BUNDLE_ID,
             "private_key_file": "",
         },
     }
@@ -382,6 +416,22 @@ class Database:
                 CREATE TABLE IF NOT EXISTS command_receipts (command_id TEXT PRIMARY KEY, target_id TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL, updated_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS push_deliveries (id TEXT PRIMARY KEY, target_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS radio_members (user_id TEXT PRIMARY KEY, token TEXT NOT NULL, environment TEXT NOT NULL, updated_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS radio_transmissions (id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, target_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT, heard_at TEXT);
+                CREATE TABLE IF NOT EXISTS journey_settings (user_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS journey_points (user_id TEXT NOT NULL, at TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracy REAL NOT NULL, speed REAL, trip_id TEXT, PRIMARY KEY(user_id,at));
+                CREATE INDEX IF NOT EXISTS journey_points_trip ON journey_points(trip_id,at);
+                CREATE TABLE IF NOT EXISTS place_visits (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracy REAL NOT NULL, name TEXT, arrived_at TEXT NOT NULL, departed_at TEXT NOT NULL, open INTEGER NOT NULL, samples INTEGER NOT NULL);
+                CREATE INDEX IF NOT EXISTS place_visits_user ON place_visits(user_id,arrived_at);
+                CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, mode TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL, distance_m REAL NOT NULL, max_speed REAL NOT NULL, start_latitude REAL NOT NULL, start_longitude REAL NOT NULL, end_latitude REAL NOT NULL, end_longitude REAL NOT NULL, start_name TEXT, end_name TEXT, open INTEGER NOT NULL, votes TEXT NOT NULL, announced INTEGER NOT NULL);
+                CREATE INDEX IF NOT EXISTS trips_user ON trips(user_id,started_at);
+                CREATE TABLE IF NOT EXISTS love_notes (id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, target_id TEXT NOT NULL, kind TEXT NOT NULL, signal TEXT NOT NULL, caption TEXT NOT NULL, image BLOB, created_at TEXT NOT NULL, seen_at TEXT);
+                CREATE INDEX IF NOT EXISTS love_notes_target ON love_notes(target_id,created_at);
+                CREATE TABLE IF NOT EXISTS widget_tokens (user_id TEXT PRIMARY KEY, token TEXT NOT NULL, environment TEXT NOT NULL, updated_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS radio_volumes (user_id TEXT PRIMARY KEY, level REAL NOT NULL, locked INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS battery_alerts (user_id TEXT NOT NULL, level INTEGER NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY(user_id,level));
+                CREATE TABLE IF NOT EXISTS update_notices (user_id TEXT NOT NULL, version TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY(user_id,version));
+                CREATE TABLE IF NOT EXISTS live_location (user_id TEXT PRIMARY KEY, watcher_id TEXT NOT NULL, expires_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS push_migrations (user_id TEXT PRIMARY KEY, migrated_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS radio_floor (id INTEGER PRIMARY KEY CHECK(id=1), user_id TEXT NOT NULL, transmission_id TEXT NOT NULL, expires_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS radio_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, transmission_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, audio BLOB, text TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(transmission_id,chunk_index));
                 CREATE TABLE IF NOT EXISTS credential_versions (user_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
@@ -571,6 +621,9 @@ class APNSProvider:
         self._jwt: str | None = None
         self._jwt_created = 0.0
         self._lock = threading.Lock()
+        self.live_checks = False  # only the running server asks Apple, never tools or tests
+        self.check: dict[str, Any] | None = None
+        self._route: tuple[str, ...] = ()
 
     @property
     def enabled(self) -> bool:
@@ -615,22 +668,78 @@ class APNSProvider:
             key_path = self.app.resolve_config_path(config.get("private_key_file", ""))
             if not key_path.is_file():
                 raise RuntimeError("APNs private_key_file wurde nicht gefunden.")
-            header = b64url(json_bytes({"alg": "ES256", "kid": config.get("key_id", "")}))
-            claims = b64url(json_bytes({"iss": config.get("team_id", ""), "iat": int(time.time())}))
-            signing_input = f"{header}.{claims}".encode("ascii")
-            result = subprocess.run(
-                ["openssl", "dgst", "-sha256", "-sign", str(key_path)],
-                input=signing_input,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-                timeout=15,
-            )
-            if result.returncode != 0:
-                raise RuntimeError(f"OpenSSL konnte APNs JWT nicht signieren: {result.stderr.decode(errors='replace')}")
-            self._jwt = f"{header}.{claims}.{b64url(self._der_to_raw(result.stdout))}"
+            self._jwt = self._sign(key_path, config.get("key_id", ""), config.get("team_id", ""))
             self._jwt_created = time.time()
             return self._jwt
+
+    def _sign(self, key_path: Path, key_id: str, team_id: str) -> str:
+        header = b64url(json_bytes({"alg": "ES256", "kid": key_id}))
+        claims = b64url(json_bytes({"iss": team_id, "iat": int(time.time())}))
+        signing_input = f"{header}.{claims}".encode("ascii")
+        result = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-sign", str(key_path)],
+            input=signing_input,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=15,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"OpenSSL konnte APNs JWT nicht signieren: {result.stderr.decode(errors='replace')}")
+        return f"{header}.{claims}.{b64url(self._der_to_raw(result.stdout))}"
+
+    def _post(self, bearer: str, device_token: str, environment: str, payload: dict[str, Any], *, topic: str, push_type: str, expiration: int = 0) -> tuple[str, str]:
+        """One request to Apple. If port 443 or IPv6 is blocked, Apple's second port 2197 over IPv4 is tried."""
+        host = "api.push.apple.com" if environment == "production" else "api.sandbox.push.apple.com"
+        routes = [(), ("--ipv4",), ("--ipv4", "2197")]
+        if self._route in routes: routes.remove(self._route); routes.insert(0, self._route)
+        failure = ""
+        for route in routes:
+            port = ":2197" if "2197" in route else ""
+            command = ["curl", "--silent", "--show-error", "--http2", "--connect-timeout", "5", "--max-time", "12", "--write-out", "\n%{http_code}", *[r for r in route if r != "2197"],
+                       "--header", "authorization: bearer " + bearer, "--header", "apns-topic: " + topic,
+                       "--header", "apns-push-type: " + push_type, "--header", "apns-priority: " + ("5" if push_type == "background" else "10"),
+                       "--header", "apns-expiration: " + str(expiration), "--data-binary", "@-", f"https://{host}{port}/3/device/{device_token}"]
+            result = subprocess.run(command, input=json_bytes(payload), capture_output=True, timeout=16)
+            if result.returncode:
+                failure = "Netzwerk/TLS: " + result.stderr.decode(errors="replace").strip()[:500]
+                if result.returncode in (5, 6, 7, 28, 35, 52, 55, 56, 92): continue
+                return "", failure
+            self._route = route
+            response = result.stdout.decode(errors="replace").strip()
+            body, separator, status = response.rpartition("\n")
+            if not separator: status, body = response, ""
+            try: reason = json.loads(body).get("reason", "") if body else ""
+            except (ValueError, AttributeError): reason = "Unlesbare APNs-Antwort"
+            return status, reason
+        return "", failure
+
+    def verify(self) -> None:
+        """Asks Apple itself whether key, team and app fit, with a token that belongs to no iPhone.
+        "BadDeviceToken" is the good answer: Apple accepted everything else."""
+        config = self.app.config["apns"]
+        def ask(path: Path, key_id: str, team: str) -> tuple[str, str]:
+            try: return self._post(self._sign(path, key_id, team), "0" * 64, "production", {"aps": {}}, topic=config.get("bundle_id") or APP_BUNDLE_ID, push_type="alert")
+            except Exception as exc: return "", str(exc)[:300]
+        current = self.app.resolve_config_path(config.get("private_key_file", ""))
+        status, reason = ask(current, config.get("key_id", ""), config.get("team_id", ""))
+        ok = reason == "BadDeviceToken"
+        if not ok and status == "403":
+            # Several Apple keys look the same; keep the one Apple accepts for notifications.
+            folders = [self.app.config_path.parent / "push", self.app.config_path.parent]
+            for path in sorted({p for folder in folders for p in folder.glob("AuthKey_*.p8")}):
+                match = re.fullmatch(r"AuthKey_([A-Z0-9]{10})\.p8", path.name)
+                if match and ask(path, match.group(1), config.get("team_id", ""))[1] == "BadDeviceToken":
+                    with self._lock:
+                        config.update(private_key_file=str(path.resolve()), key_id=match.group(1)); self._jwt = None
+                    self.app.save_config(); ok = True; break
+        if ok: text = "Apple nimmt Mitteilungen dieses Servers an."
+        elif status == "403": text = f"Apple lehnt den Schlüssel {current.name} ab ({reason}). Im Ordner push muss der Push-Schlüssel liegen, und Team-ID und Key-ID müssen dazu passen."
+        elif not status: text = "Der Server erreicht Apple nicht. Ausgehende Verbindungen zu api.push.apple.com (Port 443 oder 2197) erlauben. " + reason
+        else: text = f"Apple antwortet mit {status} · {reason}."
+        previous = self.check
+        self.check = {"ok": ok, "text": text, "at": iso_now()}
+        if not previous or previous["ok"] != ok: self.app.logger.log(logging.INFO if ok else logging.ERROR, "Apple-Push: %s", text)
 
     def send_to_user(self, user_id: str, event: dict[str, Any]) -> None:
         if not self.enabled:
@@ -659,6 +768,8 @@ class APNSProvider:
                     problems.append("Das installierte curl unterstützt HTTP/2 nicht.")
             except (OSError, subprocess.TimeoutExpired):
                 problems.append("curl konnte nicht geprüft werden.")
+        if self.enabled and self.check and not self.check["ok"]:
+            problems.append(self.check["text"])
         return problems
 
     def record(self, user_id: str, kind: str, status: str, reason: str) -> None:
@@ -666,25 +777,19 @@ class APNSProvider:
             db.execute("INSERT INTO push_deliveries VALUES(?,?,?,?,?,?)", (str(uuid.uuid4()),user_id,kind,status,reason[:1200],iso_now()))
 
     def deliver(self, user_id: str, device_token: str, environment: str, payload: dict[str, Any], *, topic: str, push_type: str, expiration: int = 0) -> tuple[str, str]:
-        host = "api.push.apple.com" if environment == "production" else "api.sandbox.push.apple.com"
         try:
             bearer = self.provider_token()
-            command = ["curl", "--silent", "--show-error", "--http2", "--max-time", "12", "--write-out", "\n%{http_code}",
-                       "--header", "authorization: bearer " + bearer, "--header", "apns-topic: " + topic,
-                       "--header", "apns-push-type: " + push_type, "--header", "apns-priority: " + ("5" if push_type == "background" else "10"),
-                       "--header", "apns-expiration: " + str(expiration), "--data-binary", "@-", f"https://{host}/3/device/{device_token}"]
-            result = subprocess.run(command, input=json_bytes(payload), capture_output=True, timeout=16)
-            response = result.stdout.decode(errors="replace").strip()
-            body, separator, status = response.rpartition("\n")
-            if not separator:
-                status, body = response, ""
-            try:
-                reason = json.loads(body).get("reason", "") if body else ""
-            except (ValueError, AttributeError):
-                reason = "Unlesbare APNs-Antwort"
-            if result.returncode:
-                reason = "Netzwerk/TLS: " + result.stderr.decode(errors="replace")[:500]
-            if status == "200" and not result.returncode:
+            status, reason = self._post(bearer, device_token, environment, payload, topic=topic, push_type=push_type, expiration=expiration)
+            if reason in {"BadDeviceToken", "BadEnvironmentKeyInToken"}:
+                # The iPhone named the wrong Apple environment: use the right one from now on instead of forgetting it.
+                other = "sandbox" if environment == "production" else "production"
+                second = self._post(bearer, device_token, other, payload, topic=topic, push_type=push_type, expiration=expiration)
+                if second[0] == "200":
+                    status, reason = second
+                    with self.app.database.connect() as db:
+                        for table, column in (("devices", "device_token"), ("radio_members", "token"), ("widget_tokens", "token")):
+                            db.execute(f"UPDATE {table} SET environment=? WHERE {column}=?", (other, device_token))
+            if status == "200":
                 self.record(user_id, push_type, "accepted", "Apple APNs hat die Nachricht angenommen. Das ist noch keine Ausführungsbestätigung des iPhones.")
             else:
                 explanations = {
@@ -698,10 +803,32 @@ class APNSProvider:
                     "MissingTopic": "Auf dem Server fehlt die Bundle-ID.",
                 }
                 self.record(user_id, push_type, "failed", f"HTTP {status or '?'} · {reason}. {explanations.get(reason, 'APNs-Konfiguration und Signatur prüfen.')}")
+                self.app.logger.warning("Mitteilung an %s nicht zugestellt: HTTP %s %s", user_id, status or "?", reason)
             return status, reason
         except Exception as exc:
             self.record(user_id, push_type, "failed", str(exc))
             return "", "provider_unavailable"
+
+    def topic(self, device: Any = None) -> str:
+        """The app that registered the token decides the topic; old rows use the configured one."""
+        return (dict(device).get("bundle_id") if device else None) or self.app.config["apns"].get("bundle_id") or APP_BUNDLE_ID
+
+    def forget_if_invalid(self, device: dict[str, Any], status: str, reason: str) -> None:
+        if status == "410" or reason in {"BadDeviceToken", "Unregistered"}:
+            with self.app.database.connect() as db:
+                db.execute("DELETE FROM devices WHERE id=? AND device_token=?", (device["id"], device["device_token"]))
+
+    def background(self, user_id: str, data: dict[str, Any]) -> None:
+        """Best-effort silent wake. iOS decides whether and when it runs."""
+        if not self.enabled:
+            return
+        with self.app.database.connect() as db:
+            devices = [dict(r) for r in db.execute("SELECT * FROM devices WHERE user_id=?", (user_id,))]
+        def work():
+            for device in devices:
+                self.deliver(user_id, device["device_token"], device["environment"], {"aps": {"content-available": 1}} | data,
+                             topic=self.topic(device), push_type="background", expiration=int(time.time()) + 120)
+        threading.Thread(target=work, daemon=True).start()
 
     def _send_worker(self, user_id: str, event: dict[str, Any]) -> None:
         if event.get("kind") == "record_photo_request":
@@ -719,7 +846,7 @@ class APNSProvider:
                 payload["rj_command_id"] = event["payload"]["command_id"]
             expires = parse_iso(event.get("payload", {}).get("due_at")) or utc_now()
             status, reason = self.deliver(user_id, device["device_token"], device["environment"], payload,
-                topic=self.app.config["apns"].get("bundle_id", "eu.rjuhas.rjlove"), push_type="alert", expiration=int(expires.timestamp()) + 300)
+                topic=self.topic(device), push_type="alert", expiration=int(expires.timestamp()) + 300)
             if status == "410" or reason == "BadDeviceToken":
                 with self.app.database.connect() as db:
                     db.execute("DELETE FROM devices WHERE id=? AND device_token=?", (device["id"],device["device_token"]))
@@ -855,7 +982,7 @@ class NotificationHub:
         legacy = self.app.config.get("ntfy", {})
         default = {"provider": "bark", "bark_device_key": "", "ntfy_server_url": legacy.get("server_url", "https://ntfy.sh"),
                    "ntfy_topic": legacy.get("topics", {}).get(user_id) or "rjlove_" + secrets.token_urlsafe(24),
-                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True,
+                   "ntfy_access_token": legacy.get("access_token", ""), "fallback_ntfy": False, "allow_critical": True, "urgent_breaks_quiet": True,
                    "sound": "alarm", "volume": 10, "repeat_limit_minutes": 0, "quiet_schedules": [], "integration_secret": secrets.token_urlsafe(24)}
         # Serialize creation so a generated private ntfy topic remains stable.
         with self.lock, self.app.database.connect() as db:
@@ -865,6 +992,16 @@ class NotificationHub:
             else:
                 db.execute("INSERT INTO notification_settings VALUES(?,?)", (user_id, json.dumps(default)))
         return default
+
+    def adopt_native(self, user_id, bundle_id):
+        """Once per person: the new app takes over from Bark. Bark's settings stay stored and selectable."""
+        if bundle_id != APP_BUNDLE_ID or not self.app.apns.enabled or self.app.config["apns"].get("bundle_id") != APP_BUNDLE_ID:
+            return
+        settings = self.settings(user_id)
+        with self.lock, self.app.database.connect() as db:
+            if db.execute("INSERT OR IGNORE INTO push_migrations VALUES(?,?)", (user_id, iso_now())).rowcount and settings["provider"] == "bark":
+                settings["provider"] = "apns"
+                db.execute("UPDATE notification_settings SET payload=? WHERE user_id=?", (json.dumps(settings), user_id))
 
     def public_url(self):
         value = str(self.app.config["server"].get("public_url") or "https://love.rjuhas.eu").rstrip("/")
@@ -899,6 +1036,13 @@ class NotificationHub:
                 return {"active": True, "label": schedule["label"] or "Schläft gerade", "until": until.astimezone(dt.timezone.utc).isoformat()}
         return {"active": False, "label": "Erreichbar", "until": None}
 
+    def last_push(self, user_id):
+        """Whether this person can be reached at all, and what Apple said last."""
+        with self.app.database.connect() as db:
+            device = db.execute("SELECT 1 FROM devices WHERE user_id=?", (user_id,)).fetchone()
+            row = db.execute("SELECT status,reason,created_at FROM push_deliveries WHERE target_id=? AND kind='alert' ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
+        return {"registered": bool(device), "status": row["status"] if row else None, "reason": row["reason"] if row else None, "at": row["created_at"] if row else None}
+
     def status(self, user_id):
         settings = self.settings(user_id)
         with self.app.database.connect() as db:
@@ -907,6 +1051,13 @@ class NotificationHub:
             alarms = [dict(r) for r in db.execute("SELECT id,event,reason,attempts,next_at FROM push_jobs WHERE user_id=? AND stopped=0 AND repeat_seconds>0 ORDER BY next_at", (user_id,))]
         issues = []
         ready = bool(bound and bound[0]) if settings["provider"] == "bark" else bool(settings["ntfy_topic"])
+        if settings["provider"] == "apns":
+            issues = self.app.apns.issues()
+            with self.app.database.connect() as db:
+                registered = db.execute("SELECT 1 FROM devices WHERE user_id=?", (user_id,)).fetchone()
+            if not registered:
+                issues.append("Dieses iPhone ist noch nicht registriert. Mitteilungen in iOS erlauben und RJ Love einmal öffnen.")
+            ready = not issues
         if settings["provider"] == "bark":
             if not ready:
                 issues.append("Bark installieren, dort den eigenen Server hinzufügen und den Bark-Geräteschlüssel hier einfügen.")
@@ -920,8 +1071,8 @@ class NotificationHub:
                         issues.append("curl benötigt HTTP/2-Unterstützung."); ready = False
                 except (OSError, subprocess.TimeoutExpired):
                     ready = False; issues.append("curl konnte nicht geprüft werden.")
-        partners = [{"user_id": p, "display_name": self.app.user_by_id(p)["display_name"], "provider": self.settings(p)["provider"], "quiet": self.quiet(p)} for p in self.app.partner_ids(user_id)]
-        return {"settings": settings, "bark_server_url": self.public_url() + "/bark", "ready": ready, "issues": issues,
+        partners = [{"user_id": p, "display_name": self.app.user_by_id(p)["display_name"], "provider": self.settings(p)["provider"], "quiet": self.quiet(p), "push": self.last_push(p)} for p in self.app.partner_ids(user_id)]
+        return {"settings": settings, "bark_server_url": self.public_url() + "/bark", "ready": ready, "issues": issues, "apple": self.app.apns.check,
                 "quiet": self.quiet(user_id), "partners": partners, "attempts": attempts,
                 "integration_url": self.public_url() + "/push-integration/" + user_id + "/" + hmac.new(self.app.config["security"]["server_secret"].encode(), ("integration:" + user_id + ":" + settings["integration_secret"]).encode(), hashlib.sha256).hexdigest(),
                 "active_alarms": [{"id": r["id"], "message": json.loads(r["event"])["body"], "attempts": r["attempts"], "next_at": r["next_at"]} for r in alarms]}
@@ -932,9 +1083,9 @@ class NotificationHub:
             raise APIError(400, "invalid_push_settings", "Unbekannte Push-Einstellung.")
         value = current | data
         value["integration_secret"] = current["integration_secret"]
-        if value["provider"] not in {"bark", "ntfy"}:
-            raise APIError(400, "invalid_provider", "Bitte Bark oder ntfy auswählen.")
-        for flag in ("fallback_ntfy", "allow_critical"):
+        if value["provider"] not in {"apns", "bark", "ntfy"}:
+            raise APIError(400, "invalid_provider", "Bitte RJ Love, Bark oder ntfy auswählen.")
+        for flag in ("fallback_ntfy", "allow_critical", "urgent_breaks_quiet"):
             if type(value[flag]) is not bool:
                 raise APIError(400, "invalid_flag", "Push-Schalter ungültig.")
         for name, maximum in (("bark_device_key", 200), ("ntfy_topic", 128), ("ntfy_access_token", 1000), ("sound", 100), ("ntfy_server_url", 500)):
@@ -1028,7 +1179,7 @@ class NotificationHub:
             command_id = json.loads(row[0]).get("payload", {}).get("command_id")
             if command_id:
                 db.execute("UPDATE commands SET acknowledged_at=? WHERE id=? AND target_id=?", (iso_now(), command_id, user_id))
-                db.execute("INSERT INTO command_receipts VALUES(?,?,?,?,?) ON CONFLICT(command_id) DO UPDATE SET status=excluded.status,reason=excluded.reason,updated_at=excluded.updated_at", (command_id, user_id, "acknowledged", "Bark-Weckruf bestätigt", iso_now()))
+                db.execute("INSERT INTO command_receipts VALUES(?,?,?,?,?) ON CONFLICT(command_id) DO UPDATE SET status=excluded.status,reason=excluded.reason,updated_at=excluded.updated_at", (command_id, user_id, "acknowledged", "Weckruf bestätigt", iso_now()))
 
     @staticmethod
     def navigation(event, user_id=None, job=None):
@@ -1052,10 +1203,12 @@ class NotificationHub:
             target = "instant"
         elif payload.get("record_id") and kind not in {"record_deleted", "record_photo_request"}:
             target, identifier = "record", payload["record_id"]
-        elif kind == "thought":
+        elif kind in {"thought", "location_nudge"}:
             target = "home"
-        elif kind in {"low_battery", "charging_started", "charging_stopped", "status"}:
+        elif kind in {"drive_started", "drive_ended", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause"}:
             target = "partner"
+        elif kind in {"love_note", "app_update"}:
+            target = "home"  # older apps know this target; newer ones look at rj_event_kind
         if target in {"fart", "fart-comments", "record"} and not identifier:
             target = "farts" if target.startswith("fart") else "feed"
         data = {"target": target}
@@ -1106,10 +1259,18 @@ class NotificationHub:
             # delivers ordinary messages passively (never with sound/call).
             with self.app.database.connect() as db:
                 row = db.execute("SELECT payload FROM user_status WHERE user_id=?", (user_id,)).fetchone()
-            if row and (parse_iso(json.loads(row[0]).get("dnd_until")) or dt.datetime.min.replace(tzinfo=dt.timezone.utc)) > utc_now():
+            important = event.get("payload", {}).get("notification_priority") == "urgent" and settings["urgent_breaks_quiet"]
+            if row and not important and (parse_iso(json.loads(row[0]).get("dnd_until")) or dt.datetime.min.replace(tzinfo=dt.timezone.utc)) > utc_now():
                 return "suppressed"
+            if important: quiet = quiet | {"active": False}
         if settings["provider"] == "ntfy":
             return "sent" if self.send_ntfy(user_id, event, settings) else "failed"
+        if settings["provider"] == "apns":
+            if self.send_apns(user_id, event, job, alarm=alarm, passive=quiet["active"]):
+                return "sent"
+            if settings["fallback_ntfy"] and not self.quiet(user_id)["active"]:
+                return "fallback" if self.send_ntfy(user_id, event, settings) else "failed"
+            return "failed"
         if not self.bark.enabled:
             return "failed"
         category = "alarm" if alarm else ("chat" if "chat" in event["kind"] or "group" in event["kind"] or "walkie" in event["kind"] or "daily" in event["kind"] or "comment" in event["kind"] else "poop" if "poop" in event["kind"] else "fart" if "fart" in event["kind"] else "photo" if "moment" in event["kind"] or "photo" in event["kind"] or "instant" in event["kind"] else "heart")
@@ -1145,7 +1306,61 @@ class NotificationHub:
             return "fallback" if self.send_ntfy(user_id, event, settings) else "failed"
         return "sent" if accepted else "failed"
 
+    def send_apns(self, user_id, event, job=None, *, alarm=False, passive=False):
+        """RJ Love's own notifications. True once Apple accepted one for a device."""
+        apns = self.app.apns
+        if not apns.enabled:
+            apns.record(user_id, "alert", "blocked", "Der Apple-Push-Schlüssel ist auf dem Server noch nicht eingerichtet.")
+            return False
+        with self.app.database.connect() as db:
+            devices = [dict(r) for r in db.execute("SELECT * FROM devices WHERE user_id=?", (user_id,))]
+        if not devices:
+            apns.record(user_id, "alert", "blocked", "Kein iPhone registriert. RJ Love öffnen und Mitteilungen erlauben.")
+            return False
+        details, kind = event.get("payload", {}), event["kind"]
+        body = self.chunks(event["body"], 1500)
+        aps = {"alert": {"title": event["title"], "body": body[0] + ("…" if len(body) > 1 else "")},
+               "thread-id": "rjlove." + self.navigation(event)["target"], "mutable-content": 1,
+               "interruption-level": "passive" if passive else "time-sensitive" if alarm or details.get("notification_priority") == "urgent" else "active"}
+        if not passive:
+            aps["sound"] = "default"
+        if alarm:
+            aps["category"] = "RJ_WAKE"
+            aps["sound"] = "rj-alarm.caf"
+        if details.get("command_id"):
+            aps["content-available"] = 1  # lets the app set the AlarmKit alarm as well
+        payload = {"aps": aps, "rj_event_id": event["id"], "rj_event_kind": kind, "rj_url": self.navigation_url(event, user_id, job)}
+        if job:
+            payload["rj_job_id"] = job["id"]
+        if details.get("command_id"):
+            payload["rj_command_id"] = details["command_id"]
+        if kind == "thought":
+            aps["thread-id"] = "rjlove.hearts"; payload["aps"] = aps
+        if kind.startswith("drive_") and details.get("trip_id"): payload["rj_trip_id"] = details["trip_id"]
+        sender = next(iter(self.app.partner_ids(user_id)), None)
+        if sender and kind in {"record_chat", "record_group", "thought", "love_note", "walkie_message"}:
+            payload["rj_sender"] = {"id": sender, "name": self.app.user_by_id(sender)["display_name"]}
+        image = self.image_url(event, user_id)
+        if image:
+            payload["rj_image"] = image
+            if details.get("note_id"): payload["rj_note_id"] = details["note_id"]
+        # Apple accepts at most 4096 bytes; shorten the text, never the delivery.
+        while len(json.dumps(payload, ensure_ascii=False).encode()) > 3900 and len(aps["alert"]["body"]) > 40:
+            aps["alert"]["body"] = aps["alert"]["body"][:-1].rstrip("…")[:int(len(aps["alert"]["body"]) * 0.85)] + "…"
+        accepted = False
+        for device in devices:
+            status, reason = apns.deliver(user_id, device["device_token"], device["environment"], payload,
+                topic=apns.topic(device), push_type="alert", expiration=int(time.time()) + (300 if alarm else 86400))
+            accepted = accepted or status == "200"
+            apns.forget_if_invalid(device, status, reason)
+        return accepted
+
     def image_url(self, event, user_id):
+        note_id = event.get("payload", {}).get("note_id")
+        if note_id:
+            with self.app.database.connect() as db:
+                if not db.execute("SELECT 1 FROM love_notes WHERE id=? AND image IS NOT NULL", (note_id,)).fetchone(): return None
+            return self.app.widget_path(user_id) + "/image/" + note_id
         record_id = event.get("payload", {}).get("record_id")
         if not record_id:
             return None
@@ -1180,9 +1395,13 @@ class NotificationHub:
                     expired = expired or (row["attempts"] == 0 and now > started + dt.timedelta(minutes=5))
                 if expired:
                     result = "expired"
+                elif event.get("payload", {}).get("_unconfirmed_only") and self.confirmed(event["payload"].get("command_id")):
+                    result = "acknowledged"
+                elif event["kind"] == "thought" and self.already_read(event["id"]):
+                    result = "acknowledged"  # seen in the open app while the hearts were being collected
                 else:
                     result = self.send(row["user_id"], json.loads(row["event"]), row)
-                repeat = row["repeat_seconds"] > 0 and result == "sent" and self.settings(row["user_id"])["provider"] == "bark" and self.settings(row["user_id"])["allow_critical"]
+                repeat = row["repeat_seconds"] > 0 and result == "sent" and self.settings(row["user_id"])["provider"] in {"apns", "bark"} and self.settings(row["user_id"])["allow_critical"]
                 retry = result == "failed" and row["attempts"] < 4
                 next_at = now + dt.timedelta(seconds=row["repeat_seconds"] if repeat else min(300, 30 * (2 ** min(row["attempts"], 4))))
                 with self.app.database.connect() as db:
@@ -1197,6 +1416,15 @@ class NotificationHub:
                         with self.app.database.connect() as db:
                             db.execute("UPDATE commands SET acknowledged_at=? WHERE id=?", (iso_now(), command_id))
                             db.execute("INSERT INTO command_receipts VALUES(?,?,?,?,?) ON CONFLICT(command_id) DO UPDATE SET status=excluded.status,reason=excluded.reason,updated_at=excluded.updated_at", (command_id, row["user_id"], result, "Ruhezeit · kein Weckruf" if result == "suppressed" else "Weckruf abgelaufen", iso_now()))
+
+    def already_read(self, event_id):
+        with self.app.database.connect() as db:
+            return bool(db.execute("SELECT 1 FROM events WHERE id=? AND read_at IS NOT NULL", (event_id,)).fetchone())
+
+    def confirmed(self, command_id):
+        """The receiving iPhone has set the system alarm or somebody pressed "Bin wach"."""
+        with self.app.database.connect() as db:
+            return bool(db.execute("SELECT 1 FROM commands WHERE id=? AND acknowledged_at IS NOT NULL", (command_id,)).fetchone())
 
     def enqueue_reminders(self, now):
         with self.app.database.connect() as db:
@@ -1255,11 +1483,378 @@ class NoPushRedirect(urllib.request.HTTPRedirectHandler):
 
 
 
+def distance_m(a_lat, a_lon, b_lat, b_lon) -> float:
+    p1, p2 = math.radians(a_lat), math.radians(b_lat)
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b_lon - a_lon) / 2) ** 2
+    return 12742000 * math.asin(min(1, math.sqrt(h)))
+
+
+class JourneyService:
+    """Timeline of visited places and trips for both people, built from the positions they share anyway."""
+    STAY_SECONDS = 300      # standing still this long ends a trip
+    STAY_RADIUS = 130
+    LEAVE_RADIUS = 150
+    MERGE_SECONDS = 240     # a red light or a short stop is not a place
+    MAX_ACCURACY = 1500
+    MODES = {"Auto": "car", "Fahrrad": "bike", "Laufen": "walk", "Zu Fuß": "walk"}
+
+    def __init__(self, app):
+        self.app = app
+        self.lock = threading.RLock()
+
+    def settings(self, user_id):
+        value = {"enabled": True, "drive_alerts": True, "retention_days": 365}
+        with self.app.database.connect() as db:
+            row = db.execute("SELECT payload FROM journey_settings WHERE user_id=?", (user_id,)).fetchone()
+        if row: value.update(json.loads(row[0]))
+        return value
+
+    def save_settings(self, user_id, body):
+        value = self.settings(user_id)
+        for key in ("enabled", "drive_alerts"):
+            if key in body:
+                if type(body[key]) is not bool: raise APIError(400, "invalid_journey", "Einstellung ungültig.")
+                value[key] = body[key]
+        if "retention_days" in body:
+            if type(body["retention_days"]) is not int or body["retention_days"] not in {7, 30, 90, 180, 365, 730}:
+                raise APIError(400, "invalid_journey", "Speicherdauer ungültig.")
+            value["retention_days"] = body["retention_days"]
+        with self.app.database.connect() as db:
+            db.execute("INSERT INTO journey_settings VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload", (user_id, json.dumps(value)))
+        return value
+
+    @staticmethod
+    def clean_point(raw):
+        """One measured position, or None if it cannot be used."""
+        try:
+            lat, lon = float(raw["latitude"]), float(raw["longitude"])
+            accuracy = float(raw.get("horizontal_accuracy", 100)); speed = float(raw.get("speed", -1) if raw.get("speed") is not None else -1)
+        except (KeyError, TypeError, ValueError): return None
+        at = parse_iso(raw.get("location_timestamp"))
+        now = utc_now()
+        if at is None or not all(map(math.isfinite, (lat, lon, accuracy, speed))) or not (-90 <= lat <= 90 and -180 <= lon <= 180): return None
+        if at > now + dt.timedelta(minutes=2) or at < now - dt.timedelta(days=7) or not 0 <= accuracy <= JourneyService.MAX_ACCURACY: return None
+        motion = raw.get("motion")
+        return {"at": at, "lat": lat, "lon": lon, "acc": accuracy, "speed": speed if 0 <= speed < 120 else None, "mode": JourneyService.MODES.get(motion) if isinstance(motion, str) else None}
+
+    def add(self, user_id, raw_points):
+        points = sorted((p for p in map(self.clean_point, raw_points) if p), key=lambda p: p["at"])
+        if not points or not self.settings(user_id)["enabled"]: return 0
+        events, accepted = [], 0
+        with self.lock, self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for point in points: accepted += self._step(db, user_id, point, events)
+            db.execute("COMMIT")
+        self._announce(user_id, events)
+        return accepted
+
+    @staticmethod
+    def _iso(value): return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    def _place_name(self, db, lat, lon):
+        """The name you gave the place yourselves, otherwise what the map called it before."""
+        for row in db.execute("SELECT payload FROM records WHERE kind='geofence' AND deleted_at IS NULL"):
+            p = json.loads(row[0])
+            try:
+                if distance_m(lat, lon, p["latitude"], p["longitude"]) <= max(120, float(p.get("radius", 100))): return p.get("name")
+            except (KeyError, TypeError, ValueError): continue
+        for row in db.execute("SELECT latitude,longitude,name FROM place_visits WHERE name IS NOT NULL AND ABS(latitude-?)<0.003 AND ABS(longitude-?)<0.005 ORDER BY arrived_at DESC LIMIT 50", (lat, lon)):
+            if distance_m(lat, lon, row[0], row[1]) <= 100: return row[2]
+        return None
+
+    def _open_visit(self, db, user_id, lat, lon, acc, since, until):
+        db.execute("INSERT INTO place_visits(id,user_id,latitude,longitude,accuracy,name,arrived_at,departed_at,open,samples) VALUES(?,?,?,?,?,?,?,?,1,1)",
+                   (str(uuid.uuid4()), user_id, lat, lon, max(15, acc), self._place_name(db, lat, lon), self._iso(since), self._iso(until)))
+
+    def _step(self, db, user_id, p, events):
+        last = db.execute("SELECT * FROM journey_points WHERE user_id=? ORDER BY at DESC LIMIT 1", (user_id,)).fetchone()
+        at = self._iso(p["at"])
+        if last and at <= last["at"]: return 0
+        speed = p["speed"]
+        if last:
+            seconds = (p["at"] - parse_iso(last["at"])).total_seconds()
+            moved = distance_m(last["latitude"], last["longitude"], p["lat"], p["lon"])
+            # A jump that no car can make is a measuring error; it is only believed when it stays.
+            if seconds < 600 and moved > 400 and moved / max(1, seconds) > 90: return 0
+            if speed is None and seconds <= 180 and moved > p["acc"] + last["accuracy"]: speed = moved / max(1, seconds)
+        visit = db.execute("SELECT * FROM place_visits WHERE user_id=? AND open=1 ORDER BY arrived_at DESC LIMIT 1", (user_id,)).fetchone()
+        trip = db.execute("SELECT * FROM trips WHERE user_id=? AND open=1 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
+        trip_id = trip["id"] if trip else None
+        if trip is None and visit is None:
+            self._open_visit(db, user_id, p["lat"], p["lon"], p["acc"], p["at"], p["at"])
+        elif trip is None:
+            away = distance_m(visit["latitude"], visit["longitude"], p["lat"], p["lon"])
+            if away <= max(self.LEAVE_RADIUS, min(400, p["acc"] + visit["accuracy"])):
+                n = min(50, visit["samples"] + 1)
+                # Precise fixes sharpen the centre of the place, vague ones never blur it.
+                share = 1 / n if p["acc"] <= visit["accuracy"] * 1.5 else 0
+                db.execute("UPDATE place_visits SET departed_at=?,samples=?,latitude=latitude+(?-latitude)*?,longitude=longitude+(?-longitude)*?,accuracy=? WHERE id=?",
+                           (at, n, p["lat"], share, p["lon"], share, min(visit["accuracy"], max(15, p["acc"])), visit["id"]))
+            elif p["acc"] <= 400:
+                trip_id = self._depart(db, user_id, visit, p, last)
+        elif distance_m(trip["start_latitude"], trip["start_longitude"], p["lat"], p["lon"]) <= self.LEAVE_RADIUS and db.execute("SELECT COUNT(*) FROM journey_points WHERE trip_id=?", (trip_id,)).fetchone()[0] <= 1:
+            # One single position far away and straight back again: nobody was there.
+            old = db.execute("SELECT id FROM place_visits WHERE user_id=? AND open=0 ORDER BY departed_at DESC LIMIT 1", (user_id,)).fetchone()
+            if old:
+                db.execute("DELETE FROM journey_points WHERE trip_id=?", (trip_id,)); db.execute("DELETE FROM trips WHERE id=?", (trip_id,))
+                db.execute("UPDATE place_visits SET open=1,departed_at=? WHERE id=?", (at, old["id"])); trip_id = None
+        if trip_id:
+            self._extend(db, trip_id, p, speed, events)
+        db.execute("INSERT OR IGNORE INTO journey_points VALUES(?,?,?,?,?,?,?)", (user_id, at, p["lat"], p["lon"], p["acc"], speed, trip_id))
+        if trip_id: self._maybe_arrive(db, user_id, trip_id, p["at"], events)
+        return 1
+
+    def _depart(self, db, user_id, visit, p, last):
+        stayed = (parse_iso(visit["departed_at"]) - parse_iso(visit["arrived_at"])).total_seconds()
+        previous = db.execute("SELECT * FROM trips WHERE user_id=? AND open=0 ORDER BY ended_at DESC LIMIT 1", (user_id,)).fetchone()
+        gap = (p["at"] - parse_iso(previous["ended_at"])).total_seconds() if previous else 1e9
+        if previous and stayed < self.STAY_SECONDS and gap < self.STAY_SECONDS + self.MERGE_SECONDS and previous["ended_at"] <= visit["arrived_at"]:
+            db.execute("DELETE FROM place_visits WHERE id=?", (visit["id"],))
+            db.execute("UPDATE trips SET open=1 WHERE id=?", (previous["id"],)); return previous["id"]
+        # The true start is the last moment at the place, unless nothing was measured for a long time.
+        left = max(parse_iso(visit["departed_at"]), p["at"] - dt.timedelta(minutes=10)) if last else p["at"]
+        db.execute("UPDATE place_visits SET open=0,departed_at=? WHERE id=?", (self._iso(left), visit["id"]))
+        trip_id = str(uuid.uuid4())
+        db.execute("INSERT INTO trips(id,user_id,mode,started_at,ended_at,distance_m,max_speed,start_latitude,start_longitude,end_latitude,end_longitude,start_name,open,votes,announced) VALUES(?,?,'walk',?,?,0,0,?,?,?,?,?,1,'{}',0)",
+                   (trip_id, user_id, self._iso(left), self._iso(left), visit["latitude"], visit["longitude"], visit["latitude"], visit["longitude"], visit["name"]))
+        return trip_id
+
+    def _extend(self, db, trip_id, p, speed, events):
+        trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+        step = distance_m(trip["end_latitude"], trip["end_longitude"], p["lat"], p["lon"])
+        votes = json.loads(trip["votes"])
+        if p["mode"]: votes[p["mode"]] = votes.get(p["mode"], 0) + 1
+        fast = votes.get("fast", 0) + (1 if speed is not None and speed > 9 and p["acc"] <= 200 else 0)
+        votes["fast"] = fast
+        ridden = votes.get("bike", 0)
+        mode = "car" if votes.get("car", 0) > ridden and (fast >= 1 or votes["car"] >= 3) or fast >= 3 and ridden < fast else "bike" if ridden > votes.get("walk", 0) else "walk"
+        top = max(trip["max_speed"], speed if speed is not None and p["acc"] <= 100 else 0)
+        db.execute("UPDATE trips SET mode=?,ended_at=?,distance_m=distance_m+?,max_speed=?,end_latitude=?,end_longitude=?,votes=? WHERE id=?",
+                   (mode, self._iso(p["at"]), step if step > min(60, p["acc"]) or (speed or 0) > 1 else 0, top, p["lat"], p["lon"], json.dumps(votes), trip_id))
+        fresh = (utc_now() - p["at"]).total_seconds() < 600
+        if mode == "car" and not trip["announced"] and trip["distance_m"] + step > 500:
+            db.execute("UPDATE trips SET announced=? WHERE id=?", (1 if fresh else 2, trip_id))
+            if fresh: events.append(("start", trip_id))
+
+    def _maybe_arrive(self, db, user_id, trip_id, now, events, silent=False):
+        """Ends the trip once every position of the last minutes lies at one place."""
+        rows = db.execute("SELECT * FROM journey_points WHERE trip_id=? ORDER BY at DESC LIMIT 200", (trip_id,)).fetchall()
+        if not rows: return
+        end, first = rows[0], None
+        for row in rows:
+            if distance_m(end["latitude"], end["longitude"], row["latitude"], row["longitude"]) > max(self.STAY_RADIUS, min(300, end["accuracy"])): break
+            first = row
+        since = parse_iso(first["at"])
+        if (now - since).total_seconds() < self.STAY_SECONDS: return
+        trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+        near = [r for r in rows if r["at"] >= first["at"]]
+        best = min(near, key=lambda r: r["accuracy"])
+        for row in near: db.execute("UPDATE journey_points SET trip_id=NULL WHERE user_id=? AND at=? AND at>?", (user_id, row["at"], first["at"]))
+        self._open_visit(db, user_id, best["latitude"], best["longitude"], best["accuracy"], since, max(parse_iso(end["at"]), since))
+        name = db.execute("SELECT name FROM place_visits WHERE user_id=? AND open=1", (user_id,)).fetchone()[0]
+        db.execute("UPDATE trips SET open=0,ended_at=?,end_latitude=?,end_longitude=?,end_name=? WHERE id=?", (self._iso(since), best["latitude"], best["longitude"], name, trip_id))
+        if trip["distance_m"] < 200:
+            # Only the measurement moved, nobody went anywhere: keep one continuous stay.
+            old = db.execute("SELECT * FROM place_visits WHERE user_id=? AND open=0 ORDER BY departed_at DESC LIMIT 1", (user_id,)).fetchone()
+            if old and distance_m(old["latitude"], old["longitude"], best["latitude"], best["longitude"]) < 200:
+                db.execute("DELETE FROM trips WHERE id=?", (trip_id,)); db.execute("DELETE FROM place_visits WHERE user_id=? AND open=1", (user_id,))
+                db.execute("UPDATE journey_points SET trip_id=NULL WHERE trip_id=?", (trip_id,))
+                db.execute("UPDATE place_visits SET open=1,departed_at=? WHERE id=?", (end["at"], old["id"])); return
+        # Without a connection the start may have come too late to be worth a message; the arrival still counts.
+        if trip["announced"] == 1 or trip["announced"] == 2 and (utc_now() - since).total_seconds() < 1800: events.append(("end", trip_id))
+
+    def tick(self):
+        """A phone that lies still sends nothing: close trips whose last position is old."""
+        now = utc_now(); found = []
+        with self.lock, self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for trip in db.execute("SELECT * FROM trips WHERE open=1").fetchall():
+                last = db.execute("SELECT MAX(at) FROM journey_points WHERE trip_id=?", (trip["id"],)).fetchone()[0]
+                if not last or (now - parse_iso(last)).total_seconds() < self.STAY_SECONDS + 60: continue
+                events = []; self._maybe_arrive(db, trip["user_id"], trip["id"], now, events); found.append((trip["user_id"], events))
+            db.execute("COMMIT")
+        for user_id, events in found: self._announce(user_id, events)
+
+    def cleanup(self):
+        for user in self.app.config["users"]:
+            limit = self._iso(utc_now() - dt.timedelta(days=self.settings(user["id"])["retention_days"]))
+            with self.lock, self.app.database.connect() as db:
+                db.execute("DELETE FROM journey_points WHERE user_id=? AND at<?", (user["id"], limit))
+                db.execute("DELETE FROM trips WHERE user_id=? AND open=0 AND ended_at<?", (user["id"], limit))
+                db.execute("DELETE FROM place_visits WHERE user_id=? AND open=0 AND departed_at<?", (user["id"], limit))
+
+    @staticmethod
+    def km(meters): return (f"{meters / 1000:.1f}".replace(".", ",") if meters < 100_000 else str(round(meters / 1000))) + " km"
+
+    def _announce(self, user_id, events):
+        if not events: return
+        name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+        for kind, trip_id in events:
+            with self.app.database.connect() as db: trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+            if not trip: continue
+            for target in self.app.partner_ids(user_id):
+                if not self.settings(target)["drive_alerts"]: continue
+                if kind == "start":
+                    origin = f" Losgefahren bei {trip['start_name']}." if trip["start_name"] else ""
+                    self.app.create_event(target, "drive_started", f"🚗 {name} ist mit dem Auto unterwegs", "Du kannst die Fahrt live auf der Karte verfolgen." + origin, {"trip_id": trip_id})
+                else:
+                    minutes = max(1, round((parse_iso(trip["ended_at"]) - parse_iso(trip["started_at"])).total_seconds() / 60))
+                    where = f" bei {trip['end_name']}" if trip["end_name"] else ""
+                    self.app.create_event(target, "drive_ended", f"🏁 {name} ist angekommen", f"Gut angekommen{where} · {self.km(trip['distance_m'])} in {minutes} Min.", {"trip_id": trip_id})
+
+    @staticmethod
+    def _thin(rows, limit):
+        if len(rows) <= limit: return rows
+        step = (len(rows) - 1) / (limit - 1)
+        return [rows[round(i * step)] for i in range(limit)]
+
+    def timeline(self, owner_id, start, end):
+        a, b = self._iso(start), self._iso(end)
+        with self.app.database.connect() as db:
+            visits = [dict(r) for r in db.execute("SELECT id,latitude,longitude,accuracy,name,arrived_at,departed_at,open FROM place_visits WHERE user_id=? AND departed_at>=? AND arrived_at<? ORDER BY arrived_at LIMIT 2000", (owner_id, a, b))]
+            trips = [dict(r) for r in db.execute("SELECT id,mode,started_at,ended_at,distance_m,max_speed,start_latitude,start_longitude,end_latitude,end_longitude,start_name,end_name,open FROM trips WHERE user_id=? AND ended_at>=? AND started_at<? ORDER BY started_at LIMIT 2000", (owner_id, a, b))]
+            budget = max(20, min(400, 12000 // max(1, len(trips))))
+            for trip in trips:
+                rows = db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at", (trip["id"],)).fetchall()
+                trip["track"] = [[round(r[0], 6), round(r[1], 6), round(r[2]), round(r[3], 1) if r[3] is not None else None, r[4]] for r in self._thin(rows, budget)]
+            now = iso_now()
+        for row in visits + trips: row["open"] = bool(row["open"])
+        for visit in visits:
+            # An open stay lasts until now, also while the phone lies still and sends nothing.
+            if visit["open"]: visit["departed_at"] = max(visit["departed_at"], now)
+        return {"user_id": owner_id, "visits": visits, "trips": trips}
+
+    def name(self, user_id, body):
+        """Names found by the map on the phone. Both people may name places for both."""
+        name = safe_text(body.get("name", ""), 120, allow_empty=False); identifier = safe_text(body.get("id", ""), 64, allow_empty=False)
+        with self.app.database.connect() as db:
+            visit = db.execute("SELECT * FROM place_visits WHERE id=?", (identifier,)).fetchone()
+            if not visit: raise APIError(404, "visit_missing", "Dieser Aufenthalt ist nicht mehr da.")
+            if visit["name"] and body.get("automatic") is True: return
+            db.execute("UPDATE place_visits SET name=? WHERE id=?", (name, identifier))
+            for column in ("start", "end"):
+                db.execute(f"UPDATE trips SET {column}_name=? WHERE user_id=? AND ABS({column}_latitude-?)<0.0009 AND ABS({column}_longitude-?)<0.0014", (name, visit["user_id"], visit["latitude"], visit["longitude"]))
+
+    def delete(self, user_id, start=None, end=None):
+        a, b = self._iso(start) if start else "", self._iso(end) if end else "9"
+        with self.lock, self.app.database.connect() as db:
+            db.execute("DELETE FROM journey_points WHERE user_id=? AND at>=? AND at<?", (user_id, a, b))
+            db.execute("DELETE FROM trips WHERE user_id=? AND started_at>=? AND started_at<?", (user_id, a, b))
+            db.execute("DELETE FROM place_visits WHERE user_id=? AND departed_at>=? AND arrived_at<?", (user_id, a, b))
+
+
+NOTE_KINDS = {"drawing", "photo", "signal"}
+NOTE_MAX_BYTES = 600 * 1024
+
+
+class LoveNotes:
+    """Drawings, pictures and signals that appear on the other iPhone's Home Screen."""
+    def __init__(self, app):
+        self.app = app
+
+    def token(self, user_id, purpose="widget"):
+        return hmac.new(self.app.config["security"]["server_secret"].encode(), f"love-note:{purpose}:{user_id}".encode(), hashlib.sha256).hexdigest()
+
+    def wire(self, row):
+        note = {k: row[k] for k in ("id", "sender_id", "target_id", "kind", "signal", "caption", "created_at", "seen_at")}
+        note["has_image"] = bool(row["size"])
+        note["sender_name"] = (self.app.user_by_id(row["sender_id"]) or {"display_name": "Schatzi"})["display_name"]
+        return note
+
+    COLUMNS = "id,sender_id,target_id,kind,signal,caption,created_at,seen_at,COALESCE(LENGTH(image),0) AS size"
+
+    def add(self, user_id, body):
+        partner = self.app.partner_ids(user_id)[0]
+        kind = body.get("kind")
+        if kind not in NOTE_KINDS: raise APIError(400, "invalid_note", "Diese Art von Gruß gibt es nicht.")
+        try: identifier = str(uuid.UUID(body.get("id") or str(uuid.uuid4()))).upper()
+        except (ValueError, TypeError, AttributeError): raise APIError(400, "invalid_id", "Ungültige Gruß-ID.")
+        signal = safe_text(body.get("signal", ""), 16, allow_empty=kind != "signal")
+        caption = safe_text(body.get("caption", ""), 140)
+        image = None
+        if kind != "signal":
+            try: image = base64.b64decode(body.get("image", ""), validate=True)
+            except (ValueError, TypeError): raise APIError(400, "invalid_image", "Das Bild ist ungültig.")
+            if len(image) > NOTE_MAX_BYTES: raise APIError(413, "image_too_large", "Das Bild ist zu groß.")
+            if not (image.startswith(b"\x89PNG\r\n\x1a\n") or image.startswith(b"\xff\xd8\xff")): raise APIError(400, "invalid_image", "Das Bild ist ungültig.")
+        with self.app.database.connect() as db:
+            old = db.execute("SELECT sender_id FROM love_notes WHERE id=?", (identifier,)).fetchone()
+            if old and old["sender_id"] != user_id: raise APIError(409, "note_conflict", "Dieser Gruß existiert bereits.")
+            if not old:
+                db.execute("INSERT INTO love_notes(id,sender_id,target_id,kind,signal,caption,image,created_at) VALUES(?,?,?,?,?,?,?,?)", (identifier, user_id, partner, kind, signal, caption, image, iso_now()))
+                # The newest hundred stay in the shared album.
+                db.execute("DELETE FROM love_notes WHERE sender_id=? AND id NOT IN (SELECT id FROM love_notes WHERE sender_id=? ORDER BY created_at DESC LIMIT 100)", (user_id, user_id))
+            row = db.execute(f"SELECT {self.COLUMNS} FROM love_notes WHERE id=?", (identifier,)).fetchone()
+        if not old:
+            name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+            title = {"drawing": f"🎨 {name} hat dir etwas gemalt", "photo": f"📸 {name} schickt dir ein Bild", "signal": f"{signal} von {name}"}[kind]
+            text = caption or {"drawing": "Schau auf dein Widget.", "photo": "Schau auf dein Widget.", "signal": "Ein kleines Zeichen, nur für dich."}[kind]
+            self.app.create_event(partner, "love_note", title, text, {"note_id": identifier})
+            self.push_widgets()
+        return self.wire(row)
+
+    def list(self, user_id):
+        with self.app.database.connect() as db:
+            return [self.wire(r) for r in db.execute(f"SELECT {self.COLUMNS} FROM love_notes WHERE sender_id=? OR target_id=? ORDER BY created_at DESC LIMIT 100", (user_id, user_id))]
+
+    def latest(self, user_id):
+        with self.app.database.connect() as db:
+            row = db.execute(f"SELECT {self.COLUMNS} FROM love_notes WHERE target_id=? ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
+        return self.wire(row) if row else None
+
+    def image(self, identifier, user_id=None):
+        with self.app.database.connect() as db:
+            row = db.execute("SELECT * FROM love_notes WHERE id=?", (identifier.upper(),)).fetchone()
+        if not row or not row["image"] or user_id and user_id not in {row["sender_id"], row["target_id"]}: raise APIError(404, "note_missing", "Dieses Bild ist nicht mehr da.")
+        return bytes(row["image"])
+
+    def delete(self, user_id, identifier):
+        with self.app.database.connect() as db:
+            if not db.execute("DELETE FROM love_notes WHERE id=? AND (sender_id=? OR target_id=?)", (identifier.upper(), user_id, user_id)).rowcount: raise APIError(404, "note_missing", "Dieser Gruß ist nicht mehr da.")
+            db.execute("UPDATE events SET read_at=? WHERE kind='love_note' AND UPPER(json_extract(payload,'$.note_id'))=? AND read_at IS NULL", (iso_now(), identifier.upper()))
+        self.push_widgets()
+
+    def seen(self, user_id):
+        with self.app.database.connect() as db: db.execute("UPDATE love_notes SET seen_at=? WHERE target_id=? AND seen_at IS NULL", (iso_now(), user_id))
+
+    def feed(self, user_id):
+        """Everything the Home Screen shows, readable by the widget itself without opening the app."""
+        partner = self.app.partner_ids(user_id)[0]
+        with self.app.database.connect() as db: presence = self.app.presences(db).get(partner) or {}
+        return {"partner_name": self.app.user_by_id(partner)["display_name"], "note": self.latest(user_id),
+                "battery_level": presence.get("battery_level"), "battery_state": presence.get("battery_state"), "low_power_mode": presence.get("low_power_mode"),
+                "network": network_label(presence), "motion": presence.get("motion"), "status": presence.get("status_message") or None, "focused": presence.get("focused"),
+                "updated_at": presence.get("updated_at"), "server_time": iso_now()}
+
+    def register(self, user_id, token, environment):
+        if environment not in {"sandbox", "production"} or not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F]{32,256}", token): raise APIError(400, "invalid_widget_token", "Ungültiger Widget-Token.")
+        with self.app.database.connect() as db:
+            db.execute("DELETE FROM widget_tokens WHERE user_id=? OR token=?", (user_id, token.lower()))
+            db.execute("INSERT INTO widget_tokens VALUES(?,?,?,?)", (user_id, token.lower(), environment, iso_now()))
+
+    def push_widgets(self):
+        """Asks iOS on both iPhones to redraw the RJ Love widgets."""
+        if not self.app.apns.enabled: return
+        with self.app.database.connect() as db: rows = [dict(r) for r in db.execute("SELECT * FROM widget_tokens")]
+        def work():
+            for row in rows:
+                status, reason = self.app.apns.deliver(row["user_id"], row["token"], row["environment"], {"aps": {"content-changed": True}},
+                    topic=APP_BUNDLE_ID + ".push-type.widgets", push_type="widgets", expiration=int(time.time()) + 3600)
+                if status == "410" or reason in {"BadDeviceToken", "Unregistered"}:
+                    with self.app.database.connect() as db: db.execute("DELETE FROM widget_tokens WHERE token=?", (row["token"],))
+        if rows: threading.Thread(target=work, daemon=True).start()
+
+
 class RJLoveApplication:
     def __init__(self, config: dict[str, Any], config_path: Path):
         self.config = config
         self.config_path = config_path
         self.walkie_condition = threading.Condition()
+        self.radio_condition = threading.Condition()
+        self.radio_notice_lock = threading.Lock()
+        self.radio_contacts: dict[str, float] = {}  # transmission -> last time the receiving iPhone asked for it
+        self.radio_discarded: set[str] = set()
+        self.presence_condition = threading.Condition()
         self.group_condition = threading.Condition()
         self.walkie_lock = threading.Lock()
         self.credentials_lock = threading.RLock()
@@ -1286,6 +1881,8 @@ class RJLoveApplication:
         self.push_limiter = LoginLimiter(120)
         self.notification_hub = NotificationHub(self)
         self.cinema = CinemaService(self)
+        self.journeys = JourneyService(self)
+        self.notes = LoveNotes(self)
         self.release_lock = threading.Lock()
         self._release_signature: tuple | None = None
         with contextlib.suppress(OSError):
@@ -1320,7 +1917,7 @@ class RJLoveApplication:
                 info = plistlib.loads(archive.read(candidates[0]))
         except (OSError, ValueError, KeyError, zipfile.BadZipFile, plistlib.InvalidFileException):
             return None
-        if not isinstance(info, dict) or info.get("CFBundleIdentifier") != "eu.rjuhas.rjlove":
+        if not isinstance(info, dict) or info.get("CFBundleIdentifier") not in {APP_BUNDLE_ID, LEGACY_BUNDLE_ID}:
             return None
         version = str(info.get("CFBundleShortVersionString", ""))
         build = str(info.get("CFBundleVersion", ""))
@@ -1515,15 +2112,15 @@ class RJLoveApplication:
                 except (OSError, ValueError):
                     self.push_setup_status = "push/credentials.json ist nicht lesbar."
                     return
+            # Versions before 10 stored the old bundle ID. Nothing else in the config changes.
+            if candidate.get("bundle_id") in {None, "", LEGACY_BUNDLE_ID} and not current.get("enabled"):
+                candidate["bundle_id"] = APP_BUNDLE_ID
             for field, env in (("team_id","RJ_APNS_TEAM_ID"),("key_id","RJ_APNS_KEY_ID"),("bundle_id","RJ_APNS_BUNDLE_ID"),("private_key_file","RJ_APNS_KEY_FILE")):
                 if os.environ.get(env):
                     candidate[field] = os.environ[env]
-            if not candidate.get("private_key_file"):
+            if not candidate.get("private_key_file") or not self.resolve_config_path(candidate["private_key_file"]).is_file():
                 keys = sorted({*folder.glob("AuthKey_*.p8"),*self.config_path.parent.glob("AuthKey_*.p8")})
-                if len(keys)>1:
-                    self.push_setup_status = "Mehrere Apple-Schlüssel gefunden. Den gewünschten Pfad in push/credentials.json angeben."
-                    return
-                if keys:
+                if keys:  # with several keys, verify() keeps the one Apple accepts
                     candidate["private_key_file"] = str(keys[0].resolve())
             key_path = self.resolve_config_path(candidate.get("private_key_file", ""))
             match = re.fullmatch(r"AuthKey_([A-Z0-9]{10})\.p8", key_path.name)
@@ -1542,6 +2139,7 @@ class RJLoveApplication:
             previous = dict(current)
             candidate["enabled"] = True
             self.config["apns"] = candidate
+            if candidate != previous: self.apns.check = None  # an old refusal says nothing about new details
             problems = self.apns.issues()
             try:
                 if problems:
@@ -1938,6 +2536,76 @@ class RJLoveApplication:
             )
         return token, expires.isoformat().replace("+00:00", "Z")
 
+    def live_location_until(self, user_id: str, db: sqlite3.Connection) -> str | None:
+        row = db.execute("SELECT expires_at FROM live_location WHERE user_id=? AND expires_at>?", (user_id, iso_now())).fetchone()
+        return row[0] if row else None
+
+    def push_radio(self, target_id: str, data: dict[str, Any]) -> None:
+        """Push-to-Talk wake for the partner's iPhone (topic <bundle>.voip-ptt)."""
+        if not self.apns.enabled:
+            return
+        with self.database.connect() as db:
+            member = db.execute("SELECT * FROM radio_members WHERE user_id=? AND token<>''", (target_id,)).fetchone()
+        if not member:
+            return
+        def work():
+            status, reason = self.apns.deliver(target_id, member["token"], member["environment"], {"aps": {}} | data,
+                topic=APP_BUNDLE_ID + ".voip-ptt", push_type="pushtotalk", expiration=0)
+            self.logger.info("Funk-Weckruf: %s %s", status or "keine Antwort", reason)
+            if status == "410" or reason in {"BadDeviceToken", "Unregistered"}:
+                with self.database.connect() as db:
+                    db.execute("UPDATE radio_members SET token='' WHERE user_id=? AND token=?", (target_id, member["token"]))
+        threading.Thread(target=work, daemon=True).start()
+
+    def notify_radio(self, target_id: str, sender_id: str, transmission: str, seconds: int | None = None) -> None:
+        """One notification per transmission that was not heard live, however it was detected."""
+        with self.radio_notice_lock:
+            with self.database.connect() as db:
+                if db.execute("SELECT 1 FROM events WHERE target_id=? AND kind='walkie_message' AND UPPER(json_extract(payload,'$.walkie_id'))=?", (target_id, transmission.upper())).fetchone():
+                    return
+            sender = (self.user_by_id(sender_id) or {"display_name": "Schatzi"})["display_name"]
+            text = f"{seconds} Sekunden für dich. Tippe, um es anzuhören." if seconds else "Du warst gerade nicht auf Empfang. Tippe und funk zurück."
+            self.create_event(target_id, "walkie_message", f"🎙️ {sender} hat dich angefunkt", text, {"walkie_id": transmission})
+
+    def watch_radio(self, transmission: str, sender_id: str, target_id: str, push: dict[str, Any] | None) -> None:
+        """Repeats an unanswered wake and reports a transmission that nobody heard."""
+        def work():
+            started = time.monotonic(); repeats = 0; quiet_since = None
+            while time.monotonic() - started < RADIO_MAX_SECONDS + 60:
+                time.sleep(1)
+                with self.database.connect() as db:
+                    row = db.execute("SELECT ended_at,heard_at FROM radio_transmissions WHERE id=?", (transmission,)).fetchone()
+                    talking = db.execute("SELECT 1 FROM radio_floor WHERE transmission_id=? AND expires_at>?", (transmission, iso_now())).fetchone()
+                if not row or row["heard_at"] or transmission in self.radio_discarded: return
+                contact = self.radio_contacts.get(transmission)
+                now = time.monotonic()
+                # iOS drops a wake that cannot be delivered at that very moment, so ask again while the voice is still fresh.
+                if push and contact is None and repeats < 2 and now - started >= RADIO_REPEAT_SECONDS * (repeats + 1):
+                    repeats += 1; self.push_radio(target_id, push)
+                if row["ended_at"] or not talking:
+                    quiet_since = quiet_since or now
+                    # Whoever is still loading or playing it gets time to finish.
+                    if now - max(quiet_since, contact or 0) >= RADIO_MISSED_SECONDS:
+                        with self.database.connect() as db:
+                            stored = db.execute("SELECT duration FROM walkie_messages WHERE UPPER(id)=? AND played_at IS NULL AND deleted_at IS NULL", (transmission,)).fetchone()
+                        self.notify_radio(target_id, sender_id, transmission, max(1, round(stored["duration"])) if stored else None)
+                        return
+                else: quiet_since = None
+        def guarded():
+            try: work()
+            except Exception: self.logger.debug("Funk-Überwachung beendet", exc_info=True)
+            finally: self.radio_contacts.pop(transmission, None); self.radio_discarded.discard(transmission)
+        threading.Thread(target=guarded, daemon=True).start()
+
+    def radio_label(self, user_id: str, partner_id: str) -> str | None:
+        """Radio state for the Live Activity; None while this person has live radio switched off."""
+        with self.database.connect() as db:
+            members = {r[0] for r in db.execute("SELECT user_id FROM radio_members")}
+            floor = db.execute("SELECT user_id FROM radio_floor WHERE id=1 AND expires_at>?", (iso_now(),)).fetchone()
+        if user_id not in members: return None
+        if floor: return "talking" if floor[0] == user_id else "listening"
+        return "ready" if partner_id in members else "alone"
+
     def push_live_updates(self) -> None:
         if not self.apns.enabled:
             return
@@ -1962,13 +2630,14 @@ class RJLoveApplication:
                              "myThoughts": snapshot["thoughts"].get(activity["user_id"], 0),
                              "partnerThoughts": snapshot["thoughts"].get(partner["id"], 0),
                              "status":presence.get("status_message"),
+                             "network":network_label(presence), "radio":self.radio_label(activity["user_id"], partner["id"]),
                              "quietUntil":(parse_iso(presence.get("dnd_until")).timestamp()-978307200) if parse_iso(presence.get("dnd_until")) else None}
                     payload = {"aps": {"timestamp": int(time.time()), "event": "update", "content-state": state,
                                        "relevance-score":100, "stale-date": int(updated.timestamp() if updated else 0) + 120}}
                     host = "api.push.apple.com" if activity["environment"] == "production" else "api.sandbox.push.apple.com"
                     command = ["curl", "--silent", "--show-error", "--http2", "--max-time", "15", "--output", "/dev/null", "--write-out", "%{http_code}",
                                "--header", "authorization: bearer " + bearer,
-                               "--header", "apns-topic: " + config.get("bundle_id", "eu.rjuhas.rjlove") + ".push-type.liveactivity",
+                               "--header", "apns-topic: " + (config.get("bundle_id") or APP_BUNDLE_ID) + ".push-type.liveactivity",
                                "--header", "apns-push-type: liveactivity", "--header", "apns-priority: 5", "--data-binary", "@-",
                                "https://" + host + "/3/device/" + activity["token"]]
                     result = subprocess.run(command, input=json_bytes(payload), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
@@ -2043,6 +2712,7 @@ class RJLoveApplication:
         payload: dict[str, Any] | None = None,
         *,
         db: sqlite3.Connection | None = None,
+        due: dt.datetime | None = None,
     ) -> dict[str, Any]:
         event = {
             "id": str(uuid.uuid4()),
@@ -2068,8 +2738,58 @@ class RJLoveApplication:
                 connection.close()
         # Exactly one primary external provider; no second RJ alert on polling.
         if kind not in {"wake_request", "record_photo_request"}:
-            self.notification_hub.enqueue(target_id, event, db=db)
+            self.notification_hub.enqueue(target_id, event, db=db, due=due)
         return event
+
+    def widget_path(self, user_id: str) -> str:
+        return self.notification_hub.public_url() + "/widget/" + user_id + "/" + self.notes.token(user_id)
+
+    def battery_changed(self, user_id: str, previous: dict[str, Any], current: dict[str, Any]) -> None:
+        """One sweet reminder each at 15, 10 and 5 percent per discharge, also from the background."""
+        new = current.get("battery_level")
+        if isinstance(new, bool) or not isinstance(new, (int, float)): return
+        charging = current.get("battery_state") in {"charging", "full"}
+        # The configured first threshold stays valid, the two urgent ones follow below it.
+        highest = max(1, min(50, int(self.config["notifications"].get("low_battery_threshold", 15))))
+        levels = sorted({highest, *(v for v in BATTERY_LEVELS if v < highest)}, reverse=True)
+        with self.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if charging or new > highest + 5: db.execute("DELETE FROM battery_alerts WHERE user_id=?", (user_id,))
+            reached = [] if charging else [v for v in levels if new <= v]
+            fresh = [v for v in reached if db.execute("INSERT OR IGNORE INTO battery_alerts VALUES(?,?,?)", (user_id, v, iso_now())).rowcount]
+            db.execute("COMMIT")
+        # Only the lowest newly reached step counts, so a jump never sends several.
+        if not fresh or min(fresh) != min(reached): return
+        name, value, index = (self.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"], int(new), levels.index(min(fresh))
+        if value <= 5: title, text = f"🥺 {name} ist gleich weg", f"Nur noch {value} % Akku. Sag schnell noch etwas Liebes, bevor das iPhone ausgeht."
+        elif index: title, text = f"🪫 {name} braucht dringend Strom", f"Nur noch {value} % Akku. Erinnere {name} ans Laden 💗"
+        else: title, text = f"🔋 {name} hat nur noch {value} % Akku", f"Erinnere {name} ans Laden, damit ihr euch nicht verliert 💗"
+        self.broadcast_event(user_id, "battery_low", title, text, {"battery_level": value})
+
+    def app_updated(self, user_id: str, previous: dict[str, Any], current: dict[str, Any]) -> None:
+        """When one iPhone runs a newer RJ Love, the other person learns about it once per version."""
+        mine = current.get("app_version")
+        if not isinstance(mine, str) or version_tuple(mine) == (0, 0, 0): return
+        with self.database.connect() as db:
+            for partner in self.partner_ids(user_id):
+                row = db.execute("SELECT payload FROM presence WHERE user_id=?", (partner,)).fetchone()
+                theirs = json.loads(row[0]).get("app_version") if row else None
+                if not isinstance(theirs, str): continue
+                target, version = (partner, mine) if version_tuple(mine) > version_tuple(theirs) else (user_id, theirs)
+                if version_tuple(mine) == version_tuple(theirs) or not db.execute("INSERT OR IGNORE INTO update_notices VALUES(?,?,?)", (target, version, iso_now())).rowcount: continue
+                other = self.user_by_id(user_id if target == partner else partner)["display_name"]
+                self.create_event(target, "app_update", f"✨ RJ Love {version} ist da", f"{other} hat die neue Version schon. Tippe hier und aktualisiere in TestFlight, damit ihr alles gemeinsam nutzen könnt.", {"version": version}, db=db)
+
+    def latest_app_version(self) -> str:
+        with self.database.connect() as db:
+            known = [json.loads(r[0]).get("app_version") for r in db.execute("SELECT payload FROM presence")]
+        return max((v for v in known if isinstance(v, str)), key=version_tuple, default="")
+
+    def radio_pause(self, user_id: str) -> dict[str, Any] | None:
+        with self.database.connect() as db: row = db.execute("SELECT payload FROM user_status WHERE user_id=?", (user_id,)).fetchone()
+        status = json.loads(row[0]) if row else {}
+        until = parse_iso(status.get("radio_pause_until"))
+        return {"until": status["radio_pause_until"], "message": status.get("radio_pause_message", "")} if until and until > utc_now() else None
 
     def broadcast_event(
         self,
@@ -2115,7 +2835,13 @@ class RJLoveApplication:
             reminders = [dict(r) for r in db.execute("SELECT id,owner_id,kind,payload,created_at,updated_at FROM records WHERE kind='reminder' AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200")]
         for row in commands + reminders:
             row["payload"] = json.loads(row["payload"])
+        self._mark_quiet_wakes(user_id, commands)
         return {"user_id": user_id, "sender_name": self.user_by_id(self.partner_ids(user_id)[0])["display_name"], "commands": commands, "reminders": reminders}
+
+    def _mark_quiet_wakes(self, user_id: str, commands: list[dict[str, Any]]) -> None:
+        """The iPhone plans wake calls itself; the receiver's quiet time counts there as well."""
+        for row in commands:
+            if row["kind"] == "wake" and self.notification_hub.quiet(user_id, parse_iso(row["due_at"]) or utc_now())["active"]: row["payload"]["quiet"] = True
 
     def command_deliveries(self, user_id: str) -> list[dict[str, Any]]:
         with self.database.connect() as db:
@@ -2452,18 +3178,24 @@ class RJLoveApplication:
         cards = ["question", "walkie", "shortcuts", "cinema", "homeKit", "eveningPlayer", "dailyJournal", "companion", "documents", "heart", "partner", "quickActions", "studio", "messenger", "history", "planner", "instant", "milestone", "health", "live", "delivery"]
         return {"dashboard": {"cards": [{"kind": k, "size": "large"} for k in cards], "theme": "rose", "title": "Euer kleines Wir.","shortcuts":default_shortcuts(),"tabs":default_tabs(),"layoutVersion":4,"actions":default_actions()}, "revision": 0}
 
+    @staticmethod
+    def presences(db: sqlite3.Connection) -> dict[str, Any]:
+        presences = {row["user_id"]: json.loads(row["payload"]) | {"updated_at": row["updated_at"]}
+                     for row in db.execute("SELECT * FROM presence")}
+        for row in db.execute("SELECT user_id,payload FROM user_status"):
+            status=json.loads(row["payload"])
+            if parse_iso(status.get("status_expires_at")) and parse_iso(status["status_expires_at"]) <= utc_now():
+                status["status_message"]=""
+            if not parse_iso(status.get("dnd_until")) or parse_iso(status["dnd_until"]) <= utc_now(): status["dnd_until"]=""
+            if (parse_iso(status.get("radio_pause_until")) or utc_now()) <= utc_now(): status.pop("radio_pause_until",None);status.pop("radio_pause_message",None)
+            presences.setdefault(row["user_id"],{}).update(status)
+        return presences
+
     def bootstrap(self, user_id: str, compact_media=False) -> dict[str, Any]:
         day = self.local_day()
         self.expire_photo_requests()
         with self.database.connect() as db:
-            presences = {row["user_id"]: json.loads(row["payload"]) | {"updated_at": row["updated_at"]}
-                         for row in db.execute("SELECT * FROM presence")}
-            for row in db.execute("SELECT user_id,payload FROM user_status"):
-                status=json.loads(row["payload"])
-                if parse_iso(status.get("status_expires_at")) and parse_iso(status["status_expires_at"]) <= utc_now():
-                    status["status_message"]=""
-                if not parse_iso(status.get("dnd_until")) or parse_iso(status["dnd_until"]) <= utc_now(): status["dnd_until"]=""
-                presences.setdefault(row["user_id"],{}).update(status)
+            presences = self.presences(db)
             thought_rows = db.execute("SELECT user_id,count FROM thoughts WHERE local_day=?", (day,)).fetchall()
             thoughts = {row["user_id"]: int(row["count"]) for row in thought_rows}
             record_rows = db.execute(
@@ -2510,6 +3242,7 @@ class RJLoveApplication:
         ]
         user = self.user_by_id(user_id)
         assert user is not None
+        self._mark_quiet_wakes(user_id, commands)
         return {
             "server_time": iso_now(),
             "local_day": day,
@@ -2534,8 +3267,12 @@ class RJLoveApplication:
             "daily_question": self.daily_question(user_id, day),
             "features": {
                 "audio_studio_enabled": True,
-                "radio_enabled": False,
-                "radio_background_push_configured": False,
+                "radio_enabled": True,
+                "live_location_enabled": True,
+                "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "latest_app_version": self.latest_app_version(),
+                "widget_url": self.widget_path(user_id),
+                "radio_background_push_configured": self.apns.enabled,
                 "apns_enabled": self.apns.enabled,
                 "low_battery_threshold": int(self.config["notifications"].get("low_battery_threshold", 15)),
                 "max_request_mb": int(self.config["server"].get("max_request_mb", 10)),
@@ -2611,6 +3348,8 @@ class RJLoveApplication:
         self.cleanup_assets()
         with contextlib.suppress(Exception):
             self.expire_photo_requests()
+        with contextlib.suppress(Exception):
+            self.journeys.cleanup()
         now = utc_now()
         old_events = now - dt.timedelta(days=30)
         old_commands = now - dt.timedelta(days=14)
@@ -2620,6 +3359,8 @@ class RJLoveApplication:
             db.execute("DELETE FROM push_deliveries WHERE created_at<?", ((now-dt.timedelta(days=7)).isoformat(),))
             db.execute("DELETE FROM radio_events WHERE created_at<?", ((now - dt.timedelta(minutes=10)).isoformat().replace("+00:00", "Z"),))
             db.execute("DELETE FROM radio_floor WHERE expires_at<?", (iso_now(),))
+            db.execute("DELETE FROM radio_transmissions WHERE julianday(started_at)<julianday(?)", ((now - dt.timedelta(days=1)).isoformat(),))
+            db.execute("DELETE FROM live_location WHERE expires_at<?", (iso_now(),))
             db.execute("DELETE FROM sessions WHERE expires_at < ?", (now.isoformat(),))
             db.execute("DELETE FROM media_tickets WHERE expires_at<? OR session_hash NOT IN (SELECT token_hash FROM sessions)",(iso_now(),))
             db.execute("DELETE FROM nearby WHERE expires_at < ?", (iso_now(),))
@@ -2630,8 +3371,11 @@ class RJLoveApplication:
     def _cleanup_loop(self) -> None:
         while not self._cleanup_stop.wait(60):
             with contextlib.suppress(Exception):
+                if hasattr(self, "journeys"): self.journeys.tick()
+            with contextlib.suppress(Exception):
                 self.cleanup()
                 self.configure_push_automatically()
+                if self.apns.live_checks and self.apns.enabled and not (self.apns.check or {}).get("ok"): self.apns.verify()
 
     def close(self) -> None:
         self.cinema.bridge_stop.set()
@@ -3332,6 +4076,15 @@ class CinemaService:
             except (BrokenPipeError,ConnectionResetError):pass
 
 
+
+class BodyReader:
+    """The connection as the handler reads it, counting how much of a request was taken."""
+    def __init__(self, raw): self.raw, self.taken = raw, 0
+    def read(self, *size):
+        data = self.raw.read(*size); self.taken += len(data); return data
+    def __getattr__(self, name): return getattr(self.raw, name)
+
+
 class RJLoveRequestHandler(BaseHTTPRequestHandler):
     server_version = f"RJLoveServer/{APP_VERSION}"
     protocol_version = "HTTP/1.1"
@@ -3381,7 +4134,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             encoded = gzip.compress(encoded, compresslevel=5, mtime=0)
             compressed = True
         self.send_response(int(status))
-        if int(status) == 426:
+        # A refused upload may still have its body on the wire. Closing keeps it from being read as the next request.
+        if int(status) == 426 or (int(status) >= 400 and self.command not in {"GET", "HEAD"}):
             self.close_connection = True
             self.send_header("Connection", "close")
         if int(status)==416 and hasattr(self,"_range_total"):self.send_header("Content-Range",f"bytes */{self._range_total}")
@@ -3394,14 +4148,30 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.end_headers()
-        if self.command!="HEAD":self.wfile.write(encoded)
+        try:
+            self.end_headers()
+            if self.command!="HEAD":self.wfile.write(encoded)
+        except (BrokenPipeError,ConnectionResetError):self.close_connection=True  # the iPhone hung up first
 
     def send_empty(self, status: int | HTTPStatus = HTTPStatus.NO_CONTENT) -> None:
         self.send_response(int(status))
         self.send_header("Content-Length", "0")
         self.send_header("Cache-Control", "no-store")
-        self.end_headers()
+        try:self.end_headers()
+        except (BrokenPipeError,ConnectionResetError):self.close_connection=True
+
+    def setup(self) -> None:
+        super().setup(); self.rfile = BodyReader(self.rfile)
+
+    def handle_one_request(self) -> None:
+        """An unread body would be taken for the beginning of the next request on the same connection."""
+        self.headers, self.rfile.taken = None, 0
+        super().handle_one_request()
+        if self.headers is None or self.close_connection: return
+        try: left = int(self.headers.get("Content-Length") or 0) - self.rfile.taken
+        except ValueError: left = 1 << 30
+        if left > 65536: self.close_connection = True
+        elif left > 0: self.rfile.read(left)
 
     def read_json(self) -> dict[str, Any]:
         raw_length = self.headers.get("Content-Length", "0")
@@ -3542,6 +4312,25 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                         raise APIError(404, "not_found", "Keine kleine Bildvorschau vorhanden.")
                     raw = self.app.media_path(asset["path"]).read_bytes(); mime = asset["mime_type"]
             self.push_bytes(raw, mime); return True
+        if len(parts) >= 4 and parts[0] == "widget":
+            # The address itself is the secret: widgets cannot sign in, they only see this one small feed.
+            user_id, token = parts[1:3]
+            if not self.app.user_by_id(user_id) or not hmac.compare_digest(self.app.notes.token(user_id).encode(), token.encode()):
+                raise APIError(404, "not_found", "Nicht gefunden.")
+            if parts[3:] == ["feed"] and self.command == "GET":
+                self.send_json(200, self.app.notes.feed(user_id)); return True
+            if len(parts) == 5 and parts[3] == "image" and self.command == "GET":
+                raw = self.app.notes.image(parts[4], user_id)
+                self.push_bytes(raw, "image/png" if raw.startswith(b"\x89PNG") else "image/jpeg"); return True
+            if parts[3:] == ["token"] and self.command == "POST":
+                body = self.read_json(); self.app.notes.register(user_id, body.get("token"), body.get("environment", "production")); self.send_empty(); return True
+            if parts[3:] == ["signal"] and self.command == "POST":
+                self.app.push_limiter.check("signal:" + user_id); self.app.push_limiter.fail("signal:" + user_id)
+                body = self.read_json(); self.send_json(201, self.app.notes.add(user_id, {"kind": "signal", "signal": body.get("signal"), "id": body.get("id")})); return True
+            if parts[3:] == ["heart"] and self.command == "POST":
+                self.app.push_limiter.check("signal:" + user_id); self.app.push_limiter.fail("signal:" + user_id)
+                self._thought(user_id); return True
+            raise APIError(404, "not_found", "Nicht gefunden.")
         if len(parts) == 2 and parts[0] == "push-ack":
             job_id = parts[1]
             with self.app.database.connect() as db:
@@ -3677,11 +4466,19 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if path == "/v1/notifications/settings":
                 self.send_json(200, self.app.notification_hub.status(self.current_user())); return
             if path.startswith("/v1/radio/"):
-                raise APIError(410,"removed","Walkie-Talkie wurde durch den Messenger ersetzt.")
+                self._radio_get(self.current_user(), path, query); return
             if self._media_get(path,parts,query): return
             if path == "/health":
                 self.send_json(HTTPStatus.OK, {"status": "ok", "time": iso_now(), **compatibility_info()})
                 return
+            if path == "/v1/journey":
+                self._journey_get(self.current_user(),query);return
+            if path == "/v1/love-notes":
+                self.send_json(200,{"notes":self.app.notes.list(self.current_user())});return
+            if len(parts)==4 and parts[:2]==["v1","love-notes"] and parts[3]=="image":
+                raw=self.app.notes.image(parts[2],self.current_user());self.push_bytes(raw,"image/png" if raw.startswith(b"\x89PNG") else "image/jpeg");return
+            if path == "/v1/presence/partner":
+                self._partner_presence(self.current_user(), query);return
             if path == "/v1/walkie":
                 self._walkie_list(self.current_user(), query);return
             if path == "/v1/group":
@@ -3753,6 +4550,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             raise APIError(HTTPStatus.NOT_FOUND, "not_found", "Route nicht gefunden.")
         except APIError as exc:
             self.send_json(exc.status, {"error": exc.code, "message": exc.message, **({"compatibility": compatibility_info()} if exc.status == 426 else {})})
+        except (BrokenPipeError,ConnectionResetError):self.close_connection=True
         except Exception:
             request_id = secrets.token_hex(6)
             self.app.logger.exception("Unhandled GET error %s", request_id)
@@ -3820,6 +4618,22 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/v1/presence/location":
                 self._presence_location(user_id);return
+            if path == "/v1/presence/refresh":
+                self.read_json();self._profile_refresh(user_id);return
+            if path == "/v1/journey/settings":
+                self.send_json(200,self.app.journeys.save_settings(user_id,self.read_json()));return
+            if path == "/v1/journey/name":
+                self.app.journeys.name(user_id,self.read_json());self.send_empty();return
+            if path == "/v1/journey/delete":
+                body=self.read_json();start,end=parse_iso(body.get("from")),parse_iso(body.get("to"))
+                if body.get("all") is not True and (start is None or end is None or end<=start):raise APIError(400,"invalid_range","Zeitraum ungültig.")
+                self.app.journeys.delete(user_id,None if body.get("all") is True else start,None if body.get("all") is True else end);self.send_empty();return
+            if path == "/v1/love-notes":
+                self.send_json(201,self.app.notes.add(user_id,self.read_json()));return
+            if path == "/v1/love-notes/seen":
+                self.read_json();self.app.notes.seen(user_id);self.send_empty();return
+            if path == "/v1/live-location":
+                self._live_location(user_id, self.read_json());return
             if path == "/v1/walkie":
                 self._walkie_send(user_id);return
             if len(parts)==4 and parts[:2]==["v1","walkie"] and parts[3]=="played":
@@ -3857,8 +4671,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             elif len(parts) == 4 and parts[:2] == ["v1", "commands"] and parts[3] == "receipt":
                 self._command_receipt(user_id, parts[2])
             elif path.startswith("/v1/radio/"):
-                self.read_json()
-                raise APIError(410,"removed","Walkie-Talkie wurde entfernt.")
+                self._radio_post(user_id, path, self.read_json())
             elif path == "/v1/farts":
                 self._upload_fart(user_id)
             elif len(parts) == 4 and parts[:2] == ["v1", "farts"] and parts[3] == "edit":
@@ -3924,6 +4737,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 raise APIError(HTTPStatus.NOT_FOUND, "not_found", "Route nicht gefunden.")
         except APIError as exc:
             self.send_json(exc.status, {"error": exc.code, "message": exc.message, **({"compatibility": compatibility_info()} if exc.status == 426 else {})})
+        except (BrokenPipeError,ConnectionResetError):self.close_connection=True
         except Exception:
             request_id = secrets.token_hex(6)
             self.app.logger.exception("Unhandled POST error %s", request_id)
@@ -3933,6 +4747,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         try:
             _, parts, _ = self.route()
             user_id = self.current_user()
+            if len(parts)==3 and parts[:2]==["v1","love-notes"]:
+                self.app.notes.delete(user_id,parts[2]);self.send_empty();return
             if len(parts)==4 and parts[:2]==["v1","documents"]:
                 self.app.delete_document(user_id,parts[2],parts[3]);self.send_empty();return
             if len(parts)==5 and parts[:2]==["v1","farts"] and parts[3]=="comments":
@@ -3981,6 +4797,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 raise APIError(HTTPStatus.NOT_FOUND, "not_found", "Route nicht gefunden.")
         except APIError as exc:
             self.send_json(exc.status, {"error": exc.code, "message": exc.message, **({"compatibility": compatibility_info()} if exc.status == 426 else {})})
+        except (BrokenPipeError,ConnectionResetError):self.close_connection=True
         except Exception:
             request_id = secrets.token_hex(6)
             self.app.logger.exception("Unhandled DELETE error %s", request_id)
@@ -4024,7 +4841,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     host=self.headers.get("Host","")
                     if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+",host): raise APIError(400,"invalid_host","Serveradresse ungültig.")
                     base=("https" if self.app.config.get("tls",{}).get("enabled") else "http")+"://"+host
-                self.send_json(200,{"name":"Robin & Raphaela · RJ Love","identifier":"eu.rjuhas.rjlove.source","apps":[{"name":"RJ Love","bundleIdentifier":"eu.rjuhas.rjlove","developerName":"Robin & Raphaela","subtitle":"Unser privater Lieblingsort","localizedDescription":"Messenger, Momente und Duftstudio für uns zwei.","iconURL":base+"/updates/"+parts[1]+"/icon.png","versions":[{"version":release["version"],"buildVersion":release["build"],"date":release["created_at"],"downloadURL":base+"/updates/"+parts[1]+"/latest.ipa","size":self._asset_row(release["asset_id"])["size_bytes"],"minOSVersion":"26.1"}]}]});return True
+                self.send_json(200,{"name":"RJ Love","identifier":"de.rj.love.source","apps":[{"name":"RJ Love","bundleIdentifier":APP_BUNDLE_ID,"developerName":"RJ Love","subtitle":"Unser privater Lieblingsort","localizedDescription":"Messenger, Momente und Duftstudio für uns zwei.","iconURL":base+"/updates/"+parts[1]+"/icon.png","versions":[{"version":release["version"],"buildVersion":release["build"],"date":release["created_at"],"downloadURL":base+"/updates/"+parts[1]+"/latest.ipa","size":self._asset_row(release["asset_id"])["size_bytes"],"minOSVersion":"26.1"}]}]});return True
             raise APIError(404,"not_found","Update-Datei fehlt.")
         if path=="/v1/journal":
             self.current_user()
@@ -4219,7 +5036,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     candidates=[n for n in z.namelist() if n.startswith("Payload/") and n.count("/")==2 and n.endswith(".app/Info.plist")]
                     if len(candidates)!=1 or z.getinfo(candidates[0]).file_size>200000:raise ValueError()
                     info=plistlib.loads(z.read(candidates[0]))
-                    if info.get("CFBundleIdentifier")!="eu.rjuhas.rjlove":raise ValueError()
+                    if info.get("CFBundleIdentifier") not in {APP_BUNDLE_ID,LEGACY_BUNDLE_ID}:raise ValueError()
                     version=str(info["CFBundleShortVersionString"]);build=str(info["CFBundleVersion"])
                     if not re.fullmatch(r"\d+\.\d+\.\d+",version) or len(build)>20:raise ValueError()
             except (ValueError,KeyError,zipfile.BadZipFile,plistlib.InvalidFileException):raise APIError(400,"invalid_ipa","Keine gültige RJ-Love-IPA.")
@@ -4339,7 +5156,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         """Background location: merges position, battery and app state into the last full presence,
         so a short background wake never erases Health or status values."""
         body=self.read_json()
-        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion"}
+        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version"}
         update={k:v for k,v in body.items() if k in allowed}
         try:
             latitude=float(update["latitude"]);longitude=float(update["longitude"])
@@ -4352,19 +5169,257 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if "battery_level" in update and (isinstance(update["battery_level"],bool) or not isinstance(update["battery_level"],int) or not 0<=update["battery_level"]<=100):update.pop("battery_level")
         if update.get("app_state") not in {"foreground","background"}:update["app_state"]="background"
         if "motion" in update:update["motion"]=safe_text(str(update["motion"]),40)
+        if "network_type" in update and update["network_type"] not in {"wifi","cellular","ethernet","other","offline"}:update.pop("network_type")
+        if "network_detail" in update and update["network_detail"] not in NETWORK_DETAILS:update.pop("network_detail")
+        if "permissions" in update:update["permissions"]=clean_permissions(update["permissions"])
+        if "focused" in update and not isinstance(update["focused"],bool):update.pop("focused")
+        if version_tuple(update.get("app_version",""))==(0,0,0):update.pop("app_version",None)
+        points=body.get("points") if isinstance(body.get("points"),list) else []
+        points=[v for v in points[:400] if isinstance(v,dict)]
         now=iso_now()
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row=db.execute("SELECT payload FROM presence WHERE user_id=?",(user_id,)).fetchone()
             merged=json.loads(row["payload"]) if row else {}
+            before=dict(merged)
             if merged.get("location_sharing") is False and row:
                 db.execute("COMMIT");self.send_json(200,{"updated_at":now,"ignored":True});return
+            if "network_type" in update:merged.pop("network_detail",None)  # never keep "5G" after a change to Wi-Fi
             merged.update(update);merged["location_sharing"]=True;merged["reported_at"]=now
-            self.app.record_activity(user_id,"background","Standort im Hintergrund",db=db)
+            if update["app_state"]=="background":self.app.record_activity(user_id,"background","Standort im Hintergrund",db=db)
             db.execute("INSERT INTO presence(user_id,payload,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",(user_id,json.dumps(merged,ensure_ascii=False),now))
             db.execute("COMMIT")
+            live=self.app.live_location_until(user_id,db)
+        with self.app.presence_condition:self.app.presence_condition.notify_all()
+        self._after_presence(user_id,before,merged,points+[update])
         self.app.push_live_updates()
-        self.send_json(200,{"updated_at":now})
+        self.send_json(200,{"updated_at":now,"live_until":live})
+
+    def _after_presence(self,user_id,before,merged,points):
+        """Follow-ups that must never make the phone repeat its report."""
+        for step in (lambda:self.app.journeys.add(user_id,points),lambda:self.app.battery_changed(user_id,before,merged),lambda:self.app.app_updated(user_id,before,merged)):
+            try:step()
+            except Exception:self.app.logger.exception("Folgemeldung konnte nicht verarbeitet werden")
+
+    def _profile_refresh(self,user_id):
+        """Wakes the partner's iPhone once for a complete fresh report."""
+        partner=self._partner(user_id);clock=time.monotonic()
+        with self.app.live_push_lock:
+            due=clock-self.app.last_live_push.get("profile-"+partner,-1000)>=PROFILE_REFRESH_SECONDS
+            if due:self.app.last_live_push["profile-"+partner]=clock
+        if due:self.app.apns.background(partner,{"rj_event_kind":"profile_refresh"})
+        with self.app.database.connect() as db:row=db.execute("SELECT updated_at FROM presence WHERE user_id=?",(partner,)).fetchone()
+        self.send_json(200,{"asked":due,"cursor":row[0] if row else None,"reachable":self.app.apns.enabled})
+
+    def _journey_get(self,user_id,query):
+        owner=query.get("user",[user_id])[0]
+        if self.app.user_by_id(owner) is None:raise APIError(404,"user_missing","Dieses Konto gibt es nicht.")
+        end=parse_iso(query.get("to",[None])[0]) or utc_now()+dt.timedelta(minutes=1);start=parse_iso(query.get("from",[None])[0]) or end-dt.timedelta(days=7)
+        if not dt.timedelta(0)<end-start<=dt.timedelta(days=370):raise APIError(400,"invalid_range","Zeitraum ungültig.")
+        shares=self.app.journeys.settings(owner)["enabled"]
+        value=self.app.journeys.timeline(owner,start,end) if shares or owner==user_id else {"user_id":owner,"visits":[],"trips":[]}
+        self.send_json(200,value|{"shared":shares,"settings":self.app.journeys.settings(user_id)})
+
+    @staticmethod
+    def _wait_seconds(query):
+        try: return min(WALKIE_WAIT_SECONDS, max(0, int(query.get("wait", ["0"])[0])))
+        except (TypeError, ValueError): return 0
+
+    def _partner(self, user_id):
+        partners = self.app.partner_ids(user_id)
+        if not partners: raise APIError(400, "no_partner", "Kein Gegenüber verbunden.")
+        return partners[0]
+
+    def _live_location(self, user_id, body):
+        """Watch the partner live for ten minutes, or ask for one fresh position with "once".
+        Only works while they share their location."""
+        partner = self._partner(user_id)
+        if body.get("nudge") is True:
+            clock = time.monotonic()
+            with self.app.live_push_lock:
+                if clock - self.app.last_live_push.get("nudge-" + partner, -LOCATION_NUDGE_SECONDS) < LOCATION_NUDGE_SECONDS:
+                    raise APIError(429, "nudge_too_soon", "Du hast gerade erst gefragt. In ein paar Minuten geht es wieder.")
+                self.app.last_live_push["nudge-" + partner] = clock
+            name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+            self.app.create_event(partner, "location_nudge", f"📍 {name} möchte wissen, wo du bist", "Tippe kurz hier, dann wird dein Standort aktualisiert.", {})
+            self.send_json(200, {"active": False, "expires_at": None}); return
+        if type(body.get("active")) is not bool: raise APIError(400, "invalid_live", "Live-Anfrage ungültig.")
+        if not body["active"]:
+            with self.app.database.connect() as db:
+                db.execute("DELETE FROM live_location WHERE user_id=? AND watcher_id=?", (partner, user_id))
+            self.send_json(200, {"active": False, "expires_at": None}); return
+        once = body.get("once") is True
+        with self.app.database.connect() as db:
+            row = db.execute("SELECT payload FROM presence WHERE user_id=?", (partner,)).fetchone()
+            shared = json.loads(row[0]) if row else {}
+            if shared.get("location_sharing") is not True:
+                raise APIError(409, "location_not_shared", "Dein Gegenüber teilt den Standort gerade nicht.")
+            running = self.app.live_location_until(partner, db)
+            expires = (utc_now() + dt.timedelta(seconds=LOCATE_SECONDS if once else LIVE_LOCATION_SECONDS)).isoformat().replace("+00:00", "Z")
+            if once and running: expires = max(running, expires)  # never shortens a running live view
+            db.execute("INSERT INTO live_location VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET watcher_id=excluded.watcher_id,expires_at=excluded.expires_at", (partner, user_id, expires))
+        # iOS may drop a silent wake, so ask again while nothing new arrives. Never more than every 30 seconds.
+        seen = parse_iso(shared.get("location_timestamp"))
+        fresh = seen is not None and (utc_now() - seen).total_seconds() < 20
+        clock = time.monotonic()
+        with self.app.live_push_lock:
+            due = clock - self.app.last_live_push.get("locate-" + partner, -1000) >= 30
+            wake = not running or ((once or not fresh) and due)
+            if wake: self.app.last_live_push["locate-" + partner] = clock
+        if wake:
+            self.app.apns.background(partner, {"rj_event_kind": "live_location", "rj_live_until": expires})
+        self.send_json(200, {"active": True, "expires_at": expires})
+
+    def _partner_presence(self, user_id, query):
+        partner = self._partner(user_id)
+        after = query.get("after", [None])[0]
+        deadline = time.monotonic() + self._wait_seconds(query)
+        while True:
+            with self.app.presence_condition:
+                with self.app.database.connect() as db:
+                    row = db.execute("SELECT payload,updated_at FROM presence WHERE user_id=?", (partner,)).fetchone()
+                    live = self.app.live_location_until(partner, db)
+                remaining = deadline - time.monotonic()
+                if not after or (row and row["updated_at"] != after) or remaining <= 0: break
+                self.app.presence_condition.wait(min(5, remaining))
+        with self.app.database.connect() as db:
+            presence = self.app.presences(db).get(partner)
+        self.send_json(200, {"presence": presence, "cursor": row["updated_at"] if row else None, "live_until": live})
+
+    @staticmethod
+    def _radio_id(value):
+        try: return str(uuid.UUID(value)).upper()
+        except (ValueError, TypeError, AttributeError): raise APIError(400, "invalid_id", "Ungültige Funk-ID.")
+
+    def _radio_state(self, user_id):
+        partner = self._partner(user_id)
+        with self.app.database.connect() as db:
+            members = {r["user_id"]: r for r in db.execute("SELECT * FROM radio_members")}
+            floor = db.execute("SELECT * FROM radio_floor WHERE id=1 AND expires_at>?", (iso_now(),)).fetchone()
+            volumes = {r["user_id"]: r for r in db.execute("SELECT * FROM radio_volumes")}
+        own, theirs = self.app.radio_pause(user_id), self.app.radio_pause(partner)
+        # A token Apple rejected cannot wake anybody: the iPhone has to register again.
+        reachable = {key for key, row in members.items() if row["token"]}
+        return {"joined": user_id in reachable, "partner_joined": partner in reachable, "push_ready": self.app.apns.enabled,
+                "partner_quiet": self.app.notification_hub.quiet(partner)["active"],
+                "volume": volumes[user_id]["level"] if user_id in volumes else None, "partner_volume": volumes[partner]["level"] if partner in volumes else None,
+                "partner_volume_locked": bool(partner in volumes and volumes[partner]["locked"]),
+                "pause_until": (own or {}).get("until"), "partner_pause_until": (theirs or {}).get("until"), "partner_pause_message": (theirs or {}).get("message"),
+                "speaker_id": floor["user_id"] if floor else None, "transmission_id": floor["transmission_id"] if floor else None}
+
+    def _radio_get(self, user_id, path, query):
+        if path == "/v1/radio/state":
+            self.send_json(200, self._radio_state(user_id)); return
+        if path != "/v1/radio/stream": raise APIError(404, "not_found", "Route nicht gefunden.")
+        transmission = self._radio_id(query.get("transmission", [""])[0])
+        try: after = max(-1, int(query.get("after", ["-1"])[0]))
+        except ValueError: raise APIError(400, "invalid_after", "Funkposition ungültig.")
+        deadline = time.monotonic() + self._wait_seconds(query)
+        while True:
+            with self.app.radio_condition:
+                with self.app.database.connect() as db:
+                    row = db.execute("SELECT * FROM radio_transmissions WHERE id=?", (transmission,)).fetchone()
+                    if not row: raise APIError(404, "radio_missing", "Diese Übertragung gibt es nicht mehr.")
+                    if user_id not in {row["target_id"], row["sender_id"]}: raise APIError(403, "not_recipient", "Diese Übertragung ist nicht für dich.")
+                    if user_id == row["target_id"]: self.app.radio_contacts[transmission] = time.monotonic()
+                    chunks = [{"index": r["chunk_index"], "audio": base64.b64encode(r["audio"]).decode()} for r in db.execute("SELECT chunk_index,audio FROM radio_events WHERE transmission_id=? AND chunk_index>? ORDER BY chunk_index LIMIT 40", (transmission, after))]
+                    last = db.execute("SELECT MAX(chunk_index) FROM radio_events WHERE transmission_id=?", (transmission,)).fetchone()[0]
+                    talking = db.execute("SELECT 1 FROM radio_floor WHERE transmission_id=? AND expires_at>?", (transmission, iso_now())).fetchone()
+                # A sender that vanished without "end" counts as finished once the floor expires.
+                ended = bool(row["ended_at"]) or not talking
+                reached = (chunks[-1]["index"] if chunks else after) >= (-1 if last is None else last)
+                remaining = deadline - time.monotonic()
+                if chunks or ended or remaining <= 0: break
+                self.app.radio_condition.wait(min(1, remaining))
+        self.send_json(200, {"chunks": chunks, "ended": ended and reached})
+
+    def _radio_post(self, user_id, path, body):
+        partner = self._partner(user_id)
+        if path == "/v1/radio/join":
+            token = safe_text(body.get("token", ""), 256).lower()
+            environment = body.get("environment", "production")
+            if environment not in {"sandbox", "production"} or (token and not re.fullmatch(r"[0-9a-f]{32,256}", token)):
+                raise APIError(400, "invalid_radio_token", "Der Funk-Token ist ungültig.")
+            with self.app.database.connect() as db:
+                db.execute("INSERT INTO radio_members VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token=CASE WHEN excluded.token='' THEN radio_members.token ELSE excluded.token END,environment=excluded.environment,updated_at=excluded.updated_at", (user_id, token, environment, iso_now()))
+            self.send_json(200, self._radio_state(user_id)); return
+        if path == "/v1/radio/volume":
+            own = "own" in body
+            level = body.get("own" if own else "level")
+            if isinstance(level, bool) or not isinstance(level, (int, float)) or not math.isfinite(level) or not 0.1 <= level <= 1:
+                raise APIError(400, "invalid_volume", "Lautstärke ungültig.")
+            with self.app.database.connect() as db:
+                if own:
+                    db.execute("INSERT INTO radio_volumes VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET level=excluded.level,locked=excluded.locked,updated_at=excluded.updated_at", (user_id, float(level), int(body.get("locked") is True), iso_now()))
+                elif db.execute("SELECT 1 FROM radio_volumes WHERE user_id=? AND locked=1", (partner,)).fetchone():
+                    raise APIError(409, "volume_locked", "Dein Lieblingsmensch stellt die Funk-Lautstärke lieber selbst ein.")
+                else:
+                    db.execute("INSERT INTO radio_volumes VALUES(?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET level=excluded.level,updated_at=excluded.updated_at", (partner, float(level), iso_now()))
+            self.send_json(200, self._radio_state(user_id)); return
+        if path == "/v1/radio/leave":
+            with self.app.database.connect() as db:
+                db.execute("DELETE FROM radio_members WHERE user_id=?", (user_id,))
+                db.execute("DELETE FROM radio_floor WHERE user_id=?", (user_id,))
+            self.send_json(200, self._radio_state(user_id)); return
+        if path not in {"/v1/radio/begin", "/v1/radio/audio", "/v1/radio/end", "/v1/radio/heard"}:
+            raise APIError(404, "not_found", "Route nicht gefunden.")
+        transmission = self._radio_id(body.get("transmission_id"))
+        expires = (utc_now() + dt.timedelta(seconds=RADIO_FLOOR_SECONDS)).isoformat().replace("+00:00", "Z")
+        now = iso_now()
+        if path == "/v1/radio/begin":
+            with self.app.database.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                floor = db.execute("SELECT * FROM radio_floor WHERE id=1 AND expires_at>?", (now,)).fetchone()
+                if floor and floor["user_id"] != user_id:
+                    raise APIError(409, "radio_busy", "Gerade spricht dein Gegenüber.")
+                known = db.execute("SELECT * FROM radio_transmissions WHERE id=?", (transmission,)).fetchone()
+                if known and (known["sender_id"] != user_id or known["ended_at"]):
+                    raise APIError(409, "radio_conflict", "Diese Übertragung ist bereits beendet.")
+                db.execute("INSERT OR IGNORE INTO radio_transmissions(id,sender_id,target_id,started_at) VALUES(?,?,?,?)", (transmission, user_id, partner, now))
+                db.execute("INSERT INTO radio_floor VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET user_id=excluded.user_id,transmission_id=excluded.transmission_id,expires_at=excluded.expires_at", (user_id, transmission, expires))
+                member = db.execute("SELECT 1 FROM radio_members WHERE user_id=? AND token<>''", (partner,)).fetchone()
+                db.execute("COMMIT")
+            pause = self.app.radio_pause(partner)
+            live = bool(member) and not pause and not self.app.notification_hub.quiet(partner)["active"]
+            if not known:
+                name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+                with self.app.database.connect() as db: wish = db.execute("SELECT level FROM radio_volumes WHERE user_id=? AND locked=0", (partner,)).fetchone()
+                push = {"activeSpeaker": name, "transmission": transmission, **({"volume": wish[0]} if wish else {})} if live else None
+                if push: self.app.push_radio(partner, push)
+                self.app.watch_radio(transmission, user_id, partner, push)
+            self.send_json(200, {"live": live, "pause_until": pause["until"] if pause else None}); return
+        with self.app.database.connect() as db:
+            row = db.execute("SELECT * FROM radio_transmissions WHERE id=?", (transmission,)).fetchone()
+        if not row: raise APIError(404, "radio_missing", "Diese Übertragung gibt es nicht mehr.")
+        if path == "/v1/radio/heard":
+            if row["target_id"] != user_id: raise APIError(403, "not_recipient", "Diese Übertragung ist nicht für dich.")
+            with self.app.walkie_lock, self.app.database.connect() as db:
+                db.execute("UPDATE radio_transmissions SET heard_at=COALESCE(heard_at,?) WHERE id=?", (now, transmission))
+                # The stored copy may already have arrived: it was heard live, so it is not new.
+                db.execute("UPDATE walkie_messages SET played_at=? WHERE UPPER(id)=? AND target_id=? AND played_at IS NULL", (now, transmission, user_id))
+                db.execute("UPDATE events SET read_at=? WHERE target_id=? AND kind='walkie_message' AND UPPER(json_extract(payload,'$.walkie_id'))=? AND read_at IS NULL", (now, user_id, transmission))
+            with self.app.walkie_condition: self.app.walkie_condition.notify_all()
+            self.send_empty(); return
+        if row["sender_id"] != user_id: raise APIError(403, "not_sender", "Diese Übertragung gehört dir nicht.")
+        if path == "/v1/radio/audio":
+            index = body.get("index")
+            try: audio = base64.b64decode(body.get("audio", ""), validate=True)
+            except (ValueError, TypeError): raise APIError(400, "invalid_audio", "Funkton ungültig.")
+            if type(index) is not int or not 0 <= index < 2000 or not 0 < len(audio) <= RADIO_MAX_CHUNK_BYTES:
+                raise APIError(400, "invalid_audio", "Funkton ungültig.")
+            started = parse_iso(row["started_at"]) or utc_now()
+            if row["ended_at"] or (utc_now() - started).total_seconds() > RADIO_MAX_SECONDS + 15:
+                raise APIError(409, "radio_ended", "Diese Übertragung ist beendet.")
+            with self.app.database.connect() as db:
+                db.execute("INSERT OR IGNORE INTO radio_events(transmission_id,chunk_index,user_id,kind,audio,text,created_at) VALUES(?,?,?,'audio',?,'',?)", (transmission, index, user_id, audio, now))
+                db.execute("UPDATE radio_floor SET expires_at=? WHERE transmission_id=?", (expires, transmission))
+        else:
+            if body.get("discarded") is True: self.app.radio_discarded.add(transmission)
+            with self.app.database.connect() as db:
+                db.execute("UPDATE radio_transmissions SET ended_at=COALESCE(ended_at,?) WHERE id=?", (now, transmission))
+                db.execute("DELETE FROM radio_floor WHERE transmission_id=?", (transmission,))
+        with self.app.radio_condition: self.app.radio_condition.notify_all()
+        self.send_empty()
 
     def _walkie_send(self,user_id):
         body=self.read_json()
@@ -4386,11 +5441,13 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if old:
                 if old["sender_id"]!=user_id:raise APIError(409,"walkie_conflict","Diese Funknachricht existiert bereits.")
                 db.execute("COMMIT");self.send_json(200,self.app.walkie_wire(old));return
+            live=db.execute("SELECT heard_at FROM radio_transmissions WHERE id=? AND sender_id=?",(message_id.upper(),user_id)).fetchone()
+            heard=bool(live and live["heard_at"])
             db.execute("INSERT INTO walkie_messages(id,sender_id,target_id,asset_id,duration,created_at) VALUES(?,?,?,?,?,?)",(message_id,user_id,target,asset["id"],float(duration),now))
+            if heard:db.execute("UPDATE walkie_messages SET played_at=? WHERE id=?",(now,message_id))
             db.execute("COMMIT")
-        sender=(self.app.user_by_id(user_id) or {"display_name":"Schatzi"})["display_name"]
-        seconds=max(1,round(float(duration)))
-        self.app.create_event(target,"walkie_message",f"🎙️ Funk von {sender}",f"{seconds} Sekunden nur für dich. Öffne RJ Love, dann wird sie abgespielt.",{"walkie_id":message_id})
+        # If the other iPhone is still playing it live, watch_radio decides afterwards.
+        if not heard and message_id.upper() not in self.app.radio_contacts:self.app.notify_radio(target,user_id,message_id,max(1,round(float(duration))))
         with self.app.walkie_condition:self.app.walkie_condition.notify_all()
         with self.app.database.connect() as db:row=db.execute("SELECT * FROM walkie_messages WHERE id=?",(message_id,)).fetchone()
         self.send_json(200,self.app.walkie_wire(row))
@@ -4496,7 +5553,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(dashboard, dict) or not {"cards","theme","title"}.issubset(dashboard) or set(dashboard)-{"cards","theme","title","shortcuts","tabs","layoutVersion","actions"}:
             raise APIError(400, "invalid_dashboard", "Die Startseite ist ungültig.")
         cards = dashboard["cards"]
-        allowed = {"shortcuts", "cinema", "homeKit", "eveningPlayer", "dailyJournal", "documents", "heart", "partner", "quickActions", "studio", "messenger", "history", "planner", "instant", "milestone", "health", "live", "delivery", "relationship", "poop", "walkie", "question", "companion"}
+        allowed = {"shortcuts", "cinema", "homeKit", "eveningPlayer", "dailyJournal", "documents", "heart", "partner", "quickActions", "studio", "messenger", "history", "planner", "instant", "milestone", "health", "live", "delivery", "relationship", "poop", "walkie", "question", "companion", "loveNotes", "timeline"}
         if not isinstance(cards, list) or len(cards) > len(allowed):
             raise APIError(400, "invalid_cards", "Die Kartenliste ist ungültig.")
         seen = set()
@@ -4537,7 +5594,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             except (ValueError,TypeError,AttributeError): raise APIError(400,"invalid_tabs","Ungültige Schaltfläche.")
             if tab["action"] in seen_tabs or tab["id"] in seen_tab_ids: raise APIError(400,"invalid_tabs","Jedes Ziel nur einmal auswählen.")
             seen_tabs.add(tab["action"]);seen_tab_ids.add(tab["id"]);tab["title"]=safe_text(tab["title"],24,allow_empty=False)
-        dashboard["tabs"]=tabs;dashboard["layoutVersion"]=4
+        dashboard["tabs"]=tabs;dashboard["layoutVersion"]=5 if dashboard.get("layoutVersion")==5 else 4
         dashboard["title"] = safe_text(dashboard["title"], 80, allow_empty=False)
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -4607,8 +5664,26 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     raise APIError(400,"invalid_status_deadline","Statusdauer darf höchstens acht Stunden betragen.")
                 payload[key]=deadline.isoformat().replace("+00:00","Z")
             else: payload[key]=""
+        before=self.app.radio_pause(user_id)
+        if "radio_pause_until" in body:
+            raw=body.get("radio_pause_until")
+            if raw:
+                deadline=parse_iso(raw)
+                if deadline is None or deadline > utc_now()+dt.timedelta(hours=8,seconds=30):raise APIError(400,"invalid_radio_pause","Eine Funkpause dauert höchstens acht Stunden.")
+                payload["radio_pause_until"]=deadline.isoformat().replace("+00:00","Z");payload["radio_pause_message"]=safe_text(body.get("radio_pause_message") or "",120)
+        elif before:
+            # A status from elsewhere, for example an older app, does not end a running break.
+            payload["radio_pause_until"]=before["until"];payload["radio_pause_message"]=before["message"]
         with self.app.database.connect() as db:
             db.execute("INSERT INTO user_status VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload",(user_id,json.dumps(payload)))
+        after=self.app.radio_pause(user_id)
+        if "radio_pause_until" in body and (after or {}).get("until")!=(before or {}).get("until") and (after or before):
+            name=(self.app.user_by_id(user_id) or {"display_name":"Schatzi"})["display_name"]
+            if after:
+                clock=parse_iso(after["until"]).astimezone(self.app.timezone).strftime("%H:%M")
+                self.app.broadcast_event(user_id,"radio_pause",f"🤫 {name} macht Funkpause bis {clock} Uhr",(after["message"]+"\n" if after["message"] else "")+"Deine Funksprüche warten so lange als Nachricht.",{})
+            else:self.app.broadcast_event(user_id,"radio_pause",f"🎙️ {name} ist wieder auf Empfang","Die Funkpause ist vorbei. Funk doch mal kurz an 💗",{})
+        with self.app.presence_condition:self.app.presence_condition.notify_all()
         self.app.push_live_updates()
         self.send_empty()
 
@@ -4617,9 +5692,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         allowed = {
             "latitude", "longitude", "horizontal_accuracy", "altitude", "speed",
             "course", "location_timestamp", "battery_level", "battery_state",
-            "low_power_mode", "network_type", "wifi_name",
+            "low_power_mode", "network_type", "network_detail", "wifi_name",
             "motion", "motion_confidence", "motion_updated_at", "steps", "sleep_minutes", "sleep_score", "health_updated_at", "health_metrics", "health_metric_dates", "sleep_summary",
-            "location_sharing", "status_message", "device_name", "app_version", "app_state",
+            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused",
         }
         payload = {key: value for key, value in body.items() if key in allowed}
         if "latitude" in payload or "longitude" in payload:
@@ -4640,6 +5715,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if "motion_updated_at" in payload and parse_iso(payload["motion_updated_at"]) is None:raise APIError(400,"invalid_motion","Bewegungszeit ungültig.")
         if "status_message" in payload:
             payload["status_message"] = safe_text(payload["status_message"], 120)
+        if "network_detail" in payload and payload["network_detail"] not in NETWORK_DETAILS:payload.pop("network_detail")
+        if "permissions" in payload:payload["permissions"]=clean_permissions(payload["permissions"])
+        if "focused" in payload and not isinstance(payload["focused"],bool):payload.pop("focused")
         if "wifi_name" in payload and payload["wifi_name"] is not None:
             payload["wifi_name"] = safe_text(str(payload["wifi_name"]), 80)
         if "health_metrics" in payload:
@@ -4679,16 +5757,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             db.execute("COMMIT")
 
         sender = self.app.user_by_id(user_id) or {"display_name": "Schatzi"}
-        old_battery = previous.get("battery_level")
         new_battery = merged.get("battery_level")
-        threshold = int(self.app.config["notifications"].get("low_battery_threshold", 15))
-        if isinstance(new_battery, (int, float)) and (
-            not isinstance(old_battery, (int, float)) or old_battery > threshold
-        ) and new_battery <= threshold:
-            self.app.broadcast_event(
-                user_id, "battery_low", f"{sender['display_name']} braucht Strom",
-                f"Der Akku liegt nur noch bei {int(new_battery)} %.", {"battery_level": int(new_battery)},
-            )
+        self._after_presence(user_id, previous, merged, [merged] if merged.get("location_sharing") is not False else [])
         old_state, new_state = previous.get("battery_state"), merged.get("battery_state")
         if old_state and old_state != new_state:
             if new_state in {"charging", "full"} and self.app.config["notifications"].get("notify_when_charging_starts", True):
@@ -4701,8 +5771,12 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     user_id, "charging_stopped", f"{sender['display_name']} lädt nicht mehr",
                     f"Akku: {int(new_battery)} %" if isinstance(new_battery, (int, float)) else "Das iPhone wurde vom Strom getrennt.",
                 )
+        with self.app.database.connect() as db:
+            live = self.app.live_location_until(user_id, db)
+        with self.app.presence_condition:
+            self.app.presence_condition.notify_all()
         self.app.push_live_updates()
-        self.send_json(HTTPStatus.OK, {"updated_at": now})
+        self.send_json(HTTPStatus.OK, {"updated_at": now, "live_until": live})
 
     def _thought(self, user_id: str) -> None:
         body=self.read_json(); now=iso_now()
@@ -4724,8 +5798,23 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             count=int(row[0]) if row else 0
         if not old:
             sender=self.app.user_by_id(user_id) or {"display_name":"Schatzi"}
-            self.app.broadcast_event(user_id,"thought",f"{sender['display_name']} denkt an dich 💗",f"Heute schon {count}×.",{"count":count,"day":day})
+            for partner in self.app.partner_ids(user_id):self._announce_hearts(partner,sender["display_name"],count,day)
         self.send_json(200,{"day":day,"count":count,"id":event_id,"occurred_at":stamp,"received_at":old["received_at"] if old else now})
+
+    def _announce_hearts(self,target,name,count,day):
+        """Hearts in a row become one notification shortly after the last one."""
+        now=utc_now()
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT p.id,p.event,e.created_at FROM push_jobs p JOIN events e ON e.id=p.id WHERE p.user_id=? AND e.kind='thought' AND e.read_at IS NULL AND p.stopped=0 AND p.attempts=0 ORDER BY e.created_at DESC LIMIT 1",(target,)).fetchone()
+            if row:
+                event=json.loads(row["event"]);details=event["payload"];details["hearts"]=details.get("hearts",1)+1;details["count"]=count
+                n=details["hearts"]
+                event["title"]=f"{name} denkt an dich "+"💗"*min(3,n);event["body"]=f"{n} Herzen auf einmal für dich. Heute schon {count}×."
+                due=min(now+dt.timedelta(seconds=HEART_BUNDLE_SECONDS),(parse_iso(row["created_at"]) or now)+dt.timedelta(seconds=HEART_BUNDLE_LIMIT))
+                db.execute("UPDATE push_jobs SET event=?,next_at=? WHERE id=?",(json.dumps(event,ensure_ascii=False),due.isoformat(),row["id"]))
+                db.execute("UPDATE events SET title=?,body=?,payload=? WHERE id=?",(event["title"],event["body"],json.dumps({k:v for k,v in details.items() if not k.startswith("_")}),row["id"]));return
+        self.app.create_event(target,"thought",f"{name} denkt an dich 💗",f"Heute schon {count}×.",{"count":count,"day":day,"hearts":1},due=now+dt.timedelta(seconds=HEART_BUNDLE_SECONDS))
 
     def _upsert_record(self, user_id: str) -> None:
         body = self.read_json()
@@ -5109,6 +6198,13 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             {"command_id": command_id, "due_at": due.isoformat()},
         )
         hub.enqueue(target_id, event, due=due, repeat_seconds=45 if repeat else 0)
+        if payload["transport"] == "apns":
+            # The iPhone sets a real system alarm as soon as it wakes: ask right away, not only at the wake time.
+            self.app.apns.background(target_id, {"rj_event_kind": "wake_prepare", "rj_command_id": command_id})
+            if not repeat:
+                for number, seconds in enumerate((20, 60)):
+                    again = event | {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{event['id']}:{number}")), "payload": event["payload"] | {"_unconfirmed_only": True}}
+                    hub.enqueue(target_id, again, due=due + dt.timedelta(seconds=seconds))
         self.send_json(
             HTTPStatus.CREATED,
             {"id": command_id, "kind": kind, "target_id": target_id, "payload": payload, "due_at": due.isoformat(), "created_at": created},
@@ -5177,10 +6273,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         environment = safe_text(body.get("environment", "sandbox"), 20, allow_empty=False)
         if environment not in {"sandbox", "production"}:
             raise APIError(HTTPStatus.BAD_REQUEST, "invalid_environment", "Ungültige APNs-Umgebung.")
-        bundle_id = safe_text(body.get("bundle_id", self.app.config["apns"].get("bundle_id", "eu.rjuhas.rjlove")), 200, allow_empty=False)
+        bundle_id = safe_text(body.get("bundle_id", self.app.config["apns"].get("bundle_id") or APP_BUNDLE_ID), 200, allow_empty=False)
         team_id = safe_text(body.get("team_id") or "", 40)
-        if bundle_id != self.app.config["apns"].get("bundle_id", "eu.rjuhas.rjlove"):
-            raise APIError(422, "push_topic_mismatch", "Installierte Bundle-ID und apns.bundle_id auf dem Server stimmen nicht überein. Umbenennen in Zello vergibt keine fremden Push-Rechte.")
+        if bundle_id not in {APP_BUNDLE_ID, LEGACY_BUNDLE_ID, self.app.config["apns"].get("bundle_id")}:
+            raise APIError(422, "push_topic_mismatch", "Die Bundle-ID dieser App ist auf dem Server nicht vorgesehen.")
         configured_team = self.app.config["apns"].get("team_id", "")
         if self.app.apns.enabled and team_id and configured_team and team_id != configured_team:
             raise APIError(422, "push_team_mismatch", "Signing-Team des iPhones und Team des APNs-Server-Schlüssels sind verschieden. Passenden Server-Schlüssel bzw. Profil beschaffen.")
@@ -5198,6 +6294,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             )
             db.execute("UPDATE devices SET bundle_id=?,team_id=? WHERE id=?", (bundle_id,team_id,device_id))
         self.app.configure_push_automatically(force=True)
+        self.app.notification_hub.adopt_native(user_id, bundle_id)
         self.send_empty()
 
     def _delete_device(self, user_id: str, device_id: str) -> None:
@@ -5240,6 +6337,14 @@ class RJLoveHTTPServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], app: RJLoveApplication):
         super().__init__(address, RJLoveRequestHandler)
         self.app = app
+
+    def handle_error(self, request, client_address):
+        """Phones close connections all the time (app closed, network changed). That is not a server error."""
+        error = sys.exc_info()[1]
+        if isinstance(error, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)):
+            self.app.logger.debug("Verbindung vom Gerät beendet: %s", type(error).__name__)
+        else:
+            self.app.logger.exception("Verbindungsfehler")
 
 
 def build_server(app: RJLoveApplication) -> RJLoveHTTPServer:
@@ -5332,6 +6437,8 @@ def main() -> int:
                 app.close()
         app.configure_push_automatically(force=True)
         app.logger.info("Push: %s", app.push_setup_status)
+        app.apns.live_checks = True
+        if app.apns.enabled: threading.Thread(target=app.apns.verify, daemon=True).start()
         app.safe_import_bundled_releases()
         server = build_server(app)
     except Exception as exc:

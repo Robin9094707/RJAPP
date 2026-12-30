@@ -13,40 +13,16 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "diary2", symbol: "book.pages.fill", tint: LovePalette.pink, title: "Tagebuch 2.0",
-                        detail: "ChatGPT stellt dir beim Schreiben Rückfragen als Buttons, schlägt Stimmung, Themen und Titel vor und kennt deine früheren Einträge. Ort, Uhrzeit, Schritte und Momente des Tages kommen automatisch dazu."),
-        WhatsNewFeature(id: "voice-diary", symbol: "mic.fill", tint: LovePalette.coral, title: "Sprach-Tagebuch",
-                        detail: "Einfach erzählen: Dein iPhone schreibt live Stück für Stück mit, privat und ohne Kontingent."),
-        WhatsNewFeature(id: "insights", symbol: "waveform.path.ecg", tint: LovePalette.violet, title: "Einblicke & geführtes Schreiben",
-                        detail: "Stimmungsverlauf, deine Themen und Orte, „Frag dein Tagebuch“ und Vorlagen wie Dankbarkeit, Abendreflexion oder Beziehungs-Check. Private Seiten auf Wunsch mit Face ID."),
-        WhatsNewFeature(id: "group", symbol: "person.3.fill", tint: LovePalette.cyan, title: "Gruppenchat mit ChatGPT",
-                        detail: "Ihr zwei und eure KI in einem Chat: Sprachnachrichten werden live mitgeschrieben, @KI holt ChatGPT dazu, Herz-Knöpfe für Komplimente, Gedichte und Date-Ideen."),
-        WhatsNewFeature(id: "web", symbol: "globe", tint: LovePalette.blue, title: "Internetsuche mit Quellen",
-                        detail: "Wenn dein ChatGPT-Abo es erlaubt, sucht die KI im Internet und zeigt ihre Quellen. Sonst antwortet sie automatisch ohne Suche."),
-        WhatsNewFeature(id: "chatgpt", symbol: "wand.and.sparkles", tint: LovePalette.violet, title: "Mit ChatGPT anmelden",
-                        detail: "Jede Person verbindet auf dem eigenen iPhone ihr ChatGPT-Abo, gern auch dasselbe Konto. Kein API-Schlüssel, Passwort nur auf der Seite von OpenAI. Ganz optional."),
-        WhatsNewFeature(id: "diary", symbol: "book.pages.fill", tint: LovePalette.pink, title: "Unser Tagebuch",
-                        detail: "Eine gemeinsame Seite pro Tag, die ihr beide weiterschreibt, eure eigenen Seiten und private Seiten, die nur auf dem iPhone bleiben. Mit Stimmung, Fragen für den Abend und Suche."),
-        WhatsNewFeature(id: "writing", symbol: "pencil.and.scribble", tint: LovePalette.coral, title: "KI-Schreibhilfe",
-                        detail: "Aus Stichpunkten wird ein Eintrag, aus eurem Tag eine gemeinsame Seite. Schöner formulieren, kürzen, ein Gedanke dazu, Wochen- und Monatsrückblicke."),
-        WhatsNewFeature(id: "chat", symbol: "bubble.left.and.text.bubble.right.fill", tint: LovePalette.cyan, title: "KI-Chat mit eurem App-Wissen",
-                        detail: "Modell wählen, Gespräche behalten, Antworten ins Tagebuch übernehmen oder direkt verschicken. Der Chat kennt Momente, Pläne, Wünsche und das Duftstudio, sobald ihr es freigebt."),
-        WhatsNewFeature(id: "fluid", symbol: "speedometer", tint: LovePalette.blush, title: "Duftstudio noch flüssiger",
-                        detail: "Recorder und Wiedergabe zeichnen nur noch das, was sich wirklich bewegt. Suche ohne Verzögerung beim Tippen, leichtere Karten beim Scrollen."),
-        WhatsNewFeature(id: "design", symbol: "sparkles", tint: LovePalette.pink, title: "Neues Design",
-                        detail: "Klar wie die iOS-Einstellungen: deckende Karten, farbige Symbolkacheln und Liquid Glass für Leisten und Bedienelemente. Hochwertig, aber nie durchsichtig."),
-        WhatsNewFeature(id: "walkie", symbol: "antenna.radiowaves.left.and.right", tint: LovePalette.coral, title: "Funk",
-                        detail: "Gedrückt halten, sprechen, loslassen. Sind beide in der App, kommt es sofort an – sonst wird es laut abgespielt, sobald dein Lieblingsmensch RJ Love öffnet. Außer im Ruhemodus."),
-        WhatsNewFeature(id: "question", symbol: "bubble.left.and.text.bubble.right.fill", tint: LovePalette.violet, title: "Frage des Tages",
-                        detail: "Jeden Tag eine neue Frage für euch beide. Die Antwort des anderen seht ihr erst, wenn ihr selbst geantwortet habt."),
-        WhatsNewFeature(id: "photo", symbol: "camera.badge.ellipsis", tint: LovePalette.blue, title: "Fotowünsche repariert",
-                        detail: "Offene Wünsche erscheinen jetzt immer auf der Startseite, laufen nach 12 Stunden ab und lassen sich sanft erinnern. Niemand hängt mehr fest."),
-        WhatsNewFeature(id: "location", symbol: "location.fill", tint: LovePalette.cyan, title: "Zuverlässiger Hintergrundstandort",
-                        detail: "Kein automatisches Pausieren mehr, Neustart nach Ortswechseln und Besuchen und ein sofortiger, sparsamer Upload im Hintergrund."),
-        WhatsNewFeature(id: "launch", symbol: "heart.fill", tint: LovePalette.plum, title: "Neue Öffnungsanimation",
-                        detail: "Euer Bild schlägt einmal wie ein Herz und öffnet euch den Raum. Mit „Bewegung reduzieren“ ganz ruhig."),
-        WhatsNewFeature(id: "update", symbol: "arrow.down.app.fill", tint: LovePalette.plum, title: "Gemeinsam mit Server 9.0",
-                        detail: "Eure Daten, Anmeldungen, Aufnahmen und Einstellungen bleiben unverändert. Ältere Apps erinnern freundlich an das Update.")
+        WhatsNewFeature(id: "notes", symbol: "paintbrush.pointed.fill", tint: LovePalette.pink, title: "Malt füreinander",
+                        detail: "Zeichnungen, Fotos und kleine Zeichen erscheinen als Widget auf dem anderen Home-Bildschirm. Zeichen gehen auch ohne offene App."),
+        WhatsNewFeature(id: "timeline", symbol: "point.bottomleft.forward.to.point.topright.scurvepath.fill", tint: LovePalette.cyan, title: "Unsere Wege",
+                        detail: "Ihr seht gegenseitig besuchte Orte und Fahrten und bekommt eine Mitteilung, wenn jemand mit dem Auto losfährt oder ankommt. Jeder kann das in der Zeitachse ausschalten und eigene Wege löschen."),
+        WhatsNewFeature(id: "profile", symbol: "iphone.gen3.radiowaves.left.and.right", tint: LovePalette.violet, title: "Zwei iPhones, ein Herz",
+                        detail: "Akku, Stromsparmodus, WLAN oder 5G und Fokus nebeneinander. „Live aktualisieren“ fragt das andere iPhone sofort."),
+        WhatsNewFeature(id: "radio", symbol: "antenna.radiowaves.left.and.right", tint: LovePalette.coral, title: "Funk mit mehr Gefühl",
+                        detail: "Lustige Töne, eigene Pupse, Funkpause bis zu 8 Stunden und automatisch laut genug. Funken aus der iOS-Anzeige läuft stabiler."),
+        WhatsNewFeature(id: "important", symbol: "exclamationmark.bubble.fill", tint: LovePalette.blue, title: "Wichtig kommt durch",
+                        detail: "Als wichtig markierte Nachrichten kommen auch bei Ruhe an. Viele Herzen hintereinander werden zu einer Mitteilung.")
     ]
 
     var body: some View {
@@ -70,19 +46,10 @@ struct WhatsNewView: View {
     }
 
     private var hero: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             Image("LaunchMark").shadow(color: .black.opacity(0.18), radius: 16, y: 8).accessibilityHidden(true)
-            VStack(spacing: 10) {
-                Text("RJ LOVE \(RJVersion.app)")
-                    .font(.system(size: 13, weight: .bold, design: .rounded)).tracking(3)
-                    .foregroundStyle(LovePalette.pink)
-                Text("Euer Tagebuch.\nEuer Gruppenchat.")
-                    .font(.loveDisplay(34)).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Tagebuch 2.0 mit Rückfragen und Stimmung, Gruppenchat mit ChatGPT und Sprachnachrichten, Internetsuche, dazu alles aus 7.0 und 8.0.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Zwei iPhones,\nein Herz.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
+            Text("RJ Love \(RJVersion.app) bringt euch noch näher zusammen.").font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -106,12 +73,14 @@ struct WhatsNewView: View {
             Button {
                 Haptics.impact(.soft)
                 app.didReadChangelog()
+                // iOS asks once whether RJ Love may see that a Focus is on.
+                Task { try? await Task.sleep(for: .seconds(1)); await FocusService.shared.request(); app.queuePresenceUpload(force: true) }
             } label: {
                 Text("Los geht’s").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 5)
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Kompatibel mit Server 9.0.0 · einmalig angezeigt").font(.caption2).foregroundStyle(.secondary)
+            Text("Benötigt Server 11.0.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

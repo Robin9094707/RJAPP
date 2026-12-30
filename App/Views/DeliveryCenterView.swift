@@ -41,9 +41,9 @@ struct DeliveryCenterView: View {
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 12) {
             LoveEyebrow(text: "Auch wenn RJ Love geschlossen ist")
-            Text("Ein Zeichen von dir.").font(.system(size: 31, weight: .medium, design: .serif))
+            Text("Ein Zeichen von dir.").font(.system(size: 31, weight: .bold, design: .rounded))
                 .accessibilityIdentifier("rj-delivery-title")
-            Text("Bark bringt eure Nachrichten, Bilder und Weckrufe aufs iPhone. ntfy bleibt als Alternative verfügbar. Jeder wählt seinen eigenen Empfangsweg.")
+            Text("Nachrichten, Bilder und Weckrufe kommen direkt von RJ Love. Bark und ntfy kannst du weiterhin wählen. Jeder entscheidet für sich.")
                 .font(.subheadline).foregroundStyle(.secondary)
         }.loveCard()
     }
@@ -68,8 +68,15 @@ struct DeliveryCenterView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Dein Empfangsweg").font(.headline)
             Picker("Push-App", selection: $settings.provider) {
-                Text("Bark").tag("bark"); Text("ntfy").tag("ntfy")
+                Text("RJ Love").tag("apns"); Text("Bark").tag("bark"); Text("ntfy").tag("ntfy")
             }.pickerStyle(.segmented).accessibilityIdentifier("push-provider")
+            if settings.provider == "apns" {
+                Label("Mitteilungen kommen direkt von RJ Love. Keine zweite App nötig.", systemImage: "checkmark.seal.fill").font(.footnote)
+                Text("Weckrufe stellen einen iPhone-Wecker und kommen zusätzlich als Mitteilung mit eigenem Weckton. Eine Mitteilung allein klingelt nicht, wenn das iPhone stumm geschaltet ist.").font(.caption).foregroundStyle(.secondary)
+                Toggle("Weckrufe wiederholen erlauben", isOn: $settings.allowCritical)
+                repeatLimit
+                Toggle("Bei Sendefehler über ntfy versuchen", isOn: $settings.fallbackNtfy)
+            }
             if settings.provider == "bark" {
                 Link("Bark im App Store öffnen", destination: URL(string: "https://apps.apple.com/app/id1403753865")!)
                 Text("1. In Bark einen eigenen Server hinzufügen und diese Adresse einfügen:").font(.footnote)
@@ -82,14 +89,7 @@ struct DeliveryCenterView: View {
                 Toggle("Kritische Weckrufe erlauben", isOn: $settings.allowCritical)
                 TextField("Bark-Sound (z. B. alarm)", text: $settings.sound).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
                 Stepper("Wecklautstärke: \(settings.volume)/10", value: $settings.volume, in: 0...10)
-                Picker("Wiederholungen beenden", selection: $settings.repeatLimitMinutes) {
-                    Text("Erst wenn ich bestätige").tag(0)
-                    Text("Nach 15 Minuten").tag(15)
-                    Text("Nach 30 Minuten").tag(30)
-                    Text("Nach einer Stunde").tag(60)
-                    Text("Nach drei Stunden").tag(180)
-                    Text("Nach acht Stunden").tag(480)
-                }
+                repeatLimit
                 Text("Ruhezeiten stoppen Wiederholungen immer, auch ohne Zeitlimit.").font(.caption).foregroundStyle(.secondary)
                 Text("Eigene Töne zuerst in Bark importieren: CAF, höchstens 30 Sekunden. Hier den Namen eintragen.").font(.caption).foregroundStyle(.secondary)
                 Toggle("Bei Bark-Sendefehler über ntfy versuchen", isOn: $settings.fallbackNtfy)
@@ -100,13 +100,23 @@ struct DeliveryCenterView: View {
                 .buttonStyle(.borderedProminent).disabled(loading || !dirty)
             Button("Testnachricht an mich", systemImage: "bell.badge.fill") {
                 Task {
-                    do { try await app.api.testExternalPush(); message = "Test angefordert. Prüfe die gewählte Push-App."; await refreshStatus() }
+                    do { try await app.api.testExternalPush(); message = "Test angefordert. Er kommt über den gewählten Weg."; await refreshStatus() }
                     catch { self.error = error.localizedDescription }
                 }
             }.buttonStyle(.bordered).disabled(loading || dirty || !status.ready)
         }.font(.subheadline).loveCard()
     }
 
+    private var repeatLimit: some View {
+        Picker("Wiederholungen beenden", selection: $settings.repeatLimitMinutes) {
+            Text("Erst wenn ich bestätige").tag(0)
+            Text("Nach 15 Minuten").tag(15)
+            Text("Nach 30 Minuten").tag(30)
+            Text("Nach einer Stunde").tag(60)
+            Text("Nach drei Stunden").tag(180)
+            Text("Nach acht Stunden").tag(480)
+        }
+    }
     private var ntfySettings: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ntfy einrichten").font(.headline)
@@ -123,7 +133,8 @@ struct DeliveryCenterView: View {
     private var quietSettings: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Deine Ruhezeiten", systemImage: "moon.zzz.fill").font(.headline)
-            Text("Während deiner Ruhezeit gehen keine kritischen Hinweise oder Weckrufe raus. Laufende Wiederholungen enden. Normale Bark-Nachrichten kommen leise. Der manuelle Nicht-stören-Status sperrt zusätzlich normale Hinweise.").font(.footnote).foregroundStyle(.secondary)
+            Toggle("Wichtige Nachrichten trotzdem zustellen", isOn: Binding(get: { settings.urgentBreaksQuiet ?? true }, set: { settings.urgentBreaksQuiet = $0 }))
+            Text("Während deiner Ruhezeit gehen keine kritischen Hinweise oder Weckrufe raus. Laufende Wiederholungen enden. Normale Nachrichten kommen leise. Der manuelle Nicht-stören-Status sperrt zusätzlich normale Hinweise.").font(.footnote).foregroundStyle(.secondary)
             ForEach($settings.quietSchedules) { $schedule in
                 QuietScheduleEditor(schedule: $schedule)
                 Button("Ruheplan entfernen", role: .destructive) { settings.quietSchedules.removeAll { $0.id == schedule.id } }.font(.caption)
@@ -181,7 +192,7 @@ struct DeliveryCenterView: View {
                     }.padding(.vertical, 6)
                 }
             }
-            Text("Bark klingelt pro Weckmitteilung bis zu 30 Sekunden. Server-Wiederholungen brauchen Internet. iOS-Berechtigungen, die Lautstärke und Apples Zustellung bestimmen, ob du es hörst.").font(.caption).foregroundStyle(.secondary)
+            Text("Eine Weckmitteilung klingelt bis zu 30 Sekunden. Server-Wiederholungen brauchen Internet. iOS-Berechtigungen, die Lautstärke und Apples Zustellung bestimmen, ob du es hörst.").font(.caption).foregroundStyle(.secondary)
         }.loveCard()
     }
 

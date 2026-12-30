@@ -377,7 +377,7 @@ struct FartInsightsView: View {
                 LoveMetric(title: "Tage mit Duftpost", value: String(Set(clips.compactMap { $0.date.map { Calendar.current.startOfDay(for: $0) } }).count), symbol: "calendar", tint: LovePalette.cyan)
                 LoveMetric(title: "Jury-Durchschnitt", value: rated.isEmpty ? "–" : String(format: "%.1f / 5",Double(rated.reduce(0,+))/Double(rated.count)), symbol: "star.fill", tint: LovePalette.coral)
             }
-            ForEach([app.me?.id ?? "robin",app.partner?.id ?? "raphaela"],id: \.self) { id in
+            ForEach([app.me?.id ?? "me",app.partner?.id ?? "partner"],id: \.self) { id in
                 let own = clips.filter { $0.ownerID == id }
                 HStack {
                     PartnerAvatar(name: id == app.me?.id ? app.me?.displayName ?? "Du" : app.partner?.displayName ?? "Schatzi",size: 42)

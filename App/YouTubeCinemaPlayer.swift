@@ -27,7 +27,7 @@ import WebKit
     }
     func load(_ id: String) {
         ready = false; video = id; target = nil
-        let origin = "https://" + (Bundle.main.bundleIdentifier ?? "eu.rjuhas.rjlove").lowercased()
+        let origin = "https://" + (Bundle.main.bundleIdentifier ?? "de.rj.love").lowercased()
         let html = """
         <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body{margin:0;width:100%;height:100%;background:#000}#player{width:100%;height:100%}</style></head><body><div id="player"></div><script>
         let player,ready=false;
@@ -49,7 +49,7 @@ import WebKit
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let value = message.body as? [String: Any] else { return }
         if value["ready"] as? Bool == true { ready = true; if let target { sync(position: target.0, playing: target.1) } }
-        if let code = value["error"] as? Int { failed?("YouTube-Player: Fehler \(code). Das Video kann eingebettete Wiedergabe sperren. Bei Fehler 153 die App unverändert mit derselben Bundle-ID signieren.") }
+        if let code = value["error"] as? Int { failed?("YouTube-Player: Fehler \(code). Das Video kann eingebettete Wiedergabe sperren. Bei Fehler 153 öffne das Video direkt in YouTube.") }
         if let playing = value["playing"] as? Bool, let position = value["position"] as? Double { stateChanged?(playing, position); if value["intent"] as? Bool == true { intentChanged?(playing, position) } }
     }
 }

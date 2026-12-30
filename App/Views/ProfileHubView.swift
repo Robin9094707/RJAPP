@@ -21,7 +21,7 @@ struct SettingsView:View {
                 NavigationLink { DocumentsView() } label: { LoveSettingsRow(title:"Gemeinsame Dokumente",subtitle:"Dateien, Ordner und Favoriten",symbol:"folder.fill",tint:LovePalette.blue) }
             }
             LoveGroup("Für euch zwei") {
-                NavigationLink{WalkieView()}label:{LoveSettingsRow(title:"Funk",subtitle:"Sprechen, loslassen – wird laut abgespielt",symbol:"antenna.radiowaves.left.and.right",tint:LovePalette.coral)}
+                NavigationLink{WalkieView()}label:{LoveSettingsRow(title:"Funk",subtitle:"Live sprechen, auch bei gesperrtem iPhone",symbol:"antenna.radiowaves.left.and.right",tint:LovePalette.coral)}
                 LoveRowDivider()
                 NavigationLink{DailyQuestionView()}label:{LoveSettingsRow(title:"Frage des Tages",subtitle:"Eine Frage, zwei Antworten",symbol:"bubble.left.and.text.bubble.right.fill",tint:LovePalette.violet)}
                 LoveRowDivider()
@@ -60,7 +60,9 @@ struct SettingsView:View {
             LoveGroup("Weitere Möglichkeiten") {
                 NavigationLink{DeliveryCenterView()}label:{LoveSettingsRow(title:"Push, Wecker & Hintergrund",symbol:"bell.badge.fill",tint:.red)}
                 LoveRowDivider()
-                NavigationLink{CapabilitiesView()}label:{LoveSettingsRow(title:"Funktionen & Signatur",symbol:"checkmark.seal.fill",tint:.green)}
+                NavigationLink{PrivacyView()}label:{LoveSettingsRow(title:"Datenschutz",symbol:"lock.shield.fill",tint:LovePalette.blue)}
+                LoveRowDivider()
+                NavigationLink{CapabilitiesView()}label:{LoveSettingsRow(title:"Funktionen auf diesem iPhone",symbol:"checkmark.seal.fill",tint:.green)}
                 LoveRowDivider()
                 Button{app.showingProfile=false;Task{try? await Task.sleep(for:.milliseconds(350));app.setupJourney.presented=true}}label:{LoveSettingsRow(title:"Einrichtung erneut ansehen",symbol:"checklist",tint:.gray)}
             }

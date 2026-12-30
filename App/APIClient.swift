@@ -202,9 +202,25 @@ final class APIClient: @unchecked Sendable {
         _ = try await execute(try request(path: "/v1/push/test", method: "POST", body: Data("{}".utf8)), as: EmptyResponse.self)
     }
 
-    func postPresence(_ payload: PresencePayload) async throws {
+    func postPresence(_ payload: PresencePayload) async throws -> PresenceAnswer {
         let data = try encoder.encode(payload)
-        _ = try await execute(try request(path: "/v1/presence", method: "POST", body: data), as: UpdatedAtResponse.self)
+        return try await execute(try request(path: "/v1/presence", method: "POST", body: data), as: PresenceAnswer.self)
+    }
+    struct LiveLocation: Decodable { let active: Bool; let expiresAt: String?; enum CodingKeys: String, CodingKey { case active; case expiresAt = "expires_at" } }
+    /// `once` asks for a single fresh position instead of a live view.
+    func liveLocation(_ active: Bool, once: Bool = false) async throws -> LiveLocation {
+        try await execute(try request(path: "/v1/live-location", method: "POST", body: encoder.encode(["active": active, "once": once])), as: LiveLocation.self)
+    }
+    /// A visible message on the other iPhone, for when it cannot be woken silently.
+    func askForLocation() async throws { _ = try await execute(try request(path: "/v1/live-location", method: "POST", body: encoder.encode(["nudge": true])), as: LiveLocation.self) }
+    struct PartnerPresence: Decodable { let presence: PresencePayload?; let cursor: String?; let liveUntil: String?; enum CodingKeys: String, CodingKey { case presence, cursor; case liveUntil = "live_until" } }
+    func partnerPresence(after: String?, wait: Int) async throws -> PartnerPresence {
+        var req = try request(path: "/v1/presence/partner", method: "GET")
+        var url = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!
+        url.queryItems = [.init(name: "wait", value: String(wait))]
+        if let after { url.queryItems?.append(.init(name: "after", value: after)) }
+        req.url = url.url
+        return try await execute(req, as: PartnerPresence.self)
     }
 
     func sendThought(id: String = UUID().uuidString, occurredAt: String? = nil) async throws -> ThoughtResponse {

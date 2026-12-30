@@ -46,7 +46,7 @@ class Server60Tests(unittest.TestCase):
         with urllib.request.urlopen(self.base + '/health', timeout=5) as response:
             health = json.load(response)
         self.assertEqual(health['version'], server.APP_VERSION)
-        self.assertEqual(health['minimum_app_version'], server.APP_VERSION)
+        self.assertEqual(health['minimum_app_version'], server.MINIMUM_APP_VERSION)
         self.assertEqual(health['minimum_protocol'], 5)
         for previous in ('6.0.0', '5.9.9', '4.3.1'):
             with self.assertRaises(urllib.error.HTTPError) as failure:
@@ -54,7 +54,7 @@ class Server60Tests(unittest.TestCase):
             self.assertEqual(failure.exception.code, 426)
             body = json.loads(failure.exception.read())
             self.assertEqual(body['error'], 'app_update_required')
-            self.assertEqual(body['compatibility']['minimum_app_version'], server.APP_VERSION)
+            self.assertEqual(body['compatibility']['minimum_app_version'], server.MINIMUM_APP_VERSION)
         # The update routes stay open so the old app can still fetch the new IPA.
         self.assertIsNone(self.request('/v1/app-release', who=0, version='5.0.0')['release'])
         self.assertIn('me', self.request('/v1/bootstrap', who=0))
@@ -106,9 +106,9 @@ class Server60Tests(unittest.TestCase):
             source = json.load(response)
         self.assertEqual(source['apps'][0]['versions'][0]['version'], server.APP_VERSION)
         # A newer build supersedes it; the server-owned asset survives cleanup and costs no user quota.
-        newer = fake_ipa('9.0.1', '901')
+        newer = fake_ipa('11.0.1', '1001')
         (folder / 'RJ-Love-unsigned.ipa').write_bytes(newer)
-        self.assertEqual(self.app.import_bundled_releases(), '9.0.1')
+        self.assertEqual(self.app.import_bundled_releases(), '11.0.1')
         self.app.cleanup_assets()
         with self.raw('/v1/app-release/ipa', who=0) as response:
             self.assertEqual(response.read(), newer)

@@ -102,15 +102,51 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     /// 7.0: reliable background sharing. Updates no longer pause automatically (iOS would not resume
     /// them while suspended), accuracy is relaxed to save battery, and significant changes plus visits
     /// relaunch the app after it was closed so the partner map stays fresh.
+    @Published private(set) var liveUntil: Date?
+    var isLive: Bool { liveUntil.map { $0 > .now } ?? false }
+    private var liveTask: Task<Void, Never>?
+    /// Someone is watching live: precise and frequent for a few minutes, then back to the economical mode.
+    func setLive(until: Date?) {
+        guard sharingEnabled else { return }
+        let next = until.flatMap { $0 > .now ? min($0, .now.addingTimeInterval(900)) : nil }
+        guard next != nil || liveUntil != nil else { return }
+        let wasLive = isLive
+        liveUntil = next
+        if (next != nil) != wasLive { start() }
+        liveTask?.cancel()
+        guard let next else { return }
+        if !wasLive { manager.requestLocation() }
+        liveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSinceNow)))
+            if !Task.isCancelled { self?.liveUntil = nil; self?.start() }
+        }
+    }
+    /// With "Always" iOS keeps delivering positions without the location sign in the Dynamic Island.
+    /// Only "While Using" needs the visible background session, otherwise iOS would stop sharing.
+    private func prepareBackgroundSession() {
+        let visible = manager.authorizationStatus != .authorizedAlways
+        manager.showsBackgroundLocationIndicator = visible
+        if visible { if backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() } }
+        else { backgroundSession?.invalidate(); backgroundSession = nil }
+    }
+    /// The partner asked for a position now: send the newest one at once and a precise one right after.
+    func answerRequest(until: Date?) {
+        guard sharingEnabled else { return }
+        answering = Date.now.addingTimeInterval(20)
+        setLive(until: until)
+        if let lastLocation, lastLocation.timestamp.timeIntervalSinceNow > -15 { Task { await BackgroundLocationUploader.shared.upload(lastLocation, force: true) } }
+        // Restarting makes iOS deliver a position even when the iPhone lies still.
+        manager.stopUpdatingLocation(); start()
+        Task { try? await Task.sleep(for: .seconds(21)); if answering <= .now, answering != .distantPast { answering = .distantPast; start() } }
+    }
+    private var answering = Date.distantPast
     func enterBackground() {
         if sharingEnabled,backgroundSharingEnabled,
            manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
             manager.allowsBackgroundLocationUpdates=true
-            manager.showsBackgroundLocationIndicator=true
+            prepareBackgroundSession()
             manager.pausesLocationUpdatesAutomatically=false
-            manager.desiredAccuracy=kCLLocationAccuracyHundredMeters
-            manager.distanceFilter=60
-            if backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() }
+            applyPace()
             manager.startUpdatingLocation()
         } else {
             manager.stopUpdatingLocation()
@@ -121,6 +157,65 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
             manager.startMonitoringSignificantLocationChanges()
             if backgroundSharingEnabled { manager.startMonitoringVisits() }
         }
+        anchor()
+    }
+    /// How closely this iPhone looks, decided by what it is doing. Resting costs next to nothing, a drive is measured finely.
+    enum Pace: String { case resting, walking, driving, unknown }
+    private(set) var pace = Pace.unknown
+    private var stillSince: Date?
+    var isDriving: Bool { pace == .driving }
+    private func applyPace() {
+        let active = UIApplication.shared.applicationState == .active
+        if answering > .now { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = kCLDistanceFilterNone }
+        else if isLive { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 5 }
+        else if pace == .driving { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 35 }
+        else if active { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 15 }
+        else if pace == .walking { manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters; manager.distanceFilter = 30 }
+        // At rest only cell towers and Wi-Fi are used. The motion chip notices when you set off and switches back.
+        else if pace == .resting { manager.desiredAccuracy = kCLLocationAccuracyKilometer; manager.distanceFilter = 250 }
+        else { manager.desiredAccuracy = kCLLocationAccuracyHundredMeters; manager.distanceFilter = 60 }
+    }
+    private func setPace(_ next: Pace) {
+        guard next != pace else { return }
+        pace = next
+        guard sharingEnabled, UIApplication.shared.applicationState == .active || backgroundSharingEnabled else { return }
+        applyPace()
+        // Setting off: take one good position at once, so the trip begins where it really began.
+        if next == .driving || next == .walking { answering = max(answering, .now.addingTimeInterval(next == .driving ? 12 : 6)); applyPace(); endAnswering() }
+    }
+    private func endAnswering() {
+        let until = answering
+        Task { try? await Task.sleep(for: .seconds(max(1, until.timeIntervalSinceNow + 0.5))); if answering <= .now, answering != .distantPast { answering = .distantPast; applyPace() } }
+    }
+    private func watchPace(_ location: CLLocation) {
+        // Without the motion permission the speed alone decides.
+        let motion = DeviceStatusService.shared.motion
+        if location.speed > 7, location.horizontalAccuracy <= 100, motion != "Fahrrad" { stillSince = nil; setPace(.driving); return }
+        if location.speed > 0.8, pace != .driving { stillSince = nil; if pace != .walking { setPace(.walking) }; return }
+        if location.speed > 2.5 { stillSince = nil; return }
+        if stillSince == nil { stillSince = .now }
+        let still = Date.now.timeIntervalSince(stillSince ?? .now)
+        if still > 240, motion == "Stationär" { setPace(.resting) } else if still > 420, motion != "Auto" { setPace(DeviceStatusService.shared.motionAuthorization == .authorized ? .resting : .unknown) }
+    }
+    private static let anchorID = "rjlove-anchor"
+    /// A small circle around the current position. Leaving it lets iOS start RJ Love again after it was closed.
+    private func anchor() {
+        guard sharingEnabled, backgroundSharingEnabled, manager.authorizationStatus == .authorizedAlways, let here = lastLocation ?? manager.location,
+              CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        if let old = manager.monitoredRegions.first(where: { $0.identifier == Self.anchorID }) as? CLCircularRegion,
+           here.distance(from: CLLocation(latitude: old.center.latitude, longitude: old.center.longitude)) < 60 { return }
+        let region = CLCircularRegion(center: here.coordinate, radius: 150, identifier: Self.anchorID)
+        region.notifyOnEntry = false; region.notifyOnExit = true
+        manager.startMonitoring(for: region)
+    }
+    /// iOS is ending the app. A few seconds are left for the last position and the hint.
+    func prepareForTermination() {
+        guard sharingEnabled else { return }
+        anchor()
+        guard let last = lastLocation ?? manager.location, let request = BackgroundLocationUploader.shared.finalRequest(last) else { return }
+        let done = DispatchSemaphore(value: 0)
+        URLSession(configuration: .ephemeral).dataTask(with: request) { _, _, _ in done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 3)
     }
     /// Called at launch: when iOS relaunched the app in the background for a location event,
     /// tracking resumes without waiting for any screen.
@@ -134,11 +229,10 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             manager.allowsBackgroundLocationUpdates = backgroundSharingEnabled
-            manager.showsBackgroundLocationIndicator = backgroundSharingEnabled
             manager.pausesLocationUpdatesAutomatically = !backgroundSharingEnabled
-            manager.desiredAccuracy = kCLLocationAccuracyBest
-            manager.distanceFilter = 15
-            if backgroundSharingEnabled, backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() }
+            applyPace()
+            if backgroundSharingEnabled { prepareBackgroundSession() }
+            else { backgroundSession?.invalidate(); backgroundSession = nil }
             manager.startUpdatingLocation()
             manager.startMonitoringSignificantLocationChanges()
         case .notDetermined:
@@ -149,26 +243,32 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
 
     func stop() {
+        TrackLog.shared.clear()
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
         backgroundSession?.invalidate(); backgroundSession = nil
         manager.allowsBackgroundLocationUpdates = false
-        for region in manager.monitoredRegions where region.identifier.hasPrefix("rjlove.") { manager.stopMonitoring(for: region) }
+        for region in manager.monitoredRegions where region.identifier.hasPrefix("rjlove.") || region.identifier == Self.anchorID { manager.stopMonitoring(for: region) }
     }
 
     func updateActivity(_ motion: String) {
         switch motion {
-        case "Auto": manager.activityType = .automotiveNavigation
-        case "Fahrrad": manager.activityType = .fitness
-        case "Zu Fuß", "Laufen": manager.activityType = .fitness
+        case "Auto": manager.activityType = .automotiveNavigation; stillSince = nil; setPace(.driving)
+        case "Fahrrad", "Zu Fuß", "Laufen": manager.activityType = .fitness; stillSince = nil; setPace(.walking)
+        case "Stationär":
+            manager.activityType = .otherNavigation
+            // A red light is not an arrival: `watchPace` waits a few minutes before it rests.
+            if stillSince == nil { stillSince = .now }
+            let since = stillSince
+            Task { try? await Task.sleep(for: .seconds(250)); if stillSince == since, DeviceStatusService.shared.motion == "Stationär" { setPace(.resting) } }
         default: manager.activityType = .otherNavigation
         }
     }
 
     func synchronizeGeofences(_ places: [MonitoredLovePlace]) {
         let permitted = sharingEnabled ? places : []
-        let desired = Dictionary(uniqueKeysWithValues: permitted.prefix(20).map { ("rjlove.\($0.id)", $0) })
+        let desired = Dictionary(uniqueKeysWithValues: permitted.prefix(19).map { ("rjlove.\($0.id)", $0) })
         placeNames = Dictionary(uniqueKeysWithValues: desired.map { ($0.key, $0.value.name) })
 
         for region in manager.monitoredRegions where region.identifier.hasPrefix("rjlove.") && desired[region.identifier] == nil {
@@ -195,21 +295,38 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         if sharingEnabled, manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
             start()
         }
+        onSharingChanged?()  // the partner sees a changed permission at once
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last, location.horizontalAccuracy >= 0 else { return }
+        guard let newest = locations.last, newest.horizontalAccuracy >= 0 else { return }
+        for value in locations where sharingEnabled && value.horizontalAccuracy >= 0 && value.horizontalAccuracy <= 200 { TrackLog.shared.add(value, motion: DeviceStatusService.shared.motion) }
+        let location = settled(newest)
+        watchPace(newest)
         lastLocation = location
         lastError = nil
         onLocation?(location)
-        if sharingEnabled, UIApplication.shared.applicationState != .active {
-            Task { await BackgroundLocationUploader.shared.upload(location) }
+        let asked = answering > .now && location.timestamp.timeIntervalSinceNow > -15
+        if UIApplication.shared.applicationState != .active { anchor() }
+        if asked, location.horizontalAccuracy <= 50 { answering = .distantPast; start() }
+        if sharingEnabled {
+            Task { await BackgroundLocationUploader.shared.upload(location, force: asked) }
         }
+    }
+
+    /// At rest iOS only answers roughly. As long as that still fits the last exact position, the exact one stays.
+    private func settled(_ new: CLLocation) -> CLLocation {
+        guard let old = lastLocation, new.horizontalAccuracy > max(65, old.horizontalAccuracy * 1.8), new.speed <= 1,
+              new.timestamp.timeIntervalSince(old.timestamp) < 6 * 3600, new.distance(from: old) <= new.horizontalAccuracy + old.horizontalAccuracy else { return new }
+        let value = CLLocation(coordinate: old.coordinate, altitude: old.altitude, horizontalAccuracy: old.horizontalAccuracy, verticalAccuracy: old.verticalAccuracy, timestamp: new.timestamp)
+        if sharingEnabled { TrackLog.shared.add(value, motion: DeviceStatusService.shared.motion) }
+        return value
     }
 
     func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         guard sharingEnabled, CLLocationCoordinate2DIsValid(visit.coordinate) else { return }
         let location = CLLocation(coordinate: visit.coordinate, altitude: 0, horizontalAccuracy: visit.horizontalAccuracy, verticalAccuracy: -1, timestamp: .now)
+        TrackLog.shared.add(location, motion: "Stationär")
         lastLocation = location
         onLocation?(location)
         if UIApplication.shared.applicationState != .active {
@@ -229,6 +346,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
 
     func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        if region.identifier == Self.anchorID { answerRequest(until: nil); return }
         guard sharingEnabled, region.identifier.hasPrefix("rjlove.") else { return }
         onGeofenceEvent?(String(region.identifier.dropFirst("rjlove.".count)), placeNames[region.identifier] ?? "Ort", "exit")
     }
@@ -259,7 +377,10 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
 
     private func send(_ location: CLLocation, force: Bool) async {
         let moved = lastSent.map { location.distance(from: $0) } ?? .greatestFiniteMagnitude
-        guard force || Date.now.timeIntervalSince(lastUpload) >= 60 || moved >= 150 else { return }
+        // On the road a small parcel every 20 seconds carries all positions of that stretch.
+        let service = LocationService.shared
+        let pause: Double = service.isLive ? 5 : service.isDriving ? 20 : 60
+        guard force || Date.now.timeIntervalSince(lastUpload) >= pause || moved >= 150 && !service.isDriving else { return }
         guard let bytes = UserDefaults.standard.data(forKey: AppState.profileKey),
               let profile = try? JSONDecoder().decode(ServerProfile.self, from: bytes),
               let url = AppState.normalizedServerURL(profile.baseURL),
@@ -273,13 +394,40 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
             inFlight = false
             if box.id != .invalid { UIApplication.shared.endBackgroundTask(box.id); box.id = .invalid }
         }
+        let api = APIClient(background: true)
+        api.configure(baseURL: url, token: token)
+        do {
+            let batch = TrackLog.shared.batch()
+            let data = try JSONSerialization.data(withJSONObject: body(location, points: batch))
+            let answer = try await api.execute(try api.request(path: "/v1/presence/location", method: "POST", body: data), as: PresenceAnswer.self)
+            LocationService.shared.setLive(until: answer.liveUntil?.rjDate)
+            lastUpload = .now; lastSent = location
+            TrackLog.shared.sent(batch)
+            UserDefaults.standard.set(Date.now.rjISO8601, forKey: "rjlove.last-background-location-at")
+        } catch {
+            DebugLogger.shared.log("Hintergrundstandort: " + error.localizedDescription, category: "Standort")
+        }
+    }
+    func finalRequest(_ location: CLLocation) -> URLRequest? {
+        guard let api = APIClient.saved(), let data = try? JSONSerialization.data(withJSONObject: body(location, closed: true, points: TrackLog.shared.batch())) else { return nil }
+        return try? api.request(path: "/v1/presence/location", method: "POST", body: data)
+    }
+    private func body(_ location: CLLocation, closed: Bool = false, points: [TrackLog.Point] = []) -> [String: Any] {
         UIDevice.current.isBatteryMonitoringEnabled = true
         var body: [String: Any] = [
             "latitude": location.coordinate.latitude, "longitude": location.coordinate.longitude,
             "horizontal_accuracy": location.horizontalAccuracy, "altitude": location.altitude,
-            "location_timestamp": location.timestamp.rjISO8601, "app_state": "background",
+            "location_timestamp": location.timestamp.rjISO8601,
+            "app_state": UIApplication.shared.applicationState == .active ? "foreground" : "background",
             "low_power_mode": ProcessInfo.processInfo.isLowPowerModeEnabled
         ]
+        let status = DeviceStatusService.shared
+        status.start()
+        if status.networkType != "offline" { body["network_type"] = status.networkType; body["network_detail"] = status.networkDetail }
+        if !points.isEmpty { body["points"] = TrackLog.json(points) }
+        if let focused = FocusService.shared.refresh() { body["focused"] = focused }
+        body["app_version"] = RJVersion.app
+        if status.motion != "Unbekannt" { body["motion"] = status.motion }
         if location.speed >= 0 { body["speed"] = location.speed }
         if location.course >= 0 { body["course"] = location.course }
         let level = UIDevice.current.batteryLevel
@@ -290,17 +438,20 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         case .unplugged: body["battery_state"] = "unplugged"
         default: break
         }
-        let api = APIClient(background: true)
-        api.configure(baseURL: url, token: token)
-        do {
-            let data = try JSONSerialization.data(withJSONObject: body)
-            _ = try await api.execute(try api.request(path: "/v1/presence/location", method: "POST", body: data), as: EmptyResponse.self)
-            lastUpload = .now; lastSent = location
-            UserDefaults.standard.set(Date.now.rjISO8601, forKey: "rjlove.last-background-location-at")
-        } catch {
-            DebugLogger.shared.log("Hintergrundstandort: " + error.localizedDescription, category: "Standort")
-        }
+        if let data = try? JSONEncoder().encode(PhoneReport.current(closed: closed)), let report = try? JSONSerialization.jsonObject(with: data) { body["permissions"] = report }
+        return body
     }
 }
+
+/// One complete report of this iPhone, also while no screen of RJ Love exists.
+@MainActor enum PresenceReporter {
+    static weak var app: AppState?
+    static func send() async {
+        if let app { await app.uploadPresence() }
+        else if let last = LocationService.shared.lastLocation { await BackgroundLocationUploader.shared.upload(last, force: true) }
+    }
+}
+
+struct PresenceAnswer: Decodable { let liveUntil: String?; enum CodingKeys: String, CodingKey { case liveUntil = "live_until" } }
 
 private final class BackgroundTaskBox: @unchecked Sendable { var id = UIBackgroundTaskIdentifier.invalid }

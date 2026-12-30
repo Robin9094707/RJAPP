@@ -11,13 +11,15 @@ struct QuietSchedule: Codable, Identifiable, Equatable {
 }
 
 struct ExternalPushSettings: Codable, Equatable {
-    var provider = "bark"
+    var provider = "apns"
     var barkDeviceKey = ""
     var ntfyServerURL = "https://ntfy.sh"
     var ntfyTopic = ""
     var ntfyAccessToken = ""
     var fallbackNtfy = false
     var allowCritical = true
+    /// Messages marked as important also arrive during quiet time. Missing on older servers.
+    var urgentBreaksQuiet: Bool? = nil
     var sound = "alarm"
     var volume = 10
     var repeatLimitMinutes = 0
@@ -27,7 +29,7 @@ struct ExternalPushSettings: Codable, Equatable {
         case barkDeviceKey = "bark_device_key", ntfyServerURL = "ntfy_server_url"
         case ntfyTopic = "ntfy_topic", ntfyAccessToken = "ntfy_access_token"
         case repeatLimitMinutes = "repeat_limit_minutes"
-        case fallbackNtfy = "fallback_ntfy", allowCritical = "allow_critical", quietSchedules = "quiet_schedules"
+        case fallbackNtfy = "fallback_ntfy", allowCritical = "allow_critical", quietSchedules = "quiet_schedules", urgentBreaksQuiet = "urgent_breaks_quiet"
     }
 }
 
@@ -36,13 +38,17 @@ struct QuietStatus: Decodable {
     var label: String
     var until: String?
 }
+/// Result of the server's own check with Apple; nil on older servers and right after a restart.
+struct ApplePushCheck: Decodable { var ok: Bool; var text: String }
+struct LastPush: Decodable { var registered: Bool; var status: String?; var reason: String?; var at: String? }
 struct PartnerPushStatus: Decodable, Identifiable {
     var userID: String
     var displayName: String
     var provider: String
     var quiet: QuietStatus
+    var push: LastPush?
     var id: String { userID }
-    enum CodingKeys: String, CodingKey { case provider, quiet; case userID = "user_id", displayName = "display_name" }
+    enum CodingKeys: String, CodingKey { case provider, quiet, push; case userID = "user_id", displayName = "display_name" }
 }
 struct ActivePushAlarm: Decodable, Identifiable {
     var id: String
@@ -61,8 +67,9 @@ struct ExternalPushStatus: Decodable {
     var attempts: [PushAttempt]
     var activeAlarms: [ActivePushAlarm]
     var integrationURL: String
+    var apple: ApplePushCheck?
     enum CodingKeys: String, CodingKey {
-        case settings, ready, issues, quiet, partners, attempts
+        case settings, ready, issues, quiet, partners, attempts, apple
         case barkServerURL = "bark_server_url", activeAlarms = "active_alarms", integrationURL = "integration_url"
     }
 }

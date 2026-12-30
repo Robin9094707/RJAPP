@@ -13,7 +13,7 @@ struct CountdownHubView:View {
             VStack(alignment:.leading,spacing:22) {
                 VStack(alignment:.leading,spacing:10) {
                     LoveEyebrow(text:"Jeder Tag ein bisschen mehr wir")
-                    Text("Unsere kleinen Ewigkeiten.").font(.system(size:32,weight:.medium,design:.serif))
+                    Text("Unsere kleinen Ewigkeiten.").font(.system(size:32,weight: .bold, design: .rounded))
                     Text("Euer Jahrestag und alles, worauf ihr euch gemeinsam freut.").foregroundStyle(.secondary)
                 }
                 if let ourDay,let item=LoveCountdown(record:ourDay) {

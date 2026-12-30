@@ -4,16 +4,20 @@ import UIKit
 // MARK: - Palette
 
 enum LovePalette {
-    static let cyan=Color(red:0.12,green:0.51,blue:0.55)
-    static let blue=Color(red:0.23,green:0.43,blue:0.78)
-    static let pink=Color(red:0.78,green:0.24,blue:0.43)
-    static let coral=Color(red:0.87,green:0.46,blue:0.36)
-    static let violet=Color(red:0.43,green:0.35,blue:0.64)
-    static let blush=Color(red:0.98,green:0.49,blue:0.57)
+    /// Brighter in dark mode, so colored text stays easy to read.
+    private static func tone(_ light:(Double,Double,Double),_ dark:(Double,Double,Double))->Color {
+        Color(uiColor:UIColor { let c=$0.userInterfaceStyle == .dark ? dark:light;return UIColor(red:c.0,green:c.1,blue:c.2,alpha:1) })
+    }
+    static let cyan=tone((0.10,0.49,0.54),(0.22,0.66,0.71))
+    static let blue=tone((0.20,0.40,0.80),(0.36,0.57,0.96))
+    static let pink=tone((0.85,0.17,0.38),(0.96,0.30,0.50))
+    static let coral=Color(red:0.93,green:0.40,blue:0.27)
+    static let violet=tone((0.45,0.33,0.78),(0.58,0.46,0.93))
+    static let blush=Color(red:1.00,green:0.50,blue:0.44)
     static let plum=Color(red:0.60,green:0.16,blue:0.36)
     static let surface=Color(uiColor:.secondarySystemGroupedBackground)
     /// The signature heart gradient used for primary moments.
-    static let heart=LinearGradient(colors:[blush,pink,plum],startPoint:.topLeading,endPoint:.bottomTrailing)
+    static let heart=LinearGradient(colors:[blush,pink],startPoint:.topLeading,endPoint:.bottomTrailing)
     static let dusk=LinearGradient(colors:[pink,violet],startPoint:.topLeading,endPoint:.bottomTrailing)
 }
 
@@ -28,14 +32,14 @@ enum LoveMetrics {
 }
 
 /// Motion tokens. Every animation in the app goes through these so the rhythm stays calm and consistent.
-/// 6.0: short, critically damped curves only. Nothing bounces, nothing loops forever.
+/// 10.0: soft springs for things you touch, short fades for everything else. Nothing loops without a reason.
 enum LoveMotion {
-    static let spring=Animation.smooth(duration:0.3)
+    static let spring=Animation.spring(duration:0.42,bounce:0.18)
     static let snappy=Animation.easeOut(duration:0.18)
-    static let bouncy=Animation.smooth(duration:0.25)
+    static let bouncy=Animation.spring(duration:0.45,bounce:0.32)
     static let gentle=Animation.easeInOut(duration:0.25)
     static let fade=Animation.easeInOut(duration:0.2)
-    static func entrance(_ index:Int)->Animation {fade}
+    static func entrance(_ index:Int)->Animation {.spring(duration:0.55,bounce:0.12).delay(Double(min(index,7))*0.045)}
     /// Returns nil while Reduce Motion is active so changes happen without movement.
     static func respecting(_ reduceMotion:Bool,_ animation:Animation=spring)->Animation? {reduceMotion ? nil:animation}
 }
@@ -46,23 +50,25 @@ enum LoveSurface {
     /// Same color iOS uses for grouped list rows, so cards and Forms match (also elevated in sheets).
     static let card=Color(uiColor:.secondarySystemGroupedBackground)
     static let inset=Color(uiColor:.tertiarySystemGroupedBackground)
+    static let page=Color(uiColor:UIColor { $0.userInterfaceStyle == .dark ? UIColor(red:0.045,green:0.035,blue:0.06,alpha:1):UIColor(red:0.957,green:0.95,blue:0.965,alpha:1) })
     static let hairline=Color.primary.opacity(0.06)
 }
 
 // MARK: - Backgrounds
 
-/// 7.0: the grouped-list background of iOS Settings with a soft rosé glow behind the top of the
-/// screen, like Apple's Health and Fitness apps. Static: drawn once, never animated.
+/// 10.0: a quiet page with a little of the home screen's sky at the top. Static: drawn once, never animated.
 struct LoveBackground:View {
     @Environment(\.colorScheme) private var scheme
     var body:some View {
         ZStack(alignment:.top) {
-            Color(uiColor:.systemGroupedBackground)
+            LoveSurface.page
             LinearGradient(colors:scheme == .dark
-                           ? [LovePalette.plum.opacity(0.34),LovePalette.violet.opacity(0.10),Color.clear]
-                           : [LovePalette.blush.opacity(0.22),LovePalette.pink.opacity(0.06),Color.clear],
+                           ? [LovePalette.pink.opacity(0.16),LovePalette.violet.opacity(0.07),Color.clear]
+                           : [LovePalette.blush.opacity(0.20),LovePalette.violet.opacity(0.06),Color.clear],
                            startPoint:.top,endPoint:.bottom)
-                .frame(height:420)
+                .frame(height:380)
+                // Anchored to the top of the display: a screen inside another one continues the glow without a seam.
+                .visualEffect { view,geometry in view.offset(y:-geometry.frame(in:.global).minY) }
         }
         .ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
     }
@@ -92,17 +98,17 @@ struct LoveAurora:View {
 
 // MARK: - Icons and rows
 
-/// 7.0: the iOS Settings icon tile – a solid, softly lit color square with a white glyph.
+/// 10.0: a plain colored glyph in lists, a solid color circle where the symbol leads a card.
 struct LoveIcon:View {
     let symbol:String
     var tint:Color=LovePalette.pink
     var size:CGFloat=44
     var body:some View {
-        let shape=RoundedRectangle(cornerRadius:size*0.27,style:.continuous)
-        Image(systemName:symbol).font(.system(size:size*0.46,weight:.semibold)).symbolRenderingMode(.monochrome).foregroundStyle(.white)
+        let quiet=size<=34
+        Image(systemName:symbol).font(.system(size:size*(quiet ? 0.62:0.42),weight:.semibold))
+            .symbolRenderingMode(quiet ? .hierarchical:.monochrome).foregroundStyle(quiet ? AnyShapeStyle(tint):AnyShapeStyle(.white))
             .frame(width:size,height:size)
-            .background{shape.fill(tint.gradient)}
-            .overlay{shape.strokeBorder(.white.opacity(0.14),lineWidth:0.5)}
+            .background{if !quiet {Circle().fill(tint.gradient)}}
             .accessibilityHidden(true)
     }
 }
@@ -151,6 +157,26 @@ private struct LoveCardSurface:ViewModifier {
     }
 }
 
+private struct LoveReveal:ViewModifier {
+    let shown:Bool
+    let index:Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content:Content)->some View {
+        let hidden = !shown && !reduceMotion && index<8
+        content.opacity(hidden ? 0:1).offset(y:hidden ? 22:0)
+            .animation(reduceMotion ? nil:LoveMotion.entrance(index),value:shown)
+    }
+}
+private struct LoveScrollEffect:ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content:Content)->some View {
+        let still=reduceMotion
+        content.scrollTransition(.interactive) { view,phase in
+            view.scaleEffect(still || phase.isIdentity ? 1:0.96).opacity(still || phase.isIdentity ? 1:0.7)
+        }
+    }
+}
+
 /// Opaque card fill with a hairline edge and, in light mode, a whisper of depth.
 private struct LoveSolidSurface<S: Shape>: ViewModifier {
     let shape: S
@@ -160,9 +186,9 @@ private struct LoveSolidSurface<S: Shape>: ViewModifier {
         content
             .background {
                 ZStack { shape.fill(LoveSurface.card); shape.fill(tint) }
-                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.05), radius: 10, y: 3)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.055), radius: 14, y: 5)
             }
-            .overlay { shape.stroke(LoveSurface.hairline, lineWidth: 0.5).allowsHitTesting(false) }
+            .overlay { shape.stroke(LoveSurface.hairline, lineWidth: scheme == .dark ? 0.5 : 0).allowsHitTesting(false) }
     }
 }
 
@@ -197,11 +223,11 @@ extension View {
 
     func loveCard()->some View {modifier(LoveCardSurface())}
 
-    /// 6.0: screens appear at once. Kept as a no-op so callers stay unchanged.
-    func loveReveal(_ shown:Bool,index:Int=0)->some View {self}
+    /// The first cards of a screen rise into place once. Everything below is simply there.
+    func loveReveal(_ shown:Bool,index:Int=0)->some View {modifier(LoveReveal(shown:shown,index:index))}
 
-    /// 6.0: no scroll-driven scaling; plain, fast scrolling.
-    func loveScrollEffect()->some View {self}
+    /// Cards ease in at the edges while scrolling.
+    func loveScrollEffect()->some View {modifier(LoveScrollEffect())}
 }
 
 // MARK: - Buttons
@@ -217,9 +243,9 @@ struct LovePressStyle:ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         var body:some View {
             configuration.label
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98:1)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965:1)
                 .opacity(enabled ? (configuration.isPressed ? 0.75:1):0.45)
-                .animation(reduceMotion ? nil:.easeOut(duration:0.12),value:configuration.isPressed)
+                .animation(reduceMotion ? nil:.spring(duration:0.28,bounce:0.3),value:configuration.isPressed)
                 .contentShape(Rectangle())
         }
     }
@@ -231,7 +257,7 @@ extension ButtonStyle where Self == LovePressStyle {
 // MARK: - Typography helpers
 
 extension Font {
-    static func loveDisplay(_ size:CGFloat,weight:Font.Weight = .medium)->Font {.system(size:size,weight:weight,design:.serif)}
+    static func loveDisplay(_ size:CGFloat,weight:Font.Weight = .bold)->Font {.system(size:size,weight:weight,design:.rounded)}
 }
 
 struct LoveSectionTitle: View {
@@ -386,8 +412,8 @@ struct LoveEyebrow: View {
     let text: String
     var tint: Color = LovePalette.pink
     var body: some View {
-        Text(text.uppercased()).fixedSize(horizontal: false, vertical: true).font(.system(size: 10.5, weight: .bold, design: .rounded))
-            .tracking(1.8).foregroundStyle(tint)
+        Text(text).fixedSize(horizontal: false, vertical: true).font(.system(.subheadline, design: .rounded, weight: .semibold))
+            .foregroundStyle(tint)
     }
 }
 struct LoveMetric: View {

@@ -13,7 +13,7 @@ struct AIDaySummaryView:View {
     private var ready:Bool{status?.available==true && status?.myConsent==true && status?.partnerConsent==true}
     var body:some View {
         ScrollView{VStack(alignment:.leading,spacing:22){
-            VStack(alignment:.leading,spacing:16){LoveEyebrow(text:"Aus kleinen Momenten wird ein Wir");HStack{Text("Ein Tag,\nder bleiben darf.").font(.system(size:33,weight:.medium,design:.serif));Spacer();LoveIcon(symbol:"sparkles",tint:LovePalette.violet,size:62)};Text("Ein liebevoll formulierter Rückblick aus euren gespeicherten Momenten. Mit kleinen Kapiteln und einer Frage für euren Abend.").font(.subheadline).foregroundStyle(.secondary)}.loveCard()
+            VStack(alignment:.leading,spacing:16){LoveEyebrow(text:"Aus kleinen Momenten wird ein Wir");HStack{Text("Ein Tag,\nder bleiben darf.").font(.system(size:33,weight: .bold, design: .rounded));Spacer();LoveIcon(symbol:"sparkles",tint:LovePalette.violet,size:62)};Text("Ein liebevoll formulierter Rückblick aus euren gespeicherten Momenten. Mit kleinen Kapiteln und einer Frage für euren Abend.").font(.subheadline).foregroundStyle(.secondary)}.loveCard()
             VStack(alignment:.leading,spacing:16){
                 DatePicker("Euer Tag",selection:$day,in:...Date.now,displayedComponents:.date).disabled(busy)
                 if let status {
@@ -34,7 +34,7 @@ struct AIDaySummaryView:View {
     private func summary(_ value:AIDaySummary)->some View {
         VStack(alignment:.leading,spacing:22){
             HStack{Label("Mit KI formuliert",systemImage:"sparkles").font(.caption.bold()).foregroundStyle(LovePalette.violet);Spacer();if value.cached{Text("Schon für euch bewahrt").font(.caption2).foregroundStyle(.secondary)}}
-            Text(value.summary.title).font(.system(size:31,weight:.medium,design:.serif))
+            Text(value.summary.title).font(.system(size:31,weight: .bold, design: .rounded))
             Text(value.summary.intro).font(.body).lineSpacing(4)
             ForEach(Array(value.summary.highlights.enumerated()),id:\.offset){_,highlight in
                 VStack(alignment:.leading,spacing:10){Label(highlight.title,systemImage:"heart.text.square.fill").font(.headline).foregroundStyle(LovePalette.pink);Text(highlight.detail).font(.subheadline).lineSpacing(4)
@@ -42,7 +42,7 @@ struct AIDaySummaryView:View {
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(16).background(LovePalette.pink.opacity(0.06),in:RoundedRectangle(cornerRadius:20))
             }
             if !value.summary.reflection.isEmpty{VStack(alignment:.leading,spacing:8){LoveEyebrow(text:"Ein Gedanke für euch");Text(value.summary.reflection).font(.body).lineSpacing(4)}}
-            if !value.summary.question.isEmpty{VStack(alignment:.leading,spacing:8){Label("Für euer Abendgespräch",systemImage:"bubble.left.and.bubble.right.fill").font(.caption.bold()).foregroundStyle(LovePalette.violet);Text(value.summary.question).font(.system(.title3,design:.serif))}.padding(18).frame(maxWidth:.infinity,alignment:.leading).background(LovePalette.violet.opacity(0.08),in:RoundedRectangle(cornerRadius:22))}
+            if !value.summary.question.isEmpty{VStack(alignment:.leading,spacing:8){Label("Für euer Abendgespräch",systemImage:"bubble.left.and.bubble.right.fill").font(.caption.bold()).foregroundStyle(LovePalette.violet);Text(value.summary.question).font(.system(.title3,design: .rounded).weight(.semibold))}.padding(18).frame(maxWidth:.infinity,alignment:.leading).background(LovePalette.violet.opacity(0.08),in:RoundedRectangle(cornerRadius:22))}
             Text("\(value.sourceCount) von \(value.totalCount) gespeicherten Momenten · "+(value.generatedAt.rjDate?.formatted(date:.abbreviated,time:.shortened) ?? "")).font(.caption2).foregroundStyle(.secondary)
             Text("Der Rückblick kennt nur eure Beschreibungen, sieht keine Bilder und kann sich irren. Er ist keine Bewertung eurer Beziehung und kein vollständiges Tagebuch.").font(.caption2).foregroundStyle(.secondary)
         }.loveCard().textSelection(.enabled).accessibilityIdentifier("ai-summary-card")

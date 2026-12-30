@@ -51,7 +51,7 @@ struct CinemaView: View {
         VStack(alignment: .leading, spacing: 14) {
             LoveEyebrow(text: "Dein Lieblingsmensch. Euer Lieblingsfilm.")
             HStack {
-                Text("Noch eine Folge.\nMit dir.").font(.system(size: 34,weight: .medium,design: .serif))
+                Text("Noch eine Folge.\nMit dir.").font(.system(size: 34,weight: .bold, design: .rounded))
                 Spacer(); LoveIcon(symbol: "play.tv.fill",tint: LovePalette.violet,size: 62)
             }
             Text("YouTube, deine Plex-Mediathek und ein eigener Platz auf dem Fernseher.").font(.subheadline).foregroundStyle(.secondary)
@@ -210,7 +210,7 @@ struct CinemaYouTubeBrowser: View {
         VStack(alignment: .leading,spacing: 6) {
             Link("YouTube-Nutzungsbedingungen",destination: URL(string: "https://www.youtube.com/t/terms")!)
             Link("Google-Datenschutz",destination: URL(string: "https://policies.google.com/privacy")!)
-            Link("RJ-Love-Datenschutz",destination: URL(string: "https://github.com/Robin9094707/RJAPP/blob/codex/airplay-4.1.0/PRIVACY.md")!)
+            NavigationLink("RJ-Love-Datenschutz") { PrivacyView() }
         }.font(.caption)
     }
     private func webButton(_ title: String,symbol: String,path: String) -> some View {

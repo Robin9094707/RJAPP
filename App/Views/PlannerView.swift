@@ -11,7 +11,7 @@ struct PlannerView:View {
     private func next(_ record:SharedRecord)->Date {guard let date=(record.payload.dueAt ?? record.payload.startAt)?.rjDate else{return .distantFuture};return PlannerService.occurrences(date,yearly:record.payload.recurrence=="yearly").first ?? date}
     var body:some View {
         ScrollView {VStack(alignment:.leading,spacing:20){
-            VStack(alignment:.leading,spacing:12){LoveEyebrow(text:"Zeit füreinander");Text("Was wir vorhaben.").font(.system(size:32,weight:.medium,design:.serif));Text("Ein Date, ein wichtiger Termin oder jedes Jahr wieder unser Tag.").foregroundStyle(.secondary)}.loveCard()
+            VStack(alignment:.leading,spacing:12){LoveEyebrow(text:"Zeit füreinander");Text("Was wir vorhaben.").font(.system(size:32,weight: .bold, design: .rounded));Text("Ein Date, ein wichtiger Termin oder jedes Jahr wieder unser Tag.").foregroundStyle(.secondary)}.loveCard()
             DatePicker("Unser Kalender",selection:$day,displayedComponents:.date).datePickerStyle(.graphical).loveGlass(in:RoundedRectangle(cornerRadius:26))
             Toggle("Alle Termine anzeigen",isOn:$all)
             Button("Gemeinsam etwas planen",systemImage:"calendar.badge.plus"){creating=true}.buttonStyle(.borderedProminent).controlSize(.large)
@@ -78,7 +78,7 @@ struct ThoughtHistoryView:View {
     @Environment(AppState.self) private var app
     @State private var history:[ThoughtEvent]=[]
     var body:some View {ScrollView{LazyVStack(alignment:.leading,spacing:15){
-        Text("Jeder Tipp ein kleines Ich-liebe-dich.").font(.system(size:30,weight:.medium,design:.serif)).padding(.bottom,10)
+        Text("Jeder Tipp ein kleines Ich-liebe-dich.").font(.system(size:30,weight: .bold, design: .rounded)).padding(.bottom,10)
         Text("Frühere Tageszähler bleiben erhalten. Einzelne Uhrzeiten werden ab Version 3.0 aufgezeichnet; bei älteren Gedanken sind sie unbekannt.").font(.footnote).foregroundStyle(.secondary)
         ForEach(history){event in HStack(alignment:.top,spacing:14){Image(systemName:"heart.fill").foregroundStyle(event.userID==app.me?.id ? LovePalette.cyan:LovePalette.pink).font(.title2);VStack(alignment:.leading,spacing:7){Text(event.userID==app.me?.id ? "Du denkst an deinen Lieblingsmenschen":"\(app.partner?.displayName ?? "Schatzi") denkt an dich").font(.headline);if let date=event.occurredAt?.rjDate{Text(date.formatted(.dateTime.day().month(.wide).year().hour().minute().second())).font(.subheadline.monospacedDigit())}else{Text("Nachgesendeter Gedanke · ursprüngliche Uhrzeit unbekannt").font(.caption)};if let date=event.receivedAt.rjDate{Text("Am Server angekommen: "+date.formatted(.dateTime.day().month().year().hour().minute().second())).font(.caption2).foregroundStyle(.secondary)}};Spacer()}.loveCard()}
         if history.isEmpty{ContentUnavailableView("Das nächste Herz wartet",systemImage:"heart.fill")}

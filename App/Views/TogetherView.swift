@@ -317,10 +317,10 @@ struct ReminderEditorView: View {
                         if let me = appState.me { Text("Nur \(me.displayName)").tag(me.id) }
                         if let partner = appState.partner { Text("Nur \(partner.displayName)").tag(partner.id) }
                     }
-                    Toggle("Kritischer Bark-Weckruf", isOn: $alarmEnabled)
+                    Toggle("Als Weckruf zustellen", isOn: $alarmEnabled)
                 }
                 Section {
-                    Text("Der Server sendet zur Fälligkeit über Bark oder ntfy. Kritisches Klingeln gibt es mit Bark und deiner Freigabe; die Ruhezeiten des Empfängers gelten immer.")
+                    Text("Der Server sendet zur Fälligkeit über den Push-Weg, den der Empfänger gewählt hat. Die Ruhezeiten des Empfängers gelten immer.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -337,7 +337,7 @@ struct ReminderEditorView: View {
                 Button("Speichern") { save() }
                 Button("Abbrechen", role: .cancel) {}
             } message: {
-                Text(alarmEnabled ? "Der Server berücksichtigt die Bark-Berechtigung und die Ruhezeiten des Empfängers." : "Die Erinnerung wird ohne Systemalarm geteilt.")
+                Text(alarmEnabled ? "Der Server beachtet den Push-Weg und die Ruhezeiten des Empfängers." : "Die Erinnerung wird ohne Systemalarm geteilt.")
             }
         }
     }

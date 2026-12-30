@@ -13,7 +13,7 @@ struct EveningRitualView:View {
             VStack(alignment:.leading,spacing:20) {
                 HStack(spacing:12){Image(systemName:"moon.stars.fill").font(.system(size:38)).foregroundStyle(LovePalette.violet);Image(systemName:"heart.fill").font(.system(size:24)).foregroundStyle(LovePalette.pink);Spacer();Text(day.formatted(date:.abbreviated,time:.omitted)).font(.caption).foregroundStyle(.secondary)}
                 LoveEyebrow(text:"Zwei Minuten. Nur für euch.")
-                Text("Drei kleine Dinge.\nEin großes Wir.").font(.system(size:34,weight:.medium,design:.serif))
+                Text("Drei kleine Dinge.\nEin großes Wir.").font(.system(size:34,weight: .bold, design: .rounded))
                 Text("Was war schön? Wofür bist du dankbar? Worauf freust du dich mit deinem Lieblingsmenschen? Ein kleines Ritual, das eure guten Momente bewahrt.").font(.subheadline).foregroundStyle(.secondary)
                 HStack(spacing:14){ForEach(0..<2){index in Image(systemName:index<contributions.count ? "heart.fill":"heart").font(.system(size:30)).foregroundStyle(index<contributions.count ? LovePalette.pink:LovePalette.violet.opacity(0.35))};Text("\(contributions.count) von 2 Beiträgen").font(.caption.bold()).foregroundStyle(.secondary)}
                 Text("Keine Pflicht, kein Punktestand. Eure Beiträge sind sofort füreinander sichtbar und nur innerhalb eures Paars gespeichert.").font(.caption).foregroundStyle(.secondary)
@@ -49,7 +49,7 @@ private struct RitualComposer:View {
     var body:some View {
         NavigationStack {
             Form {
-                Section {Text("Ein paar ehrliche Worte sind genug.").font(.system(.title2,design:.serif));Text(day.formatted(date:.long,time:.omitted)).font(.caption).foregroundStyle(.secondary)}
+                Section {Text("Ein paar ehrliche Worte sind genug.").font(.system(.title2,design: .rounded).weight(.semibold));Text(day.formatted(date:.long,time:.omitted)).font(.caption).foregroundStyle(.secondary)}
                 Section("Ein schöner Moment heute"){TextField("Das möchte ich behalten …",text:$beautiful,axis:.vertical).lineLimit(3...6)}
                 Section("Ein kleines Danke an dich"){TextField("Heute danke ich dir für …",text:$thanks,axis:.vertical).lineLimit(3...6)}
                 Section("Darauf freue ich mich mit dir"){TextField("Morgen oder irgendwann …",text:$tomorrow,axis:.vertical).lineLimit(3...6)}

@@ -48,7 +48,7 @@ private enum AudioEditError: LocalizedError {
     }
     func stop() {
         stopTask?.cancel(); stopTask = nil; player?.stop(); player = nil; playing = false
-        if !EveningPlaylistService.shared.active {try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)}
+        if !EveningPlaylistService.shared.active {AudioSessionGate.release()}
     }
 }
 struct AudioTrimControls: View {
@@ -96,7 +96,7 @@ struct FartEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     LoveEyebrow(text: "Noch ein bisschen Feinschliff")
-                    Text("Nur das Beste bleibt.").font(.system(size: 31, weight: .medium, design: .serif))
+                    Text("Nur das Beste bleibt.").font(.system(size: 31, weight: .bold, design: .rounded))
                     if let url {
                         AudioTrimControls(url: url, duration: clip.duration, waveform: clip.waveform, start: $start, end: $end).loveCard()
                         TextField("Name", text: $title).textFieldStyle(.roundedBorder)

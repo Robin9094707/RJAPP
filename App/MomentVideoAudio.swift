@@ -26,7 +26,7 @@ import Foundation
     func release(owner:UUID){
         guard self.owner==owner else{return}
         player?.pause();self.owner=nil;player=nil
-        try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+        AudioSessionGate.release()
     }
     func stop(){if let owner{release(owner:owner)}}
 }

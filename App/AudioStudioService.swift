@@ -87,7 +87,7 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
                 if let values = buffer.floatChannelData?[0] { for i in 0..<88200 { values[i] = Float(sin(Double(i) / 44100 * 440 * 2 * .pi) * 0.1) } }
                 try file.write(from: buffer)
             }
-            let value = FartDraft(id: id, ownerID: "robin", duration: 2, waveform: (0..<60).map { abs(sin(Double($0) * 0.3)) })
+            let value = FartDraft(id: id, ownerID: "me", duration: 2, waveform: (0..<60).map { abs(sin(Double($0) * 0.3)) })
             draft = value; mode = .review; elapsed = 2; try AudioDraftStore.save(value)
         } catch { errorMessage = error.localizedDescription }
     }
@@ -291,7 +291,7 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
         if clearQueue{playlist=[];playlistAPI=nil;queueIndex=0;queueCount=0}
         if !hasRecording{deactivateSession()}
     }
-    private func deactivateSession() { if !EveningPlaylistService.shared.active && !MomentVideoAudio.shared.active {try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)} }
+    private func deactivateSession() { if !EveningPlaylistService.shared.active && !MomentVideoAudio.shared.active {AudioSessionGate.release()} }
     private func startRecordingActivity() {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = FartRecordingAttributes.ContentState(startedAt: .now, elapsed: 0, paused: false)

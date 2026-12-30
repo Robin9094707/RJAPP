@@ -4,7 +4,7 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>eu.rjuhas.rjlove.refresh</string>
+		<string>de.rj.love.refresh</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>de</string>
@@ -26,7 +26,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>eu.rjuhas.rjlove</string>
+			<string>de.rj.love</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>rjlove</string>
@@ -35,6 +35,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>RJ Love verwendet AlarmKit für ausdrücklich bestätigte Weckrufe und gemeinsame Erinnerungen, damit sie zuverlässig als iOS-Systemalarm erscheinen.</string>
 	<key>NSAppTransportSecurity</key>
@@ -51,7 +53,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>RJ Love schützt deine privaten Tagebuchseiten auf Wunsch mit Face ID.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>RJ Love liest nach deiner Auswahl Aktivität, Schlafphasen, Vitalwerte und Körpermessungen wie Gewicht, Temperatur und Blutdruck. Welche Zusammenfassungen Raphaela oder Robin sehen darf, legst du getrennt in der App fest.</string>
+	<string>RJ Love liest nach deiner Auswahl Aktivität, Schlafphasen, Vitalwerte und Körpermessungen wie Gewicht, Temperatur und Blutdruck. Welche Zusammenfassungen dein Gegenüber sehen darf, legst du getrennt in der App fest.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>RJ Love liest Health-Daten nur und schreibt oder ändert dort nichts.</string>
 	<key>NSHomeKitUsageDescription</key>
 	<string>Auf deinen Wunsch zeigt RJ Love Kameras aus deinem oder einem mit dir geteilten Apple-Home-Zuhause. Es werden keine Kameraaufnahmen auf den RJ-Server geladen.</string>
 	<key>NSLocalNetworkUsageDescription</key>
@@ -66,7 +70,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RJ Love zeigt deinen Standort ausschließlich deinem verbundenen Partner auf der privaten Karte.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RJ Love nimmt deine Duftpost und Sprachnachrichten nur im sichtbaren Recorder auf. Du kannst sie vor dem Teilen anhören.</string>
+	<string>RJ Love nimmt auf, solange du sprichst: für Duftpost, Sprachnachrichten und den Funk. Beim Funken hört dein Gegenüber dich live.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Bewegung &amp; Fitness erkennt energiesparend, ob du läufst, Fahrrad oder Auto fährst, und zeigt diesen freiwillig geteilten Status deinem Partner.</string>
 	<key>NSNearbyInteractionUsageDescription</key>
@@ -84,7 +88,7 @@
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 	<key>RJAppGroupIdentifier</key>
-	<string>group.dfbc88d056a46f1b.1</string>
+	<string>group.de.rj.love</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>
@@ -94,6 +98,7 @@
 		<string>fetch</string>
 		<string>remote-notification</string>
 		<string>nearby-interaction</string>
+		<string>push-to-talk</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>
@@ -136,6 +141,16 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSFocusStatusUsageDescription</key>
+	<string>Dein Lieblingsmensch sieht, ob gerade ein Fokus an ist, aber nicht welcher. Freiwillig.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
+	<key>INIntentsSupported</key>
+	<array>
+		<string>INSendMessageIntent</string>
+		<string>INShareFocusStatusIntent</string>
+	</array>
 </dict>
 </plist>
-

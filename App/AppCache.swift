@@ -18,7 +18,7 @@ struct CachedAppSnapshot: Codable, Sendable {
 enum AppCache {
     private static let cacheVersion = 1
     /// Encoding and writing happen on this serial queue, never on the main thread.
-    private static let queue = DispatchQueue(label: "eu.rjuhas.rjlove.offline-cache", qos: .utility)
+    private static let queue = DispatchQueue(label: "de.rj.love.offline-cache", qos: .utility)
     private static let state = PendingState()
 
     private struct Envelope: Codable {

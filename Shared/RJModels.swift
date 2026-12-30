@@ -345,6 +345,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     let maxRequestMB: Int
     var journeyEnabled: Bool? = nil
     var messengerEnabled: Bool? = nil
+    var chatEventsEnabled: Bool? = nil, searchEnabled: Bool? = nil
     var speechEnabled: Bool? = nil, speechReady: Bool? = nil
     var loveNotesEnabled: Bool? = nil
     var profileRefreshEnabled: Bool? = nil
@@ -353,6 +354,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
+        case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"

@@ -285,7 +285,7 @@ struct HomeKitView:View {
                     Text("Für den Zugriff auf das Zuhause des anderen braucht ihr die Einladung in Apple Home. RJ-Anmeldedaten erteilen keine Home-Rechte. Sprechen hängt von Kamera und Home-Freigabe ab. HomeKit Secure Video-Aufzeichnungen bleiben in Apple Home.").font(.footnote).foregroundStyle(.secondary)
                 }
             }.padding(20)
-        }.background(LoveBackground()).navigationTitle("Unser Zuhause").navigationBarTitleDisplayMode(.inline)
+        }.background(LoveBackground()).chatReturn().navigationTitle("Unser Zuhause").navigationBarTitleDisplayMode(.inline)
     }
 }
 private struct HomeAccessoryCard:View {

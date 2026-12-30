@@ -51,7 +51,7 @@ struct NotificationDestinationView: View {
             }
         } else if let clip = content?.clip {
             ScrollView { FartClipCard(clip: app.farts.first { $0.id == clip.id } ?? clip).padding(20) }
-                .navigationTitle("Deine Duftpost")
+                .chatReturn().navigationTitle("Deine Duftpost")
         } else if content?.record?.kind == .group {
             GroupChatView()
         } else if let record = content?.record, record.kind != .chat {
@@ -60,7 +60,7 @@ struct NotificationDestinationView: View {
             switch route.target {
             case "documents": DocumentsView(folderID:content?.folderID,highlightID:content?.documentID)
             case "chat": MessengerView(initialMessageID: route.identifier)
-            case "partner": PartnerProfileView()
+            case "partner": PartnerFactsView()
             case "planner": PlannerView()
             case "alarms": DeliveryCenterView()
             case "moments": MomentsView()
@@ -98,7 +98,7 @@ private struct NotificationRecordDetail: View {
                 if let notes = record.payload.notes, !notes.isEmpty, record.kind != .ritual { Text(notes).textSelection(.enabled) }
                 if editable { Button("Bearbeiten", systemImage: "pencil") { editing = true }.buttonStyle(.borderedProminent) }
             }.padding(20)
-        }.navigationTitle(record.kind == .poop ? "Drop-Poop" : record.payload.title ?? "Für euch")
+        }.chatReturn().navigationTitle(record.kind == .poop ? "Drop-Poop" : record.payload.title ?? "Für euch")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $editing) {
                 switch record.kind {

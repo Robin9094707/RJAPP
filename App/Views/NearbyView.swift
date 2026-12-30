@@ -56,7 +56,7 @@ struct NearbyView: View {
                     Label("Ohne Hintergrundoption pausiert die Suche beim App-Wechsel. Hintergrundsuche und Token-Freigabe sind auf ein kurzes Suchfenster ausgelegt. Die automatische Bereitschaft lässt sich jederzeit ausschalten.", systemImage: "hand.raised.fill")
                 }.font(.footnote).foregroundStyle(.secondary).loveCard()
             }.padding(24)
-        }.background(LoveBackground()).navigationTitle("Dich finden").navigationBarTitleDisplayMode(.inline)
+        }.background(LoveBackground()).chatReturn().navigationTitle("Dich finden").navigationBarTitleDisplayMode(.inline)
         .onAppear{appState.nearby.setVisible(true);Task{await appState.refreshNearbySearch()}}
         .onDisappear{appState.nearby.setVisible(false)}
     }

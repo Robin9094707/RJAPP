@@ -27,6 +27,6 @@ struct LiveActivitySettingsView:View {
                 Text("Die Dynamic Island zeigt die kompakte Ansicht. Länger gedrückt halten öffnet die große Ansicht. Bei mehreren aktiven Apps entscheidet iOS über die sichtbare Darstellung. Eine App kann das Aufklappen nicht erzwingen.")
                 Text("Maximal acht Stunden aktiv. Veraltete Daten werden kenntlich gemacht. Hintergrund-Ortung ist eine separate Freigabe und wird durch die Live-Aktivität nicht eingeschaltet.")
             }.font(.footnote).foregroundStyle(.secondary)
-        }.navigationTitle("Live-Aktivität").navigationBarTitleDisplayMode(.inline)
+        }.chatReturn().navigationTitle("Live-Aktivität").navigationBarTitleDisplayMode(.inline)
     }
 }

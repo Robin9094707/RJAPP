@@ -155,7 +155,7 @@ struct DailyQuestionHistoryView: View {
                 }
             }
         }
-        .navigationTitle("Eure Fragen")
+        .chatReturn().navigationTitle("Eure Fragen")
         .task { await load() }
         .refreshable { await load() }
     }
@@ -185,7 +185,7 @@ struct DailyQuestionView: View {
             .padding(LoveMetrics.screenPadding).frame(maxWidth: 680).frame(maxWidth: .infinity)
         }
         .background(LoveBackground())
-        .navigationTitle("Frage des Tages")
+        .chatReturn().navigationTitle("Frage des Tages")
         .refreshable { await app.refreshDailyQuestion() }
         .task { await app.refreshDailyQuestion() }
     }

@@ -33,15 +33,12 @@ struct LoveHubView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: section)
-        .background(LoveBackground()).navigationTitle("Nur wir zwei").navigationBarTitleDisplayMode(.large)
+        .background(LoveBackground()).chatReturn().navigationTitle("Nur wir zwei").navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement:.principal){NavigationLink{EveningRitualView()}label:{Label("Unser Ritual",systemImage:"moon.stars.fill").font(.caption.bold())}}
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink { PlannerView() } label: { Image(systemName:"calendar.badge.clock") }
                     .accessibilityLabel("Gemeinsame Planung")
-            }
-            if !appState.homeLayout.hasChatTab {
-                ToolbarItem(placement: .topBarTrailing) { NavigationLink { MessengerView() } label: { Image(systemName: "bubble.left.and.bubble.right.fill") }.accessibilityLabel("Chat") }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink { TogetherView() } label: { Image(systemName: "tray.full") }

@@ -36,6 +36,8 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var place: ChatPlace?
     var effect: String?
     var replyTo: String?
+    /// The card of an event this message answers (13.0).
+    var replyEvent: String?
     var forwarded: Bool?
     var editedAt: String?
     var notificationPriority: String?
@@ -49,7 +51,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
         case text, attachments, place, effect, forwarded, autoplay, urgency, transcript
-        case replyTo = "reply_to", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
+        case replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
     var items: [ChatAttachment] {

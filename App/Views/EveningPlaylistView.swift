@@ -29,7 +29,7 @@ struct EveningPlaylistView:View {
             if let error{Text(error).font(.footnote).foregroundStyle(.orange);Button("Archiv erneut laden"){Task{await load()}}.buttonStyle(.bordered)}
             if !loading,filtered.isEmpty,error==nil {ContentUnavailableView("Euer Abend wartet noch",systemImage:video ? "film":"waveform",description:Text(video ? "Teilt ein Video unter Momente oder wählt eine andere Person.":"Teilt eine Duftaufnahme oder wählt eine andere Person."))}
             ForEach(Array(filtered.enumerated()),id:\.element.id){i,track in HStack(spacing:12){Text("\(i+1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:26);Image(systemName:track.isVideo ? "film.fill":"waveform").foregroundStyle(LovePalette.violet);VStack(alignment:.leading,spacing:4){Text(track.title).font(.subheadline.bold()).lineLimit(2);Text((track.ownerID==app.me?.id ? "Du":app.partner?.displayName ?? "Schatzi")+" · "+track.date.formatted(date:.abbreviated,time:.omitted)).font(.caption).foregroundStyle(.secondary)};Spacer();Button{playback.start(filtered,api:app.api,from:i);scrollRequest=UUID()}label:{Image(systemName:"play.circle.fill").font(.title2)}.accessibilityLabel("Abspielen ab "+track.title)}.loveCard()}
-        }.padding(20)}.background(LoveBackground()).navigationTitle("Euer Abend").navigationBarTitleDisplayMode(.inline).task{await load()}.refreshable{await load()}
+        }.padding(20)}.background(LoveBackground()).chatReturn().navigationTitle("Euer Abend").navigationBarTitleDisplayMode(.inline).task{await load()}.refreshable{await load()}
         .onChange(of:scrollRequest){_,_ in Task{try? await Task.sleep(for:.milliseconds(120));withAnimation(.smooth){proxy.scrollTo("evening-player",anchor:.top)}}}
         }
     }

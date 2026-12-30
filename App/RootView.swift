@@ -1,6 +1,5 @@
 import SwiftUI
 
-enum AppTab:Hashable {case home,map,together,moments,cinema,settings,shortcut(HomeQuickAction)}
 struct RootView:View {
     @Environment(AppState.self) private var appState
     @ObservedObject private var update=UpdateCoordinator.shared
@@ -27,7 +26,7 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-notes") {NavigationStack{LoveNotesView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-draw") {LoveNoteEditor()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-update") {NewVersionView()}
-                else if ProcessInfo.processInfo.arguments.contains("--preview-partner") {NavigationStack{PartnerProfileView()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-partner") {NavigationStack{PartnerPage()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-pause") {RadioPauseView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-volume") {RadioVolumeView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-sounds") {RadioSoundsView()}
@@ -44,6 +43,7 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-delivery") {NavigationStack{DeliveryCenterView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-planner") {NavigationStack{PlannerView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-media-composer") {MediaComposer(media:PreviewFixtures.media(),kind:.moment)}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-facts") {NavigationStack{PartnerFactsView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-messenger") {NavigationStack{MessengerView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-lovehub") {NavigationStack{LoveHubView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-sharing") {NavigationStack{ProfileSettingsDetailView(section:.sharing)}}
@@ -51,9 +51,9 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-storage") {NavigationStack{ChatStorageView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-setup") {SetupJourneyView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-health") {NavigationStack{HealthDashboardView()}}
-                else {MainTabView()}
+                else {MainView()}
                 #else
-                MainTabView()
+                MainView()
                 #endif
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).accessibilityIdentifier("rj-root").previewAccessibilityEnvironment()
@@ -65,79 +65,9 @@ struct RootView:View {
             .alert(item:Binding(get:{appState.alert},set:{appState.alert=$0})){Alert(title:Text($0.title),message:Text($0.message),dismissButton:.default(Text("OK")))}
     }
 }
-struct MainTabView:View {
-    @Environment(AppState.self) private var appState
-    @State private var cinema = CinemaCoordinator.shared
-    @State private var extraDestination: HomeQuickAction?
-    private func tabID(_ action:HomeQuickAction)->AppTab {
-        switch action {case .home:return .home;case .map:return .map;case .together:return .together;case .experience:return .moments;case .cinema:return .cinema;default:return .shortcut(action)}
-    }
-    private var visibleTabs:[AppTab] { appState.homeLayout.tabs.map { tabID($0.action) } }
-    var body:some View {
-        @Bindable var state=appState
-        @Bindable var journey=appState.setupJourney
-        TabView(selection:$state.selectedTab) {
-            ForEach(appState.homeLayout.tabs) { item in
-                Tab(item.title,systemImage:item.action.symbol,value:tabID(item.action)) {
-                    NavigationStack {
-                        QuickActionDestination(action:item.action)
-                            .toolbar { ToolbarItem(placement:item.action == .messenger ? .topBarLeading:.topBarTrailing) { Button { appState.showingProfile=true } label:{Image(systemName:"person.crop.circle")} .accessibilityLabel("Profil und Einstellungen") } }
-                    }.modifier(CinemaVideoInset(tab:tabID(item.action)))
-                }.badge(item.action == .messenger ? ChatStore.shared.unread:0)
-            }
-        }
-        .tint(LovePalette.pink)
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: cinema.active && cinema.provider == "plex" && !cinema.screenVisible && cinema.foreground && !cinema.miniPlayerHidden) { CinemaMiniPlayer() }
-        .onChange(of:cinema.mediaID) { _,_ in cinema.miniPlayerHidden = false }
-        .overlay(alignment:.top) { TVConnectionBanner() }
-        .overlay(alignment:.top) { WalkieNowPlayingPill() }
-        .task { CinemaCoordinator.shared.configure(app: appState); appState.acceptQuickCaptureRequest() }
-        .task(id:appState.quickCaptureAttempt) {
-            if appState.pendingQuickCapture != nil { extraDestination=nil; await appState.presentQuickCapture() }
-        }
-        .onChange(of:journey.presented) { _,shown in if !shown { appState.acceptQuickCaptureRequest() } }
-        // An overlay, not a safe-area inset: the tab content never shifts while the recorder opens.
-        .overlay(alignment:.top) {
-            QuickCaptureFallbackButton(waiting:appState.pendingQuickCapture != nil && !appState.showingFartRecorder && !journey.presented) { appState.acceptQuickCaptureRequest() }
-        }
-        .onChange(of: appState.me?.id) { _, _ in CinemaCoordinator.shared.configure(app: appState) }
-        .sheet(item:$state.notificationDestination,onDismiss:{appState.offerForegroundMoments()}) { route in NotificationDestinationView(route:route).id(route.id) }
-        .sheet(isPresented:$state.showingEvening,onDismiss:{appState.didCloseEvening()}){NavigationStack{SharedJournalView().toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){state.showingEvening=false}}}}}
-        .sheet(isPresented:$state.showingPartnerProfile){NavigationStack{PartnerProfileView()}.presentationDragIndicator(.visible)}
-        .sheet(isPresented:$state.showingCountdowns){NavigationStack{CountdownHubView().toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){state.showingCountdowns=false}}}}}
-        .sheet(isPresented:$state.showingHealthUpgrade,onDismiss:{appState.health.deferExpandedAccess();appState.offerForegroundMoments()}){HealthPermissionsUpgradeView()}
-        .sheet(isPresented:$state.showingDiagnosis){NavigationStack{PhoneDiagnosisView().toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){state.showingDiagnosis=false}}}}}
-        .sheet(isPresented:$state.showingPermissionReminder,onDismiss:{appState.offerForegroundMoments()}){PermissionReminderView()}
-        .sheet(isPresented:$state.showingUpdate,onDismiss:{appState.offerForegroundMoments()}){NewVersionView()}
-        .sheet(isPresented:$state.showingNotes){NavigationStack{LoveNotesView().toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){state.showingNotes=false}}}}}
-        .sheet(isPresented:$state.showingTimeline,onDismiss:{appState.openedTrip=nil}){NavigationStack{JourneyView(initialTrip:appState.openedTrip).toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){state.showingTimeline=false}}}}}
-        .sheet(isPresented:$state.showingPoop){NavigationStack{DropPoopView(openComposer:appState.composingPoop).toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){state.showingPoop=false}}}}}
-        .sheet(isPresented:$state.showingStatus){StatusEditorSheet()}
-         .onChange(of:state.selectedTab) { _,tab in
-            dismissKeyboard()
-            if tab == .settings { state.showingProfile=true;state.selectedTab=visibleTabs.first ?? .home }
-            else if !visibleTabs.contains(tab) {
-                switch tab {case .cinema:extraDestination = .cinema;case .map:extraDestination = .map;case .together:extraDestination = .together;case .moments:extraDestination = .experience;case .home:break;case .shortcut(let action):extraDestination=action;case .settings:break}
-                state.selectedTab=visibleTabs.first ?? .home
-            }
-        }
-        .onChange(of:appState.homeLayout.tabs) { _,_ in if !visibleTabs.contains(state.selectedTab) { state.selectedTab=visibleTabs.first ?? .home } }
-        .onAppear { if !visibleTabs.contains(state.selectedTab) { state.selectedTab=visibleTabs.first ?? .home } }
-        .sheet(item:$extraDestination) { action in NavigationStack { QuickActionDestination(action:action).toolbar { ToolbarItem(placement:.confirmationAction) { Button("Fertig") { extraDestination=nil } } } } }
-        .sheet(isPresented:$state.showingProfile) { NavigationStack { SettingsView().toolbar { ToolbarItem(placement:.confirmationAction) { Button("Fertig") { state.showingProfile=false } } } }.presentationDragIndicator(.visible) }
-        .sheet(isPresented:$state.showingFartRecorder,onDismiss:{appState.offerForegroundMoments()}){FartRecorderView(autoStart:appState.quickFartRecording)}
-        .fullScreenCover(isPresented:$state.showingRadio){NavigationStack{WalkieView().toolbar{ToolbarItem(placement:.topBarLeading){Button("Schließen",systemImage:"chevron.down"){state.showingRadio=false}}}}}
-        .fullScreenCover(isPresented:$state.showingChangelog,onDismiss:{appState.offerForegroundMoments()}){WhatsNewView()}
-        .sheet(item:$state.pendingSweet,onDismiss:{appState.offerForegroundMoments()}){SweetPlaybackView(record:$0)}
-        .fullScreenCover(item:$state.pendingPhotoRequest,onDismiss:{appState.offerForegroundMoments()}){InstantCameraView(request:$0)}
-        .fullScreenCover(isPresented:$journey.presented,onDismiss:{Task{_ = await appState.syncNow(showErrors:false)}}){SetupJourneyView()}
-    }
-}
-
 /// Only appears when the emergency recorder could not open on its own within a moment
 /// (for example while another sheet was still closing). A normal quick start never shows it.
-private struct QuickCaptureFallbackButton:View {
+struct QuickCaptureFallbackButton:View {
     let waiting:Bool
     let open:()->Void
     @State private var visible=false
@@ -159,7 +89,7 @@ private struct QuickCaptureFallbackButton:View {
 
 /// While a walkie message plays out loud (for example right after opening the app), a small glass pill
 /// shows who is speaking and lets you stop it.
-private struct WalkieNowPlayingPill: View {
+struct WalkieNowPlayingPill: View {
     @Environment(AppState.self) private var app
     @State private var walkie = WalkieService.shared
     @State private var radio = RadioService.shared

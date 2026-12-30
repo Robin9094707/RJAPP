@@ -40,7 +40,7 @@ struct AIChatListView: View {
             }
         }
         .scrollContentBackground(.hidden).background(LoveBackground())
-        .navigationTitle("KI-Chat").navigationBarTitleDisplayMode(.inline)
+        .chatReturn().navigationTitle("KI-Chat").navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: UUID.self) { AIChatView(conversationID: $0) }
         .navigationDestination(item: $opened) { AIChatView(conversationID: $0) }
         .toolbar {
@@ -121,7 +121,7 @@ struct AIChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .background(LoveBackground())
-        .navigationTitle(conversation?.title ?? "KI-Chat").navigationBarTitleDisplayMode(.inline)
+        .chatReturn().navigationTitle(conversation?.title ?? "KI-Chat").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { optionsMenu } }
         .sheet(item: $diaryText) { seed in DiaryEditorView(day: DiaryDay.key(.now), seed: seed.text) }
         .alert("An \(partnerName) gesendet 💌", isPresented: $sentToPartner) { Button("OK", role: .cancel) {} }
@@ -137,7 +137,7 @@ struct AIChatView: View {
                 LoveIcon(symbol: "wand.and.sparkles", tint: LovePalette.violet, size: 46)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Hallo \(app.me?.displayName ?? "")!").font(.loveDisplay(24))
-                    Text(conversation?.usesContext == false ? "Ohne App-Wissen: ein ganz normales ChatGPT-Gespräch." : "Ich kenne eure Momente, euer Tagebuch, Pläne und das Duftstudio.").font(.caption).foregroundStyle(.secondary)
+                    Text(conversation?.usesContext == false ? "Ohne App-Wissen: ein ganz normales ChatGPT-Gespräch." : "Ich kenne eure Momente, euer Tagebuch, Pläne und das Furzstudio.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Text("Probier zum Beispiel:").font(.caption.bold()).foregroundStyle(.secondary)

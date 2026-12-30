@@ -37,7 +37,7 @@ struct TogetherView: View {
             .padding(18)
         }
         .background(LoveBackground())
-        .navigationTitle("Gemeinsam")
+        .chatReturn().navigationTitle("Gemeinsam")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

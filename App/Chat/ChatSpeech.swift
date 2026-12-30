@@ -47,7 +47,7 @@ struct SpeechSettingsView: View {
                 }
                 Section { Text("Zum Umwandeln schickt euer Server die Aufnahme an OpenAI. Ohne Schlüssel verlässt keine Aufnahme euren Server.").font(.footnote).foregroundStyle(.secondary) }
             }
-        }.scrollContentBackground(.hidden).background(LoveBackground()).navigationTitle("Sprache zu Text").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Sprache zu Text").navigationBarTitleDisplayMode(.inline)
             .task { if app.features?.speechEnabled == true { do { status = try await app.api.speech() } catch { self.error = error.localizedDescription } } }
             .alert("Das hat nicht geklappt", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
             .confirmationDialog("Schlüssel für euch beide entfernen?", isPresented: $removing, titleVisibility: .visible) { Button("Entfernen", role: .destructive) { save(["api_key": ""]) } } message: { Text("Vorhandene Texte bleiben. Neue Sprachnachrichten bleiben ohne Text.") }

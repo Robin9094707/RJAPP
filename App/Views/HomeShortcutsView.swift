@@ -13,8 +13,7 @@ struct HomeShortcutsView:View {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:10){
                     ForEach(items){shortcut in
                         Group {
-                            if shortcut.action.immediate {Button{perform(shortcut.action)}label:{tile(shortcut)}}
-                            else {NavigationLink{QuickActionDestination(action:shortcut.action)}label:{tile(shortcut)}}
+                            Button{app.open(shortcut.action)}label:{tile(shortcut)}
                         }.buttonStyle(.lovePress).accessibilityIdentifier("shortcut-"+shortcut.action.rawValue)
                     }
                 }
@@ -28,10 +27,10 @@ struct HomeShortcutsView:View {
         }.frame(maxWidth:.infinity,minHeight:compact ? 44:82).padding(10)
             .loveGlass(in:RoundedRectangle(cornerRadius:LoveMetrics.tileRadius,style:.continuous))
     }
-    private func perform(_ action:HomeQuickAction) {switch action {case .recordFart:app.openFartRecorder(quick:true);case .status:app.showingStatus=true;case .partner:app.showingPartnerProfile=true;case .profile:app.showingProfile=true;default:break}}
 }
 struct QuickActionDestination:View {
     let action:HomeQuickAction
+    @Environment(AppState.self) private var app
     var body:some View {switch action {
     case .wake:WakeComposerView()
     case .home:HomeView()
@@ -67,13 +66,13 @@ struct QuickActionDestination:View {
     case .companion:CompanionView()
     case .groupChat:GroupChatView()
     case .status:StatusEditorView()
-    case .partner:PartnerProfileView()
+    case .partner:PartnerPage()
     case .profile:SettingsView()
     case .recordFart:FartRecorderView(autoStart:true)
     case .walkie:WalkieView()
     case .question:DailyQuestionView()
     case .loveNotes:LoveNotesView()
-    case .timeline:JourneyView()
+    case .timeline:JourneyView(initialTrip:app.openedTrip)
     }}
 }
 

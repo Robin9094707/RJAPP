@@ -131,7 +131,7 @@ struct DocumentsView:View {
                 .onChange(of:loading) {_,value in
                     if !value,let id=highlightID {withAnimation {reader.scrollTo(id,anchor:.center)}}
                 }
-        }.background(LoveBackground()).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        }.background(LoveBackground()).chatReturn().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:"In diesem Ordner suchen")
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {

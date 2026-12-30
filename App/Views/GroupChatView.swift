@@ -40,7 +40,7 @@ struct GroupChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .background(LoveBackground())
-        .navigationTitle("Gruppenchat").navigationBarTitleDisplayMode(.inline)
+        .chatReturn().navigationTitle("Gruppenchat").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

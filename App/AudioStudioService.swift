@@ -295,7 +295,7 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
     private func startRecordingActivity() {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = FartRecordingAttributes.ContentState(startedAt: .now, elapsed: 0, paused: false)
-        recordingActivity = try? Activity.request(attributes: FartRecordingAttributes(title: "Duftstudio"), content: ActivityContent(state: state, staleDate: .now.addingTimeInterval(65)))
+        recordingActivity = try? Activity.request(attributes: FartRecordingAttributes(title: "Furzstudio"), content: ActivityContent(state: state, staleDate: .now.addingTimeInterval(65)))
     }
     private func updateRecordingActivity() {
         guard let activity = recordingActivity else { return }

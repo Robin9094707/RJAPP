@@ -25,7 +25,7 @@ struct DebugConsoleView: View {
                 .padding(.vertical, 3)
             }
         }
-        .navigationTitle("Debug-Konsole")
+        .chatReturn().navigationTitle("Debug-Konsole")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShareLink(item: exportText) { Image(systemName: "square.and.arrow.up") }

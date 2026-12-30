@@ -15,7 +15,7 @@ enum HomeCardKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .heart: "Herzgedanken"
         case .partner: "Mein Lieblingsmensch"
         case .quickActions: "Schnellaktionen"
-        case .studio: "Duftstudio"
+        case .studio: "Furzstudio"
         case .messenger: "Unser Gespräch"
         case .history: "Herzchronik"
         case .planner: "Unsere Planung"

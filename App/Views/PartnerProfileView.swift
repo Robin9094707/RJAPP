@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// Everything both iPhones share with each other, side by side.
-struct PartnerProfileView: View {
+struct PartnerFactsView: View {
     @Environment(AppState.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @State private var refresh = ProfileRefresh()
     @State private var showingTimes = false
     private var partner: PartnerSnapshot? { app.partner }
@@ -41,8 +40,7 @@ struct PartnerProfileView: View {
                 times
             }.padding(18).frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
-        .background(LoveBackground()).navigationTitle("Du und \(name)").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        .background(LoveBackground()).chatReturn().navigationTitle("Genaue Angaben").navigationBarTitleDisplayMode(.inline)
         .refreshable { _ = await app.syncNow(showErrors: false) }
         .onDisappear { refresh.stop() }
         .accessibilityIdentifier("partner-profile")

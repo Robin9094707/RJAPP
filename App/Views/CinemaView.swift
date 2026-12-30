@@ -40,7 +40,7 @@ struct CinemaView: View {
                 invitations
                 statistics
             }.padding(20)
-        }.background(LoveBackground()).navigationTitle("Unser Kino").navigationBarTitleDisplayMode(.inline)
+        }.background(LoveBackground()).chatReturn().navigationTitle("Unser Kino").navigationBarTitleDisplayMode(.inline)
             .onAppear { cinema.screenVisible = true; cinema.miniPlayerHidden = false; cinema.configure(app: app); if cinema.active { section = cinema.provider == "plex" ? .plex : .youtube } }
             .onDisappear { cinema.screenVisible = false }
             .task { await cinema.refresh() }.refreshable { await cinema.refresh() }

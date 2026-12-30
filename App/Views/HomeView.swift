@@ -6,8 +6,6 @@ struct HomeView: View {
     @State private var showingWakeComposer = false
     @State private var showingStatusEditor = false
     @State private var heartBursts = 0
-    @State private var showingHealth = false
-    @State private var showingNearby = false
     @State private var editingHome = false
     @State private var revealed = false
     @Namespace private var profileTransition
@@ -38,12 +36,10 @@ struct HomeView: View {
         }
         .scrollIndicators(.hidden)
         .background(LoveBackground()).tint(homeTint)
-        .toolbar(.hidden, for: .navigationBar)
+        .chatReturn().navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editingHome) { HomeEditorView() }
         .sheet(isPresented: $showingWakeComposer) { WakeComposerView() }
         .sheet(isPresented: $showingStatusEditor) { StatusEditorSheet() }
-        .sheet(isPresented: $showingHealth) { NavigationStack { HealthDashboardView() } }
-        .sheet(isPresented: $showingNearby) { NavigationStack { NearbyView() } }
         .refreshable { await appState.syncNow(showErrors: false) }
         .onAppear { revealed = true }
     }
@@ -84,7 +80,7 @@ struct HomeView: View {
             } else { heartSpace }
         case .partner:
             if card.size == .compact {
-                Button { appState.showingPartnerProfile = true } label: {
+                Button { appState.open(.partner) } label: {
                     HStack(spacing: 12) {
                         PartnerAvatar(name: partnerName, size: 40)
                         VStack(alignment: .leading, spacing: 2) {
@@ -100,17 +96,17 @@ struct HomeView: View {
         case .quickActions:HomeShortcutsView(shortcuts:appState.homeLayout.actions,title:"Deine Schnellaktionen",compact:card.size == .compact)
         case .studio:
             if card.size == .compact {
-                Button { appState.selectedTab = .moments; appState.experienceSection = .farts } label: {
+                Button { appState.open(.studio) } label: {
                     HStack(spacing: 14) {
                         LoveIcon(symbol: "wind", tint: LovePalette.violet, size: 40)
-                        Text("Duftstudio öffnen").font(.headline)
+                        Text("Furzstudio öffnen").font(.headline)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                     }.padding(14).loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.tileRadius, style: .continuous))
                 }.buttonStyle(.lovePress)
             }
             else { studioSpotlight }
-        case .messenger: homeLink(card, detail: "Fotos, Worte & deine Stimme") { MessengerView() }
+        case .messenger: homeButton(card, detail: "Fotos, Worte & deine Stimme") { appState.openChat() }
         case .history: homeLink(card, detail: "Jeder kleine Ich-denke-an-dich-Moment") { ThoughtHistoryView() }
         case .planner: homeLink(card, detail: "Termine, Erinnerungen und Jahrestage") { PlannerView() }
         case .instant: homeLink(card, detail: "Ein Lächeln nur für euch") { InstantGalleryView() }
@@ -133,8 +129,11 @@ struct HomeView: View {
         case .delivery: homeLink(card, detail: "Push, Wecker & Hintergrund prüfen") { DeliveryCenterView() }
         }
     }
+    private func homeButton(_ card: HomeCard, detail: String, act: @escaping () -> Void) -> some View { Button(action: act) { homeRow(card, detail) }.buttonStyle(.lovePress) }
     private func homeLink<Destination: View>(_ card: HomeCard, detail: String, @ViewBuilder destination: @escaping () -> Destination) -> some View {
-        NavigationLink { destination() } label: {
+        NavigationLink { destination() } label: { homeRow(card, detail) }.buttonStyle(.lovePress)
+    }
+    private func homeRow(_ card: HomeCard, _ detail: String) -> some View {
             HStack(spacing: 14) {
                 LoveIcon(symbol:card.kind.symbol,tint:homeTint,size: card.size == .large ? 46 : 40)
                 VStack(alignment: .leading, spacing: 4) {
@@ -145,18 +144,17 @@ struct HomeView: View {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(card.size == .large ? 18 : 14)
                 .loveGlass(in:RoundedRectangle(cornerRadius:LoveMetrics.tileRadius + 2, style: .continuous))
-        }.buttonStyle(.lovePress)
     }
 
     private var studioSpotlight: some View {
         HStack(spacing: 14) {
             Button {
-                appState.selectedTab = .moments; appState.experienceSection = .farts
+                appState.open(.studio)
             } label: {
                 HStack(spacing: 14) {
                     LoveIcon(symbol: "wind", tint: LovePalette.violet, size: 48)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Euer Duftstudio").font(.headline)
+                        Text("Euer Furzstudio").font(.headline)
                         Text("Kalender, Karte & kleine Klassiker").font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity,alignment: .leading)
                 }
@@ -195,12 +193,12 @@ struct HomeView: View {
                 Button { editingHome = true } label: {
                     Image(systemName: "slider.horizontal.3").font(.headline).foregroundStyle(.primary).frame(width: 46, height: 46)
                         .glassEffect(.regular.interactive(), in: Circle())
-                }.buttonStyle(.plain).accessibilityLabel("Startseite anpassen").accessibilityIdentifier("home-customize")
-                Button { appState.showingProfile = true } label: {
+                }.buttonStyle(.plain).accessibilityLabel("Übersicht anpassen").accessibilityIdentifier("home-customize")
+                Button { appState.open(.profile) } label: {
                     PartnerAvatar(name: appState.me?.displayName ?? "R", size: 46)
                 }.buttonStyle(.lovePress).matchedTransitionSource(id:"profile",in:profileTransition).accessibilityLabel("Dein Profil und Einstellungen").accessibilityIdentifier("home-profile")
             }
-            Button { appState.showingPartnerProfile = true } label: {
+            Button { appState.open(.partner) } label: {
                 HStack(spacing: 14) {
                     BatteryRingAvatar(name: partnerName, level: partnerPresence?.batteryLevel, charging: partnerPresence?.batteryState == "charging", size: 68)
                     VStack(alignment: .leading, spacing: 3) {
@@ -328,7 +326,7 @@ struct HomeView: View {
             if let date = appState.partner?.presence?.updatedAt?.rjDate {
                 Text("Zuletzt geteilt \(date.formatted(.relative(presentation: .named)))").font(.caption2).foregroundStyle(.tertiary)
             }
-            Button { appState.showingPartnerProfile = true } label: {
+            Button { appState.open(.partner) } label: {
                 Label("Profil & Aktivität ansehen", systemImage: "person.text.rectangle").font(.subheadline.bold()).frame(maxWidth: .infinity)
             }.buttonStyle(.bordered)
         }.loveCard()
@@ -353,7 +351,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
                 LoveSectionTitle("Ein gutes Gefühl", subtitle: "Was dein Lieblingsmensch mit dir teilt")
-                Button { showingHealth = true } label: { Image(systemName: "arrow.up.right").font(.headline).frame(width: 40, height: 40).loveInteractiveGlass(in: Circle()) }.buttonStyle(.lovePress).accessibilityLabel("Health-Übersicht öffnen")
+                Button { appState.open(.health) } label: { Image(systemName: "arrow.up.right").font(.headline).frame(width: 40, height: 40).loveInteractiveGlass(in: Circle()) }.buttonStyle(.lovePress).accessibilityLabel("Health-Übersicht öffnen")
             }
             HStack(spacing: 10) {
                 LoveMetric(title: "Schritte heute", value: appState.partner?.presence?.steps?.formatted() ?? "–", symbol: "figure.walk", tint: LovePalette.cyan)

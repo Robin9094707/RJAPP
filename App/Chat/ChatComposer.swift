@@ -56,7 +56,8 @@ struct ChatComposer: View {
                     if model.urgent { banner("Wichtig", "Kommt auch bei Fokus und Ruhe an", "exclamationmark.bubble.fill", .orange) { model.urgent = false } }
                     if !model.drafts.isEmpty || model.preparing > 0 { tray }
                     // The field stays underneath: the keyboard remains open and nothing jumps.
-                    field.opacity(recording ? 0 : 1).allowsHitTesting(!recording).accessibilityHidden(recording).overlay(alignment: .bottom) { if recording { ChatVoiceBar(model: voice, theme: theme).transition(.opacity) } }
+                    // One group: text, cursor, buttons and glass follow the keyboard as a single piece.
+                    field.geometryGroup().opacity(recording ? 0 : 1).allowsHitTesting(!recording).accessibilityHidden(recording).overlay(alignment: .bottom) { if recording { ChatVoiceBar(model: voice, theme: theme).transition(.opacity) } }
                 }.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
                     .overlay(alignment: .bottomTrailing) {
                         // Always there and only hidden: a button that is just being put back misses the next finger.
@@ -80,7 +81,7 @@ struct ChatComposer: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 2) {
-            ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint) { model.drafts.append($0) }.padding(.leading, 9).transaction { $0.animation = nil }
+            ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint) { model.drafts.append($0) }.transaction { $0.animation = nil }.padding(.leading, 9)
             if focused, text.isEmpty { Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width: 34, height: 40) }.buttonStyle(.plain).accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").transition(.opacity) }
             if model.dictating { ProgressView().frame(width: 36, height: 40).accessibilityLabel("Wird in Text umgewandelt") }
             else if app.features?.speechReady == true, text.isEmpty, model.editing == nil { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }
@@ -140,36 +141,64 @@ struct ChatComposer: View {
         }
     }
     private func sendVoice(_ clip: ChatVoiceModel.Clip) {
-        var payload = ChatPayload(); payload.replyTo = model.reply?.id; payload.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false
+        var payload = ChatPayload(); payload.answer(model.reply); payload.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false
         ChatStore.shared.send(payload, drafts: [ChatDraft(kind: .audio, file: clip.file, mime: "audio/mp4", name: "Sprachnachricht.m4a", duration: clip.seconds, waveform: clip.wave)])
     }
 }
 
+/// The plus: everything that can go into the message, and below it everything the two can start together.
 struct ChatPlusMenu: View {
     @Bindable var model: ChatDraftModel
     let theme: ChatTheme
+    @Environment(AppState.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
     private struct Item: Identifiable { let id: String; let symbol: String; let color: Color; let act: () -> Void }
-    private var items: [Item] { [
+    private var attach: [Item] { [
         Item(id: "Fotos & Videos", symbol: "photo.on.rectangle.angled", color: Color(chatRGB: 0xE8315F)) { model.sheet = .photos },
         Item(id: "Kamera", symbol: "camera.fill", color: Color(chatRGB: 0x5E6472)) { model.sheet = .camera },
         Item(id: "Dateien", symbol: "folder.fill", color: Color(chatRGB: 0x2F7DE8)) { model.importing = true },
         Item(id: "Standort", symbol: "location.fill", color: Color(chatRGB: 0x25A562)) { model.sheet = .place },
         Item(id: "Sticker", symbol: "face.smiling.inverse", color: Color(chatRGB: 0xF08A24)) { model.sheet = .stickers },
-        Item(id: "Süße Sprachnachricht", symbol: "heart.fill", color: Color(chatRGB: 0xD13C8A)) { model.sheet = .voice },
-        Item(id: "Termin mit Wecker", symbol: "alarm.fill", color: Color(chatRGB: 0x7B4FE0)) { model.sheet = .plan },
-        Item(id: "Hintergrund & Farben", symbol: "paintpalette.fill", color: Color(chatRGB: 0x1C9DB0)) { model.sheet = .look }] }
+        Item(id: "Süße Stimme", symbol: "heart.fill", color: Color(chatRGB: 0xD13C8A)) { model.sheet = .voice },
+        Item(id: "Termin", symbol: "alarm.fill", color: Color(chatRGB: 0x7B4FE0)) { model.sheet = .plan },
+        Item(id: "Aussehen", symbol: "paintpalette.fill", color: Color(chatRGB: 0x1C9DB0)) { model.sheet = .look }] }
+    private var together: [Item] { [
+        Item(id: "Furz", symbol: "wind", color: LovePalette.violet) { app.open(.recordFart) },
+        Item(id: "Herz", symbol: "heart.fill", color: LovePalette.pink) { Task { await app.sendThought() } },
+        Item(id: "Funk", symbol: "antenna.radiowaves.left.and.right", color: LovePalette.coral) { app.open(.walkie) },
+        Item(id: "Malen", symbol: "paintbrush.pointed.fill", color: LovePalette.pink) { app.open(.loveNotes) },
+        Item(id: "Moment", symbol: "sparkles", color: LovePalette.blue) { app.open(.captureMoment) },
+        Item(id: "Fotowunsch", symbol: "camera.on.rectangle.fill", color: LovePalette.blue) { app.open(.instant) },
+        Item(id: "Frage", symbol: "questionmark.bubble.fill", color: LovePalette.violet) { app.open(.question) },
+        Item(id: "Drop-Poop", symbol: "toilet.fill", color: LovePalette.coral) { app.open(.logPoop) },
+        Item(id: "KI-Chat", symbol: "wand.and.sparkles", color: LovePalette.violet) { app.open(.aiChat) },
+        Item(id: "Zu dritt", symbol: "person.3.fill", color: LovePalette.pink) { app.open(.groupChat) },
+        Item(id: "Wecken", symbol: "sunrise.fill", color: LovePalette.coral) { app.open(.wake) },
+        Item(id: "Alles", symbol: "square.grid.2x2.fill", color: Color(chatRGB: 0x5E6472)) { app.open(.partner) }] }
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        ViewThatFits(in: .vertical) { content; ScrollView { content }.scrollIndicators(.hidden) }
+            .frame(maxWidth: 420).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+    }
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            grid(attach); Divider()
+            Text("Für euch zwei").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            grid(together); Divider()
+            VStack(spacing: 6) {
+                Toggle(isOn: $model.urgent) { Label("Wichtig, trotz Fokus", systemImage: "exclamationmark.bubble.fill").font(.subheadline) }.tint(.orange)
+                Toggle(isOn: $closeKeyboardAfterSend) { Label("Tastatur danach zu", systemImage: "keyboard.chevron.compact.down").font(.subheadline) }.tint(theme.tint)
+            }
+        }.padding(18)
+    }
+    private func grid(_ items: [Item]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 13) {
             ForEach(items) { item in
                 Button { withAnimation(.spring(duration: 0.28)) { model.menu = false }; item.act() } label: {
-                    HStack(spacing: 14) { Image(systemName: item.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 34, height: 34).background(item.color.gradient, in: Circle()); Text(item.id).font(.body); Spacer(minLength: 0) }.padding(.vertical, 5).contentShape(Rectangle())
-                }.buttonStyle(.lovePress)
+                    VStack(spacing: 5) { Image(systemName: item.symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48).background(item.color.gradient, in: Circle()); Text(item.id).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75) }.frame(maxWidth: .infinity).contentShape(Rectangle())
+                }.buttonStyle(.lovePress).accessibilityIdentifier("plus-" + item.id)
             }
-            Divider().padding(.vertical, 5)
-            Toggle(isOn: $model.urgent) { Label("Wichtig, trotz Fokus", systemImage: "exclamationmark.bubble.fill").font(.subheadline) }.tint(.orange).padding(.vertical, 5)
-            Toggle(isOn: $closeKeyboardAfterSend) { Label("Tastatur danach zu", systemImage: "keyboard.chevron.compact.down").font(.subheadline) }.tint(theme.tint)
-        }.padding(16).frame(width: 304).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous)).fixedSize()
+        }
     }
 }
 

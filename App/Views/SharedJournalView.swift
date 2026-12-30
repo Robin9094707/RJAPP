@@ -29,7 +29,7 @@ struct SharedJournalView:View {
                 ForEach(items){item in Button{selected=item}label:{activityRow(item)}.buttonStyle(.lovePress)}
                 Text("Nur gespeicherte Inhalte eurer App. Keine vollständige Aufzeichnung eures Tages und keine ausgedachte Stimmung. Aufnahmezeiten richten sich nach der Zeitzone dieses iPhones.").font(.caption2).foregroundStyle(.secondary)
             }
-        }.padding(20)}.background(LoveBackground()).navigationTitle(feed ? "Unser Feed":"Unser Tag").navigationBarTitleDisplayMode(.inline)
+        }.padding(20)}.background(LoveBackground()).chatReturn().navigationTitle(feed ? "Unser Feed":"Unser Tag").navigationBarTitleDisplayMode(.inline)
         .task(id:cal.startOfDay(for:day)){await load()}
         .refreshable{_ = await app.syncNow(showErrors:false);await load()}
         .sheet(item:$selected){item in NavigationStack{ScrollView{VStack(alignment:.leading,spacing:20){if let clip=item.clip{FartClipCard(clip:clip)}else if let record=item.record{JournalRecordDetail(record:record)}}.padding(20)}.background(LoveBackground()).navigationTitle("Ein Moment von euch").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){selected=nil}}}}}

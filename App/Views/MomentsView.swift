@@ -74,7 +74,7 @@ struct MomentsView:View {
                     paginationStatus
                 }.padding(18)
             }.refreshable{await loadPage(reset:true)}
-        }.background(LoveBackground()).navigationTitle("Unsere Momente").searchable(text:$query,prompt:"Eure Beschreibungen").toolbar{galleryToolbar}
+        }.background(LoveBackground()).chatReturn().navigationTitle("Unsere Momente").searchable(text:$query,prompt:"Eure Beschreibungen").toolbar{galleryToolbar}
     }
     private var introduction:some View {
         VStack(alignment:.leading,spacing:6){Text("Unser Leben in Bildern.").font(.system(size:29,weight: .bold, design: .rounded));Text("\(gallery.count) Erinnerungen · für immer wir").font(.caption).foregroundStyle(.secondary)}

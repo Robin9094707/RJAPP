@@ -85,7 +85,7 @@ struct SetupJourneyView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     if journey.finished {
                         Button("Los geht’s", systemImage: "heart.fill") { journey.presented = false }.buttonStyle(.borderedProminent).controlSize(.large)
-                        Button("Freigaben überprüfen") { journey.presented = false; app.selectedTab = .settings }.buttonStyle(.bordered)
+                        Button("Freigaben überprüfen") { journey.presented = false; app.open(.setting(.sharing)) }.buttonStyle(.bordered)
                     } else {
                         Button {
                             Task { await journey.run(app: app) }

@@ -44,7 +44,7 @@ struct JourneyView: View {
             .padding(.horizontal, LoveMetrics.screenPadding).padding(.bottom, 28).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
         .background(LoveBackground())
-        .navigationTitle("Unsere Wege").navigationBarTitleDisplayMode(.inline)
+        .chatReturn().navigationTitle("Unsere Wege").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Einstellen", systemImage: "gearshape") { showingSettings = true } } }
         .sheet(isPresented: $showingSettings) { JourneySettingsView(model: model) }
         .navigationDestination(item: $opened) { TripDetailView(trip: $0, name: name, person: model.person) }
@@ -234,7 +234,7 @@ struct TripDetailView: View {
                 Text("Die Geschwindigkeit misst das iPhone. Sie kann kurz abweichen.").font(.caption).foregroundStyle(.secondary)
             }.padding(18).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
-        .background(LoveBackground()).navigationTitle(trip.title).navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle(trip.title).navigationBarTitleDisplayMode(.inline)
         .task {
             guard trip.open, !person.isEmpty else { return }
             // While you watch, the other iPhone measures as finely as in the live view.

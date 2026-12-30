@@ -49,7 +49,7 @@ struct LoveNotesView: View {
                 }
             }.padding(18).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
-        .background(LoveBackground()).navigationTitle("Von Herz zu Herz").navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle("Von Herz zu Herz").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $composing) { LoveNoteEditor() }
         .sheet(item: $opened) { note in LoveNoteDetail(note: note) }
         .task {

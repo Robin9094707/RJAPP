@@ -192,7 +192,7 @@ struct InstantGalleryView:View {
             if !requests.isEmpty {DisclosureGroup("Offene Fotowünsche · \(requests.count)") {ForEach(requests){request in
                 HStack{Text(request.payload.title ?? "Ein Fotowunsch").font(.subheadline);Spacer();if request.payload.targetID==app.me?.id{Button("Beantworten"){UserDefaults.standard.removeObject(forKey:"rjlove.photo-skip."+request.id);app.pendingPhotoRequest=request}}else{Image(systemName:"clock").foregroundStyle(.secondary)}}.padding(.vertical,8)
             }}.loveCard()}
-        }.padding(20)}.background(LoveBackground()).navigationTitle("Unser BeReal").navigationBarTitleDisplayMode(.inline)
+        }.padding(20)}.background(LoveBackground()).chatReturn().navigationTitle("Unser BeReal").navigationBarTitleDisplayMode(.inline)
         .sheet(item:$editing){MomentMetadataEditor(record:$0)}
         .alert("Ein Foto für dich",isPresented:$creating){TextField("Fotowunsch",text:$title);Button("Wünschen"){sendingRequest=true;Task{if await app.requestPhoto(title:title,id:requestID){sent=true};requestID=UUID().uuidString;sendingRequest=false}};Button("Abbrechen",role:.cancel){}}
         .confirmationDialog("Fotowunsch zurückrufen?",isPresented:Binding(get:{recalling != nil},set:{if !$0{recalling=nil}}),titleVisibility:.visible){Button("Fotowunsch zurückrufen",role:.destructive){if let request=recalling{Task{_ = await app.recallPhotoRequest(request)}};recalling=nil};Button("Behalten",role:.cancel){recalling=nil}}message:{Text("Dein Gegenüber kann diesen Wunsch danach nicht mehr beantworten. Ein bereits fertig gesendetes Foto wird nicht gelöscht.")}

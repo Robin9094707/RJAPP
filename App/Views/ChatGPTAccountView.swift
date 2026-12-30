@@ -27,7 +27,7 @@ struct ChatGPTAccountView: View {
                 }
             }.padding(LoveMetrics.screenPadding).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
-        .background(LoveBackground()).navigationTitle("KI & ChatGPT").navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle("KI & ChatGPT").navigationBarTitleDisplayMode(.inline)
         .task { ai.refreshAccount(); await ai.loadStatus(api: app.api); if ai.signedIn && ai.models.isEmpty { await ai.refreshModels() } }
         .confirmationDialog("Von ChatGPT abmelden?", isPresented: $signingOut, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) { Task { await ai.signOut() } }
@@ -108,7 +108,7 @@ struct ChatGPTAccountView: View {
             LoveRowDivider()
             Toggle("Nachrichten einbeziehen", isOn: Binding(get: { ai.includeChats }, set: { ai.includeChats = $0 }))
             LoveRowDivider()
-            Toggle("Duftstudio einbeziehen", isOn: Binding(get: { ai.includeFarts }, set: { ai.includeFarts = $0 }))
+            Toggle("Furzstudio einbeziehen", isOn: Binding(get: { ai.includeFarts }, set: { ai.includeFarts = $0 }))
             LoveRowDivider()
             Toggle("Schritte & Schlaf einbeziehen", isOn: Binding(get: { ai.includeHealth }, set: { ai.includeHealth = $0 }))
         }

@@ -40,7 +40,7 @@ struct PhoneDiagnosisView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }.padding(20).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }
-        .background(LoveBackground()).navigationTitle("Diagnose").navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle("Diagnose").navigationBarTitleDisplayMode(.inline)
         .task { await notifications.refreshStatus(); await PhoneReport.collectPushes(); await app.refreshPush(); app.queuePresenceUpload(force: true) }
         .refreshable { await notifications.refreshStatus(); await PhoneReport.collectPushes(); await app.refreshPush(); app.queuePresenceUpload(force: true); _ = await app.syncNow(showErrors: false) }
         .accessibilityIdentifier("phone-diagnosis")

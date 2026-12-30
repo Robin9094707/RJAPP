@@ -33,7 +33,7 @@ struct CountdownHubView:View {
                 Label("Widget hinzufügen → RJ Love → Mein Countdown. Im Widget lange drücken und euren gewünschten Countdown auswählen.",systemImage:"rectangle.on.rectangle").font(.footnote).foregroundStyle(.secondary).loveCard()
                 NavigationLink{PlannerView()}label:{Label("Zum gemeinsamen Kalender",systemImage:"calendar")}.buttonStyle(.bordered)
             }.padding(20)
-        }.background(LoveBackground()).navigationTitle("Jahrestag & Countdowns").navigationBarTitleDisplayMode(.inline)
+        }.background(LoveBackground()).chatReturn().navigationTitle("Jahrestag & Countdowns").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented:$adding){CountdownEditor(initial:nil,anniversary:anniversary)}
             .sheet(item:$editing){CountdownEditor(initial:$0,anniversary:$0.payload.countdownType=="anniversary")}
             .alert("Für euch beide löschen?",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}})) {

@@ -11,6 +11,9 @@ import UIKit.UIGestureRecognizerSubclass
     var jump: (String) -> Void = { _ in }
     var replay: (ChatMessage) -> Void = { _ in }
     var failed: (ChatRow) -> Void = { _ in }
+    var original: (ChatEvent) -> Void = { _ in }
+    var answer: (ChatEvent) -> Void = { _ in }
+    var more: (ChatEvent) -> Void = { _ in }
 }
 
 struct BubbleShape: Shape {
@@ -40,12 +43,8 @@ struct BubbleFill: View {
     var tail = true
     var body: some View {
         let shape = BubbleShape(mine: mine, tail: tail)
-        if mine {
-            // One gradient over the whole screen: bubbles change their tone while they scroll, as in Messages.
-            Color.clear.overlay(alignment: .top) {
-                Rectangle().fill(theme.gradient).padding(.horizontal, -8).frame(height: 1000).visualEffect { view, area in view.offset(y: -area.frame(in: .global).minY) }
-            }.clipShape(shape)
-        } else { shape.fill(Color.chatTheirs) }
+        // Part of the bubble itself. A gradient tied to the place on the screen came loose from the words whenever the keyboard moved.
+        if mine { shape.fill(theme.gradient) } else { shape.fill(Color.chatTheirs) }
     }
 }
 
@@ -75,6 +74,7 @@ struct ChatRowView: View, Equatable {
         switch row.kind {
         case .day(let date): dayLine(date)
         case .message: if let message = row.message { line(message) }
+        case .event: if let event = row.event { ChatEventView(event: event, mine: mine, theme: theme, partner: partner, actions: actions) }
         }
     }
     private func dayLine(_ date: Date) -> some View {

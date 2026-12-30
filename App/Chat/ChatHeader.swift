@@ -48,63 +48,54 @@ struct ChatHeader: View {
     private var presence: PresencePayload? { app.partner?.presence }
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 10)) { line in
-            Button(action: open) {
-                VStack(spacing: 5) {
-                    avatar(line.date, 54); VStack(spacing: 1) { title; place(line.date) }.padding(.horizontal, 15).padding(.vertical, 6).glassEffect(.regular.interactive(), in: Capsule()).padding(.top, -11)
-                    if hasStatus(line.date) { ChatStatusStrip(presence: presence, activity: app.partner.flatMap { app.activity[$0.id] }, typing: typing, now: line.date) }
-                    if !online { Label("Keine Verbindung", systemImage: "wifi.slash").font(.caption2.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 11).padding(.vertical, 5).background(.thinMaterial, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) }
-                }
-            }.buttonStyle(.plain)
-        }
+        Button(action: open) {
+            VStack(spacing: 5) {
+                PartnerAvatar(name: name, size: 54)
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) }
+                    PartnerSeenLine(typing: typing).font(.caption.weight(.medium))
+                }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: Capsule()).padding(.top, -11)
+                if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date) } }
+                else { Label("Keine Verbindung", systemImage: "wifi.slash").font(.caption2.weight(.semibold)).foregroundStyle(.orange).padding(.vertical, 2).transition(.opacity) }
+            }
+        }.buttonStyle(.plain)
         .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
         .animation(.easeOut(duration: 0.25), value: online)
-        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Öffnet Profil, Karte und gemeinsame Medien").accessibilityIdentifier("chat-header")
-    }
-    private func hasStatus(_ now: Date) -> Bool { typing != nil || presence?.batteryLevel != nil || presence?.networkType != nil || app.partner.flatMap { app.activity[$0.id]?.foregroundAt } != nil }
-    private func avatar(_ now: Date, _ size: CGFloat) -> some View {
-        let active = app.partner.flatMap { app.activity[$0.id] }?.recentlyActive(at: now) == true
-        return PartnerAvatar(name: name, size: size)
-            .overlay(alignment: .bottomTrailing) { if active || typing != nil { Circle().fill(.green).frame(width: size * 0.25, height: size * 0.25).overlay { Circle().strokeBorder(Color.chatPage, lineWidth: 2) }.offset(x: -1, y: -7).transition(.scale) } }
-    }
-    private var title: some View { HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) } }
-    @ViewBuilder private func place(_ now: Date) -> some View {
-        if presence?.locationSharing == true, let place = ChatWhereabouts.shared.place, let date = presence?.locationTimestamp?.rjDate {
-            HStack(spacing: 3) { Image(systemName: "location.fill").font(.system(size: 8)); Text(place).lineLimit(1); Text("· " + ChatWhereabouts.age(date, now: now)).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText()) }.font(.caption2.weight(.medium)).frame(maxWidth: 270, alignment: .center)
-        } else { Text(presence?.locationSharing == true ? "Standort wird gesucht …" : "Standort nicht geteilt").font(.caption2).foregroundStyle(.secondary) }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Öffnet das Profil mit allem, was ihr teilt").accessibilityIdentifier("chat-header")
     }
 }
 
-/// Everything about the other iPhone in one quiet line.
+/// The other iPhone in small, calm symbols. The words for them are in the profile.
 struct ChatStatusStrip: View {
     let presence: PresencePayload?
-    let activity: PartnerActivity?
-    let typing: String?
     let now: Date
     private var level: Int { presence?.batteryLevel ?? 0 }
+    private var charging: Bool { presence?.batteryState == "charging" || presence?.batteryState == "full" }
     var body: some View {
-        HStack(spacing: 9) {
-            if let words = seen { Text(words).foregroundStyle(typing != nil || words == "online" ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary)).contentTransition(.opacity) }
+        // Side by side when both fit completely, otherwise below each other. Nothing is ever cut off.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 11) { symbols; place }
+            VStack(spacing: 3) { symbols; place }
+            symbols
+        }.font(.caption2.weight(.semibold)).foregroundStyle(.secondary).dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(maxWidth: 350)
+    }
+    private var symbols: some View {
+        HStack(spacing: 11) {
             if presence?.batteryLevel != nil {
-                HStack(spacing: 3) {
-                    ChatBattery(level: level, charging: charging, saving: presence?.lowPowerMode == true)
-                    Text("\(level) %").monospacedDigit()
-                }.accessibilityElement(children: .ignore).accessibilityLabel("Akku \(level) Prozent" + (charging ? ", lädt" : "") + (presence?.lowPowerMode == true ? ", Stromsparmodus" : ""))
+                HStack(spacing: 4) { ChatBattery(level: level, charging: charging, saving: presence?.lowPowerMode == true); Text("\(level) %").monospacedDigit() }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("Akku \(level) Prozent" + (charging ? ", lädt" : "") + (presence?.lowPowerMode == true ? ", Stromsparmodus" : ""))
             }
-            if let audio = presence?.audio, audio.kind != "speaker" { HStack(spacing: 3) { Image(systemName: audio.symbol); if let volume = audio.volume { Text("\(Int((volume * 100).rounded())) %").monospacedDigit() } }.foregroundStyle(LovePalette.violet).accessibilityElement(children: .ignore).accessibilityLabel("Hört über " + audio.title) }
-            if presence?.music != nil { Image(systemName: "music.note").foregroundStyle(LovePalette.pink).symbolEffect(.pulse).accessibilityLabel("Hört Musik") }
+            if let network = presence?.networkType { HStack(spacing: 3) { Image(systemName: ConnectionLabel.symbol(network)); if network == "cellular", let detail = presence?.networkDetail { Text(detail) } }.accessibilityElement(children: .ignore).accessibilityLabel("Verbindung " + ConnectionLabel.text(network, presence?.networkDetail)) }
+            if let audio = presence?.audio, audio.kind != "speaker" { Image(systemName: audio.symbol).foregroundStyle(LovePalette.violet).accessibilityLabel("Hört über " + audio.title) }
+            if presence?.music != nil { Image(systemName: "music.note").foregroundStyle(LovePalette.pink).accessibilityLabel("Hört Musik") }
             if presence?.focused == true { Image(systemName: "moon.fill").foregroundStyle(LovePalette.violet).accessibilityLabel("Fokus ist an") }
             if presence?.isQuiet == true || presence?.permissions?.notifications == false { Image(systemName: "bell.slash.fill").foregroundStyle(.orange).accessibilityLabel("Mitteilungen sind stumm") }
-            if let network = presence?.networkType { HStack(spacing: 3) { Image(systemName: ConnectionLabel.symbol(network)); if network == "cellular", let detail = presence?.networkDetail { Text(detail) } }.accessibilityElement(children: .ignore).accessibilityLabel("Verbindung " + ConnectionLabel.text(network, presence?.networkDetail)) }
-        }.font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 11).padding(.vertical, 5).background(.thinMaterial, in: Capsule())
+        }.fixedSize()
     }
-    private var charging: Bool { presence?.batteryState == "charging" || presence?.batteryState == "full" }
-    private var seen: String? {
-        if typing == "audio" { return "nimmt auf …" }
-        if typing != nil { return "schreibt …" }
-        if activity?.recentlyActive(at: now) == true { return "online" }
-        let last = [activity?.foregroundAt, activity?.foregroundEndedAt].compactMap { $0?.rjDate }.max()
-        return last.map { "zuletzt " + ChatWhereabouts.age($0, now: now) }
+    @ViewBuilder private var place: some View {
+        if presence?.locationSharing == true, let place = ChatWhereabouts.shared.place, let date = presence?.locationTimestamp?.rjDate {
+            HStack(spacing: 3) { Image(systemName: "location.fill").font(.system(size: 9)); Text(place); Text("· " + ChatWhereabouts.age(date, now: now)).monospacedDigit() }.lineLimit(1).fixedSize()
+        }
     }
 }
 struct ChatBattery: View {

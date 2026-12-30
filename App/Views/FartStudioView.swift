@@ -19,7 +19,7 @@ struct ExperienceView: View {
             case .farts: FartStudioView()
             case .love: LovePlayView()
             case .moments: MomentsView()
-            case .cinema: Color.clear.onAppear { appState.experienceSection = .moments; appState.selectedTab = .cinema }
+            case .cinema: Color.clear.onAppear { appState.experienceSection = .moments; appState.open(.cinema) }
             }
             }.id(state.experienceSection)
         }
@@ -295,7 +295,7 @@ struct FartRecorderView: View {
                         Text(studio.hasRecording ? "Nur ihr hört mit · maximal 60 Sekunden" : "Ein Tipp. Ein Naturtalent. Eure Erinnerung.").font(.caption).foregroundStyle(.secondary)
                     }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:.infinity).background(.bar)
                 }
-            }.background(LoveBackground()).navigationTitle("Duftstudio").navigationBarTitleDisplayMode(.inline)
+            }.background(LoveBackground()).navigationTitle("Furzstudio").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() }.disabled(saving) } }
             .confirmationDialog("Aufnahme wirklich verwerfen?", isPresented: $discard, titleVisibility: .visible) {
                 Button("Verwerfen", role: .destructive) { studio.discard(); failedUpload = false }
@@ -431,7 +431,7 @@ struct FartRecorderView: View {
         }.loveCard()
     }
 }
-private struct FartRatingView: View {
+struct FartRatingView: View {
     let clip: FartClip
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss

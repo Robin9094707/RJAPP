@@ -33,7 +33,7 @@ struct AccountView: View {
                     }
                 }.disabled(saving || current.isEmpty || username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.count < 10 || password != repeatPassword)
             }
-        }.navigationTitle("Mein Zugang")
+        }.chatReturn().navigationTitle("Mein Zugang")
         .onAppear { username = appState.profile?.username ?? "" }
     }
 }
@@ -60,7 +60,7 @@ struct CapabilitiesView: View {
                 Text("Mitteilungen kommen direkt von RJ Love, sobald der Apple-Push-Schlüssel auf eurem Server liegt. Bark und ntfy bleiben als Alternative wählbar.")
                 Text("Widgets werden nach iOS-Zeitplan aktualisiert. Live-Aktivitäten zeigen den letzten empfangenen Stand; eine veraltete Anzeige wird als solche markiert. Kritische Hinweise werden nicht angefordert.")
             }.font(.footnote)
-        }.navigationTitle("Funktionen")
+        }.chatReturn().navigationTitle("Funktionen")
     }
     private func row(_ title: String, _ detail: String, _ symbol: String, _ available: Bool) -> some View {
         Label {

@@ -6,7 +6,7 @@ enum TVWidgetKind: String,Codable,CaseIterable,Identifiable {
     case clock,mine,partner,location,moments,countdown,nowPlaying,signals,camera,health,planner,studio,documents
     var id: String { rawValue }
     var title: String {
-        switch self { case .camera:return "HomeKit-Kamera";case .health:return "Health & Schlaf";case .planner:return "Unsere Planung";case .studio:return "Duftstudio";case .documents:return "Dokumente";case .clock: return "Uhr & Datum"; case .mine: return "Mein iPhone"; case .partner: return "Schatzi"; case .location: return "Freigegebene Standorte"; case .moments: return "Unsere Momente"; case .countdown: return "Unsere Zeit"; case .nowPlaying: return "Unser Kino"; case .signals: return "Liebe Signale" }
+        switch self { case .camera:return "HomeKit-Kamera";case .health:return "Health & Schlaf";case .planner:return "Unsere Planung";case .studio:return "Furzstudio";case .documents:return "Dokumente";case .clock: return "Uhr & Datum"; case .mine: return "Mein iPhone"; case .partner: return "Schatzi"; case .location: return "Freigegebene Standorte"; case .moments: return "Unsere Momente"; case .countdown: return "Unsere Zeit"; case .nowPlaying: return "Unser Kino"; case .signals: return "Liebe Signale" }
     }
     var symbol: String {
         switch self { case .camera:return "web.camera.fill";case .health:return "heart.text.square.fill";case .planner:return "calendar";case .studio:return "waveform";case .documents:return "folder.fill";case .clock: return "clock"; case .mine: return "iphone"; case .partner: return "heart.fill"; case .location: return "map.fill"; case .moments: return "photo.stack"; case .countdown: return "calendar.badge.clock"; case .nowPlaying: return "play.tv.fill"; case .signals: return "hand.wave.fill" }
@@ -276,7 +276,7 @@ struct TVSettingsView: View {
                 Toggle("Infos neben dem Kino-Player",isOn: $tv.showInfo)
             }
             Section { Text("Die Anordnung wird automatisch in deinem Konto auf eurem RJ-Server gesichert. Zeichnungen, Spielzüge und Signale teilen eure beiden angemeldeten Apps. iOS aktualisiert die eigene TV-Oberfläche zuverlässig im Vordergrund; eine gesperrte oder beendete App kann keinen dauerhaft live aktualisierten TV-Bildschirm garantieren.").font(.footnote) }
-        }.scrollContentBackground(.hidden).background(LoveBackground()).navigationTitle("AirPlay gestalten").toolbar { EditButton() }.accessibilityIdentifier("tv-settings-screen")
+        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("AirPlay gestalten").toolbar { EditButton() }.accessibilityIdentifier("tv-settings-screen")
     }
 }
 

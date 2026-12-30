@@ -34,7 +34,10 @@ extension APIClient {
         default:return key
         }
     }
-    private var allKeys:[String] {Self.keys+["tv.layout","cinema.autoJoin"]}
+    /// Known to servers from 13.0 on. An older one would refuse the whole backup.
+    private static let newKeys=["rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden"]
+    private var modern=false
+    private var allKeys:[String] {Self.keys+["tv.layout","cinema.autoJoin"]+(modern ? Self.newKeys:[])}
     private func capture()->[String:String] {
         var result:[String:String]=[:]
         for key in allKeys {
@@ -53,11 +56,12 @@ extension APIClient {
             scope=account;ready=false;baseline=[:];generation=UUID()
             if let owner=UserDefaults.standard.string(forKey:"rjlove.settings.owner"),owner != account {
                 let saved=UserDefaults.standard.data(forKey:"rjlove.settings.local."+account).flatMap {try? JSONDecoder().decode(AppSettingsEnvelope.self,from:$0)}
-                restore(saved?.values ?? [:],app:app)
+                modern=true;restore(saved?.values ?? [:],app:app);modern=app.features?.searchEnabled == true
             }
             UserDefaults.standard.set(account,forKey:"rjlove.settings.owner")
             if let data=UserDefaults.standard.data(forKey:"rjlove.settings.baseline."+scope),let saved=try? JSONDecoder().decode(AppSettingsEnvelope.self,from:data) {baseline=saved.values;ready=true;lastSaved=saved.updatedAt}
         }
+        modern=app.features?.searchEnabled == true
         let operation=generation
         let local=capture()
         if let data=try? JSONEncoder().encode(AppSettingsEnvelope(values:local,revision:0,updatedAt:nil)) {UserDefaults.standard.set(data,forKey:"rjlove.settings.local."+scope)}
@@ -117,6 +121,8 @@ extension APIClient {
         live.showStatus=defaults.object(forKey:"rjlove.live-status") as? Bool ?? true
         live.showQuickAction=defaults.object(forKey:"rjlove.live-action") as? Bool ?? true
         HomeKitDashboard.shared.restorePreferences()
+        ChatStore.shared.reloadPreferences()
+        let start=AppState.savedStartPage();if app.startPage != start {app.startPage=start}
     }
 }
 
@@ -142,7 +148,7 @@ struct SettingsBackupView:View {
             Section {
                 Text("Gemeinsame Inhalte, Nachrichten, Dokumente und Bark-Einstellungen liegen bereits auf eurem Server. Lokale Audioentwürfe und nur auf dem iPhone gespeicherte Dateien sind kein Teil der Einstellungssicherung. iOS-Berechtigungen, Home-Einladungen, Medien-Anmeldungen und die Widget-Platzierung auf dem iOS-Home-Bildschirm werden auf jedem Gerät eingerichtet.").font(.footnote).foregroundStyle(.secondary)
             }
-        }.scrollContentBackground(.hidden).background(LoveBackground()).navigationTitle("Automatische Sicherung").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Automatische Sicherung").navigationBarTitleDisplayMode(.inline)
             .task {await backup.sync(app:app)}
     }
 }

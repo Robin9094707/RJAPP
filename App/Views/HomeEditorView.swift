@@ -7,32 +7,17 @@ struct HomeEditorView: View {
     @State private var revision = 0
     @State private var saving = false
     @State private var error: String?
-    var body: some View {
-        NavigationStack {
+    /// Opened as a page of its own instead of a sheet.
+    var pushed = false
+    var body: some View { if pushed { editor } else { NavigationStack { editor } } }
+    private var editor: some View {
             List {
-                Section("Deine Startseite") {
+                Section("Deine Übersicht") {
                     TextField("Überschrift", text: $draft.title).accessibilityIdentifier("home-edit-title")
                     Picker("Farbwelt", selection: $draft.theme) {
                         Text("Rosé").tag("rose"); Text("Lavendel").tag("violet"); Text("Meer").tag("ocean")
                     }
                 }
-                Section {
-                    ForEach($draft.tabs) { $tab in
-                        VStack(alignment:.leading,spacing:8) {
-                            TextField("Beschriftung",text:$tab.title)
-                            Picker("Öffnet",selection:$tab.action) {
-                                ForEach(HomeQuickAction.allCases.filter { action in action == tab.action || !draft.tabs.contains { $0.action == action } }) { action in Label(action.title,systemImage:action.symbol).tag(action) }
-                            }
-                        }
-                    }.onMove { draft.tabs.move(fromOffsets:$0,toOffset:$1) }.onDelete { offsets in if draft.tabs.count-offsets.count > 0 { draft.tabs.remove(atOffsets:offsets) } }
-                    if draft.tabs.count < 5 {
-                        Menu("Schaltfläche hinzufügen",systemImage:"plus.circle") {
-                            ForEach(HomeQuickAction.allCases.filter { action in !draft.tabs.contains { $0.action == action } }) { action in
-                                Button(action.title,systemImage:action.symbol) { draft.tabs.append(action == .messenger ? .chatTab:HomeShortcut(action:action)) }
-                            }
-                        }
-                    }
-                } header: { Text("Navigation unten · bis zu fünf") } footer: { Text("Eine bis fünf Schaltflächen für beliebige Bereiche. Kino bleibt über Schnellzugriffe, Karten und die Einstellungen erreichbar. Profil und Einstellungen findest du auch über das Personensymbol.") }
                 Section {
                     ForEach($draft.shortcuts) { $shortcut in
                         VStack(alignment:.leading,spacing:8){
@@ -41,7 +26,7 @@ struct HomeEditorView: View {
                         }.padding(.vertical,4)
                     }.onMove{draft.shortcuts.move(fromOffsets:$0,toOffset:$1)}.onDelete{draft.shortcuts.remove(atOffsets:$0)}
                     if draft.shortcuts.count<12 {Menu("Schnellzugriff hinzufügen",systemImage:"plus.circle"){ForEach(HomeQuickAction.allCases){action in Button(action.title,systemImage:action.symbol){draft.shortcuts.append(HomeShortcut(action:action))}}}}
-                } header:{Text("Kleine Schnellzugriffe")} footer:{Text("Bis zu zwölf Buttons direkt oben auf deiner Startseite. Namen frei ändern, verschieben oder entfernen. Jeder von euch hat seine eigene Auswahl.")}
+                } header:{Text("Kleine Schnellzugriffe")} footer:{Text("Bis zu zwölf Buttons direkt oben auf deiner Übersicht. Namen frei ändern, verschieben oder entfernen. Jeder von euch hat seine eigene Auswahl.")}
                 Section {
                     ForEach($draft.actions) { $shortcut in
                         VStack(alignment:.leading,spacing:8) {
@@ -71,16 +56,16 @@ struct HomeEditorView: View {
                 }
                 Section {
                     Button("Standardanordnung wiederherstellen") { draft = .standard }
-                    Text("Speichern überträgt deine Startseite auf euren eigenen Server. Beim erneuten Anmelden wird sie wiederhergestellt.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Speichern überträgt deine Übersicht auf euren eigenen Server. Beim erneuten Anmelden wird sie wiederhergestellt.").font(.footnote).foregroundStyle(.secondary)
                     if let error {
                         Text(error).foregroundStyle(.orange)
-                        Button("Gespeicherte Startseite neu laden") { Task { await reload() } }
+                        Button("Gespeicherte Übersicht neu laden") { Task { await reload() } }
                     }
                 }
             }.environment(\.editMode, .constant(.active)).disabled(saving)
-                .navigationTitle("Meine Startseite").navigationBarTitleDisplayMode(.inline)
+                .modifier(ChatReturnIf(on: pushed)).navigationTitle("Übersicht bearbeiten").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() }.disabled(saving) }
+                    if !pushed { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() }.disabled(saving) } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(saving ? "Speichert …" : "Speichern") { Task { await save() } }
                             .disabled(saving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.title.count > 80 || (draft.shortcuts + draft.tabs + draft.actions).contains{$0.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || $0.title.count>24})
@@ -88,7 +73,6 @@ struct HomeEditorView: View {
                     }
                 }.interactiveDismissDisabled(saving)
                 .onAppear { draft = app.homeLayout; revision = app.homeRevision }
-        }
     }
     private func reload() async {
         do { let value = try await app.api.preferences(); app.applyPreferences(value); draft = app.homeLayout; revision = value.revision; error = nil }

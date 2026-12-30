@@ -26,7 +26,7 @@ struct DropPoopView:View {
                 ForEach(entries){r in Button{selected=r}label:{row(r)}.buttonStyle(.lovePress)}
             }
             Text("Privat auf eurem Server. Ein Ort wird nur gespeichert, wenn du ihn im Eintrag übernimmst. Keine automatische Erfassung.").font(.caption).foregroundStyle(.secondary)
-        }.padding(20)}.background(LoveBackground()).navigationTitle("Drop-Poop").navigationBarTitleDisplayMode(.inline)
+        }.padding(20)}.background(LoveBackground()).chatReturn().navigationTitle("Drop-Poop").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented:$adding){PoopEntryEditor(initial:nil)}
         .sheet(item:$editor){PoopEntryEditor(initial:$0)}
         .sheet(item:$selected){record in PoopEntryDetail(record:record)}

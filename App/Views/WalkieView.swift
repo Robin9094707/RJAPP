@@ -51,7 +51,7 @@ struct WalkieView: View {
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
         .frame(maxWidth: 520).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LoveBackground())
-        .navigationTitle("Funk")
+        .chatReturn().navigationTitle("Funk")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

@@ -192,7 +192,7 @@ struct ProfileSettingsDetailView: View {
 
             }
         }.scrollContentBackground(.hidden).background(LoveBackground())
-        .navigationTitle(section.rawValue).navigationBarTitleDisplayMode(.inline)
+        .chatReturn().navigationTitle(section.rawValue).navigationBarTitleDisplayMode(.inline)
         .onChange(of:health.sharingEnabled){_,_ in appState.queuePresenceUpload(force:true)}
         .onChange(of:location.sharingEnabled){_,_ in appState.queuePresenceUpload(force:true)}
         .onChange(of:appState.shareWiFiName){_,_ in appState.queuePresenceUpload(force:true)}

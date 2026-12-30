@@ -29,7 +29,7 @@ struct DeliveryCenterView: View {
                     .buttonStyle(.bordered).disabled(loading || dirty)
             }.padding(20)
         }
-        .background(LoveBackground()).navigationTitle("Push & Wecker").navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle("Push & Wecker").navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

@@ -384,22 +384,14 @@ struct BatteryBadge: View {
     }
 }
 
+/// Every vibration of the app. Off until somebody switches it on under "Mein Profil".
 enum Haptics {
-    static func success() {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-    }
-
-    static func warning() {
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
-    }
-
-    static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) {
-        UIImpactFeedbackGenerator(style: style).impactOccurred()
-    }
-
-    static func selection() {
-        UISelectionFeedbackGenerator().selectionChanged()
-    }
+    static let key = "rjlove.vibration"
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
+    static func success() { if enabled { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
+    static func warning() { if enabled { UINotificationFeedbackGenerator().notificationOccurred(.warning) } }
+    static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) { if enabled { UIImpactFeedbackGenerator(style: style).impactOccurred() } }
+    static func selection() { if enabled { UISelectionFeedbackGenerator().selectionChanged() } }
 }
 
 extension View {

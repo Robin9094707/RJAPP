@@ -45,7 +45,7 @@ struct DiaryView: View {
             .frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(LoveBackground()).navigationTitle("Unser Tagebuch").navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle("Unser Tagebuch").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

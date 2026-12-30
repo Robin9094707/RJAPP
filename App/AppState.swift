@@ -41,7 +41,15 @@ final class AppState {
     /// What the chat widget asked for: "record" or "write".
     var chatStart: String?
     var homeRevision = 0
-    var selectedTab: AppTab = .home
+    /// The first page and everything opened above it.
+    var startPage = AppState.savedStartPage()
+    var path: [AppPlace] = []
+    /// Rises when the stack has to begin anew, so that pages opened inside other pages close as well.
+    var stackVersion = 0
+    var showingSearch = false
+    var showingWake = false
+    /// The recording somebody tapped in the chat; the studio shows it first.
+    var studioFocus: String?
     var notificationDestination: NotificationRoute?
     private var pendingNotificationRoute: NotificationRoute?
     var experienceSection: ExperienceSection = .farts
@@ -56,9 +64,6 @@ final class AppState {
     private(set) var loadingFartArchive = false
     var alert: AppAlert?
     var showingChangelog = false
-    var showingProfile = false
-    var showingPartnerProfile = false
-    var showingCountdowns = false
     var activity:[String:PartnerActivity] = [:]
     var showingStatus = false
     var showingHealthUpgrade = false
@@ -66,8 +71,6 @@ final class AppState {
     var push: ExternalPushStatus?
     var showingPermissionReminder = false
     var showingUpdate = false
-    var showingNotes = false
-    var showingTimeline = false
     /// Trip that a notification asked for.
     var openedTrip: String?
     var showingEvening = false
@@ -145,8 +148,6 @@ final class AppState {
     var partner: PartnerSnapshot? { partners.first }
     var notes: [SharedRecord] { records.filter { $0.kind == .note } }
     var reminders: [SharedRecord] { records.filter { $0.kind == .reminder } }
-    var showingPoop=false
-    var composingPoop=false
     var moments: [SharedRecord] { records.filter { $0.kind == .moment } }
     var geofences: [SharedRecord] { records.filter { $0.kind == .geofence } }
     var calendarEvents: [SharedRecord] { records.filter { $0.kind == .calendar } }
@@ -667,7 +668,7 @@ final class AppState {
     func offerForegroundMoments() {
         if pendingQuickCapture != nil { acceptQuickCaptureRequest(); return }
         presentPendingNotification()
-        guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingProfile, !showingPartnerProfile, !showingCountdowns, !showingStatus, !showingHealthUpgrade, !showingDiagnosis, !showingPermissionReminder, !showingUpdate, !showingNotes, !showingTimeline, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
+        guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingSearch, !showingWake, !showingStatus, !showingHealthUpgrade, !showingDiagnosis, !showingPermissionReminder, !showingUpdate, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
         // A new iPhone goes through the setup first; nothing else may take its place.
         guard setupJourney.finished || ProcessInfo.processInfo.arguments.contains("--preview") else { return }
         let defaults = UserDefaults.standard
@@ -681,7 +682,7 @@ final class AppState {
         if pendingSweet == nil, defaults.object(forKey:"rjlove.instant-enabled") == nil || defaults.bool(forKey:"rjlove.instant-enabled") {
             pendingPhotoRequest = records.first { $0.kind == .photo_request && $0.payload.targetID == me?.id && $0.payload.completed != true && !Self.photoRequestSkipped($0.id) }
         }
-        if pendingSweet==nil,pendingPhotoRequest==nil,selectedTab == .home,
+        if pendingSweet==nil,pendingPhotoRequest==nil,path.isEmpty,
            UserDefaults.standard.object(forKey:"rjlove.evening-auto") == nil || UserDefaults.standard.bool(forKey:"rjlove.evening-auto"),
            Calendar.current.component(.hour,from:.now)>=19,
            UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).flatMap(\.windows).first(where:{$0.isKeyWindow})?.rootViewController?.presentedViewController == nil,
@@ -692,7 +693,7 @@ final class AppState {
     private var eveningSeenKey:String {"rjlove.evening-seen."+(profile?.baseURL ?? "")+"."+(me?.id ?? "")}
     func didCloseEvening(){UserDefaults.standard.set(JournalDates.key(eveningPresentedDay),forKey:eveningSeenKey);offerForegroundMoments()}
     func applyPreferences(_ value: UserPreferences) {
-        homeLayout = value.dashboard.withChatTab; homeRevision = value.revision
+        homeLayout = value.dashboard; homeRevision = value.revision
         if let profile, let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: "rjlove.home-layout." + profile.baseURL + "." + profile.username)
         }
@@ -818,7 +819,7 @@ final class AppState {
         api.configure(baseURL: url, token: token)
         if let data = UserDefaults.standard.data(forKey: "rjlove.home-layout." + profile.baseURL + "." + profile.username),
            let preferences = try? JSONDecoder().decode(UserPreferences.self, from: data) {
-            homeLayout = preferences.dashboard.withChatTab; homeRevision = preferences.revision
+            homeLayout = preferences.dashboard; homeRevision = preferences.revision
         }
         if let cached = AppCache.load(matching: profile) {
             apply(cached); ChatStore.shared.attach(self)
@@ -855,9 +856,9 @@ final class AppState {
             if studio.hasRecording || studio.draft != nil { acknowledgeQuickCapture() }
             return
         }
-        showingProfile=false; showingPartnerProfile=false; showingCountdowns=false
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingNotes=false; showingTimeline=false
-        showingPoop=false; notificationDestination=nil; pendingSweet=nil; pendingPhotoRequest=nil
+        
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingSearch=false
+        notificationDestination=nil; pendingSweet=nil; pendingPhotoRequest=nil
         alert=nil
         // Wait for actual sheet dismissal instead of presenting two sheets in one frame.
         for _ in 0..<40 {
@@ -991,15 +992,16 @@ final class AppState {
             alert = AppAlert(title: "Anderes Konto", message: "Diese Mitteilung ist für das andere Konto. Bitte mit dem passenden Konto anmelden.")
             return
         }
-        showingProfile=false; showingPartnerProfile=false; showingCountdowns=false
+        
         showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false
         pendingSweet=nil; pendingPhotoRequest=nil
-        if route.target == "home" { notificationDestination=nil; selectedTab = .home }
-        else if route.target == "chat", homeLayout.hasChatTab {
-            notificationDestination=nil; showingRadio=false; showingNotes=false; showingTimeline=false; showingUpdate=false; showingPoop=false
-            chatJump=route.identifier; selectedTab = .shortcut(.messenger)
-        }
-        else { notificationDestination=route }
+        showingSearch=false; showingUpdate=false; showingRadio=false
+        // Whole pages open in the stack, a single post lies above it.
+        let pages: [String: HomeQuickAction] = ["home": .home, "partner": .partner, "planner": .planner, "moments": .moments, "farts": .studio, "poop": .poop, "countdowns": .countdowns, "question": .question, "instant": .instant, "feed": .feed]
+        if route.target == "chat" { chatJump = route.identifier; openChat() }
+        else if route.target == "alarms" { jump(.partner); path = [.setting(.delivery)] }
+        else if let page = pages[route.target], route.identifier == nil { jump(page) }
+        else { notificationDestination = route }
     }
 
     func handleDeepLink(_ url: URL) {
@@ -1010,44 +1012,45 @@ final class AppState {
             return
         }
         guard url.scheme?.lowercased() == "rjlove" else { return }
-        if url.host?.lowercased() == "open" { return }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         switch url.host?.lowercased() {
-        case "poop", "poop-log": selectedTab = .home;composingPoop=url.host?.lowercased()=="poop-log";showingPoop=true
+        case "open": return
+        case "poop": jump(.poop)
+        case "poop-log": jump(.logPoop)
         case "stop-nearby": nearby.pauseAutomaticSearch(api: api)
-        case "cinema", "plex", "youtube": selectedTab = .cinema
-        case "map": selectedTab = .map
-        case "together": selectedTab = .together
-        case "moments": selectedTab = .moments; experienceSection = .moments
-        case "farts": selectedTab = .moments; experienceSection = .farts
-        case "dates": selectedTab = .moments; experienceSection = .love
+        case "cinema", "plex", "youtube": jump(.cinema)
+        case "map": jump(.map)
+        case "together": jump(.together)
+        case "moments", "bereal": jump(.moments)
+        case "farts": jump(.studio)
+        case "dates": experienceSection = .love; jump(.experience)
         case "record-fart":
             QuickCaptureRequests.enqueue()
             acceptQuickCaptureRequest()
         case "stop-recording":
             studio.finishRecording()
-            selectedTab = .moments; experienceSection = .farts
-            quickFartRecording = false; showingFartRecorder = true
+            jump(.studio); quickFartRecording = false; showingFartRecorder = true
         case "funk", "radio": openRadio()
         case "messenger":
-            let wish = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { ["record", "write"].contains($0.name) }?.name
-            chatStart = wish; showingRadio = false; showingProfile = false; notificationDestination = nil
-            if homeLayout.hasChatTab { selectedTab = .shortcut(.messenger) }
-            else { notificationDestination = NotificationRoute(url: URL(string: "rjlove://open?target=chat")!) }
-        case "settings", "health": selectedTab = .home; showingProfile=true
-        case "countdowns": selectedTab = .home;showingCountdowns=true
-        case "partner": selectedTab = .home;showingPartnerProfile=true
-        case "notes", "draw": selectedTab = .home;LoveNotesService.shared.composing = url.host?.lowercased() == "draw";showingNotes=true
+            chatStart = query?.first { ["record", "write"].contains($0.name) }?.name
+            openChat()
+        case "settings": jump(.profile)
+        case "health": jump(.health)
+        case "countdowns": jump(.countdowns)
+        case "partner": jump(.partner)
+        case "notes", "draw":
+            LoveNotesService.shared.composing = url.host?.lowercased() == "draw"; jump(.loveNotes)
         case "timeline":
-            selectedTab = .home
-            openedTrip=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first{$0.name=="trip"}?.value;showingTimeline=true
-        case "update": selectedTab = .home;showingUpdate=true
-        case "status": selectedTab = .home; showingStatus=true
-        case "diagnosis": selectedTab = .home; showingDiagnosis=true
-        case "bereal": selectedTab = .moments; experienceSection = .moments
-        case "diary": selectedTab = .shortcut(.diary)
-        case "ai", "chat": selectedTab = .shortcut(.aiChat)
-        case "group", "groupchat": selectedTab = .shortcut(.groupChat)
-        default: selectedTab = .home
+            jump(.timeline); openedTrip = query?.first { $0.name == "trip" }?.value
+        case "update": showingUpdate=true
+        case "status": showingStatus=true
+        case "diagnosis": showingDiagnosis=true
+        case "diary": jump(.diary)
+        case "ai", "chat": jump(.aiChat)
+        case "group", "groupchat": jump(.groupChat)
+        case "home": jump(.home)
+        case "search": showingSearch = true
+        default: break
         }
     }
 
@@ -1079,7 +1082,7 @@ final class AppState {
     /// Opens the walkie-talkie over whatever is on screen.
     func openRadio() {
         guard phase == .authenticated, !setupJourney.presented, !showingFartRecorder, pendingQuickCapture == nil, !RadioService.shared.screenVisible, !showingRadio else { return }
-        showingProfile=false; showingPartnerProfile=false; showingCountdowns=false; showingStatus=false; showingEvening=false; showingPoop=false; notificationDestination=nil
+        showingStatus=false; showingEvening=false; showingSearch=false; notificationDestination=nil
         Task { try? await Task.sleep(for: .milliseconds(350)); showingRadio = true }
     }
 
@@ -1247,13 +1250,23 @@ extension AppState {
             let point: FartLocation? = index%3 == 0 ? FartLocation(latitude: 51.43+Double(index)*0.0008,longitude:6.76+Double(index)*0.001,accuracy:25,capturedAt:date.rjISO8601) : nil
             farts.append(FartClip(id: UUID().uuidString,ownerID:index%2 == 0 ? "me" : "partner",title:["Ein Hauch von Sonntag","Ninja im Flur","Kleines Abendkonzert","Donner überm Sofa"][index%4],caption:"Ein kleiner Insider für uns zwei.",category:categories[index%categories.count].rawValue,duration:Double(index%8+1),waveform:(0..<35).map { abs(sin(Double($0)*0.4)) },sizeBytes:24000,createdAt:date.rjISO8601,ratings:[],reactions:[],recordedAt:date.rjISO8601,location:point,situation:FartSituation.allCases[index%8].rawValue))
         }
-        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--preview-fart-") }) { selectedTab = .moments; experienceSection = .farts }
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--preview-fart-") }) { jump(.studio) }
         records.append(SharedRecord(id: UUID().uuidString, kind: .coupon, ownerID: "partner", payload: RecordPayload(title: "Eine Massage nur für dich", text: "Mit ganz viel Liebe und ohne auf die Uhr zu schauen.", targetID: "me", completed: false), createdAt: now, updatedAt: now))
         records.append(SharedRecord(id: UUID().uuidString, kind: .gratitude, ownerID: "partner", payload: RecordPayload(title: "Heute mag ich an dir …", text: "Dass ich mit dir über jeden Quatsch lachen kann."), createdAt: now, updatedAt: now))
-        if ProcessInfo.processInfo.arguments.contains("--preview-hub") { selectedTab = .together }
-        if ProcessInfo.processInfo.arguments.contains("--preview-chattab") { selectedTab = .shortcut(.messenger) }
-        if ProcessInfo.processInfo.arguments.contains("--preview-farts") { selectedTab = .moments; experienceSection = .farts }
-        if ProcessInfo.processInfo.arguments.contains("--preview-love") { selectedTab = .moments; experienceSection = .love }
+        if ProcessInfo.processInfo.arguments.contains("--preview-hub") { jump(.together) }
+        for argument in ProcessInfo.processInfo.arguments {
+            let value = argument.split(separator: "=", maxSplits: 1).last.map(String.init) ?? ""
+            if argument.hasPrefix("--seen="), let minutes = Double(value) { activity["partner"] = PartnerActivity(foregroundAt: Date.now.addingTimeInterval(-minutes * 60).rjISO8601, foregroundEndedAt: minutes < 1 ? nil : Date.now.addingTimeInterval(-minutes * 60 + 1).rjISO8601) }
+            if argument.hasPrefix("--start="), let page = HomeQuickAction(rawValue: value) { startPage = page }
+            if argument.hasPrefix("--open="), let page = HomeQuickAction(rawValue: value) { open(page) }
+            if argument.hasPrefix("--setting="), let page = SettingsPage(rawValue: value) { open(.setting(page)) }
+            if argument.hasPrefix("--shared"), let tab = ChatDetailsView.Tab.allCases.first(where: { $0.key == value }) { open(.shared(tab)) }
+            if argument == "--facts" { open(.facts) }
+            if argument.hasPrefix("--search") { showingSearch = true }
+        }
+        if ProcessInfo.processInfo.arguments.contains("--preview-chattab") { openChat() }
+        if ProcessInfo.processInfo.arguments.contains("--preview-farts") { jump(.studio) }
+        if ProcessInfo.processInfo.arguments.contains("--preview-love") { experienceSection = .love; jump(.experience) }
     }
 }
 #endif

@@ -73,18 +73,22 @@ struct FartStudioView: View {
         let visible = clips
         ScrollView {
             LazyVStack(alignment: .leading, spacing: LoveMetrics.stackSpacing) {
+                if room == .sammlung, let id = app.studioFocus, let clip = app.farts.first(where: { $0.id == id }) {
+                    HStack { Text("Aus dem Chat").font(.headline); Spacer(); Button("Alle zeigen") { withAnimation(reduceMotion ? nil : LoveMotion.gentle) { app.studioFocus = nil } }.font(.subheadline) }
+                    FartClipCard(clip: clip).accessibilityIdentifier("duft-focus")
+                }
                 if room == .sammlung && query.isEmpty { hero.loveReveal(revealed, index: 0) }
                 if room == .sammlung {
                     HStack(spacing:12) {
                         NavigationLink {FartLibraryView()} label:{Label("Schatzkiste & Import",systemImage:"square.and.arrow.down").frame(maxWidth:.infinity,minHeight:40)}
                         NavigationLink {EveningPlaylistView()} label:{Label("Abendplayer",systemImage:"play.square.stack.fill").frame(maxWidth:.infinity,minHeight:40)}.accessibilityIdentifier("evening-playlist-link")
-                    }.font(.caption.bold()).buttonStyle(.bordered).loveReveal(revealed, index: 1)
+                    }.font(.caption.bold()).buttonStyle(.bordered).tint(LovePalette.violet).loveReveal(revealed, index: 1)
                     HStack {
                         Button {Haptics.selection();favorites.toggle()} label:{Label("Lieblinge",systemImage:favorites ? "heart.fill":"heart").contentTransition(.symbolEffect(.replace))}.tint(favorites ? LovePalette.pink:LovePalette.violet)
                         Spacer()
                         Menu {Picker("Sortieren",selection:$order) {ForEach(DuftOrder.allCases,id:\.self) {Text($0.rawValue).tag($0)}}} label:{Label("Sortieren",systemImage:"arrow.up.arrow.down")}
                         Button {filtersExpanded=true;showingDates=true} label:{Image(systemName:"calendar")}.accessibilityLabel("Zeitraum filtern")
-                    }.font(.subheadline).buttonStyle(.bordered).loveReveal(revealed, index: 2)
+                    }.font(.subheadline).buttonStyle(.bordered).tint(LovePalette.violet).loveReveal(revealed, index: 2)
                 }
                 if app.studio.queueCount>0{HStack{Image(systemName:"music.note.list").foregroundStyle(LovePalette.violet);Text("Konzert · \(app.studio.queueIndex+1) / \(app.studio.queueCount)").contentTransition(.numericText());Spacer();Button("Weiter"){app.studio.nextInPlaylist()};Button("Stoppen"){app.studio.stopPlayback()}}.font(.caption).buttonStyle(.bordered).padding(12).loveGlass(in:RoundedRectangle(cornerRadius:18,style:.continuous)).transition(.move(edge:.top).combined(with:.opacity))}
                 DisclosureGroup("Verfeinern · \(visible.count) Werke",isExpanded:$filtersExpanded){filters(count: visible.count).padding(.top,12)}.font(.subheadline.bold()).tint(LovePalette.violet).loveCard().loveReveal(revealed, index: 3)
@@ -114,7 +118,7 @@ struct FartStudioView: View {
         .id(room).scrollIndicators(.hidden).accessibilityIdentifier("duft-archive-scroll").refreshable { _ = await app.syncNow(showErrors: true) }
         .safeAreaInset(edge: .top, spacing: 0) { controlBar(results: visible.count) }
         .safeAreaInset(edge: .bottom, spacing: 0) { recordBar }
-        .background(LoveBackground()).navigationTitle("Duftstudio").navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle("Furzstudio").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "Titel, Datum, Person, Jury-Kommentar …")
             .task(id: searchText) {
                 if !searchText.isEmpty { try? await Task.sleep(for: .milliseconds(160)) }
@@ -133,7 +137,8 @@ struct FartStudioView: View {
             }
             .onAppear { revealed = true }
             .onChange(of: app.farts, initial: true) { _, value in rebuildIndex(value) }
-            .onDisappear { app.fartArchiveVisible = false; if !EveningPlaylistService.shared.active {app.studio.stopPlayback()} }
+            .onChange(of: app.studioFocus) { _, id in if id != nil { room = .sammlung; searchText = ""; query = "" } }
+            .onDisappear { app.fartArchiveVisible = false; if !app.path.contains(.action(.studio)) { app.studioFocus = nil }; if !EveningPlaylistService.shared.active {app.studio.stopPlayback()} }
             .onChange(of: yearMode) { _, _ in selectedDay = nil }
             .onChange(of: room) { _, _ in Haptics.selection() }
             .animation(reduceMotion ? nil : LoveMotion.gentle, value: room)
@@ -156,7 +161,7 @@ struct FartStudioView: View {
     }
     private func controlBar(results: Int) -> some View {
         VStack(spacing: 10) {
-            Picker("Duftstudio-Bereich", selection: $room) {
+            Picker("Furzstudio-Bereich", selection: $room) {
                 ForEach(DuftRoom.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented).accessibilityIdentifier("duft-room")
             if room == .kalender {
@@ -183,7 +188,7 @@ struct FartStudioView: View {
         Button { Haptics.impact(.soft); app.openFartRecorder() } label: {
             Label(app.studio.draft == nil ? "Neues Meisterwerk aufnehmen" : "Deinen Entwurf fortsetzen", systemImage: app.studio.draft == nil ? "mic.fill" : "waveform")
                 .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4)
-        }.buttonStyle(.borderedProminent).controlSize(.large).tint(LovePalette.violet)
+        }.buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large).tint(LovePalette.violet)
             .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 8).accessibilityIdentifier("duft-record")
     }
     private var hero: some View {
@@ -191,11 +196,11 @@ struct FartStudioView: View {
             HStack(alignment:.center,spacing:10) {
                 VStack(alignment:.leading,spacing:10) {
                     LoveEyebrow(text:"Kleine Kunst. Große Liebe.", tint: LovePalette.violet)
-                    Text("Dein Duftstudio.").font(.loveDisplay(30)).fixedSize(horizontal:false,vertical:true).accessibilityIdentifier("duft-archive-title")
+                    Text("Dein Furzstudio.").font(.loveDisplay(30)).fixedSize(horizontal:false,vertical:true).accessibilityIdentifier("duft-archive-title")
                     Text("Ein privates Tonstudio für euren ganz eigenen Humor.").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength:0)
-                PuffMascot(active:mascotAwake).frame(width:84,height:92).clipped()
+                PuffMascot(active:mascotAwake).scaleEffect(0.62).frame(width:92,height:80)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         Haptics.impact(.light)

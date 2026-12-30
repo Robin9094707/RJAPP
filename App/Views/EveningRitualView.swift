@@ -24,7 +24,7 @@ struct EveningRitualView:View {
                 VStack(alignment:.leading,spacing:16){HStack{Text(record.ownerID==app.me?.id ? "Dein Abendmoment":app.partner?.displayName ?? "Dein Lieblingsmensch").font(.headline);Spacer();if record.ownerID==app.me?.id{Menu{Button("Bearbeiten",systemImage:"pencil"){composing=true};Button("Meinen Beitrag löschen",systemImage:"trash",role:.destructive){deleting=record}}label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("Abendmoment verwalten")}};JournalRecordDetail(record:record)}.loveCard()
             }
             Text("Im Tagesrückblick bleiben eure Antworten beim jeweiligen Tag. Ihr könnt jederzeit zurückblättern.").font(.caption).foregroundStyle(.secondary)
-        }.padding(20)}.background(LoveBackground()).navigationTitle("Unser Abendritual").navigationBarTitleDisplayMode(.inline)
+        }.padding(20)}.background(LoveBackground()).chatReturn().navigationTitle("Unser Abendritual").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented:$composing){RitualComposer(day:day,existing:mine)}
         .alert("Deinen Abendmoment löschen?",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}})){Button("Löschen",role:.destructive){if let record=deleting{Task{_ = await app.deleteRecord(record)}};deleting=nil};Button("Abbrechen",role:.cancel){deleting=nil}}
         .task{await app.loadRecordArchive(kind:.ritual)}

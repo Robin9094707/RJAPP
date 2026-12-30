@@ -96,6 +96,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let info = response.notification.request.content.userInfo
         let url = Self.destination(info), job = info["rj_job_id"] as? String, awake = response.actionIdentifier == "RJ_AWAKE"
         let opened = response.actionIdentifier == UNNotificationDefaultActionIdentifier || response.actionIdentifier == "RJ_OPEN_WAKE"
+        // Opening one clears all the others that were already shown. Planned alarms are pending, not delivered, and stay.
+        if opened { center.removeAllDeliveredNotifications() }
         if response.actionIdentifier == "RJ_REPLY", let words = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {
             Task { @MainActor in await ChatReplies.send(words); completionHandler() }
             return
@@ -133,7 +135,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if notification.request.content.userInfo["rj_event_kind"] as? String == "love_note" { NotificationCenter.default.post(name: .rjLoveNoteArrived, object: nil) }
         let info = notification.request.content.userInfo, chat = ["record_chat", "chat_reaction"].contains(info["rj_event_kind"] as? String ?? "")
         // Whoever is looking at the conversation sees the message itself.
-        Task { @MainActor in completionHandler(chat && ChatStore.shared.isVisible ? [] : [.banner, .sound, .list]) }
+        // A notification sound makes the iPhone vibrate, so it stays silent while the app is open. Alarms always sound.
+        let alarm = notification.request.content.categoryIdentifier.hasPrefix("RJ_WAKE") || info["rj_job_id"] != nil
+        Task { @MainActor in completionHandler(chat && ChatStore.shared.isVisible ? [] : alarm || Haptics.enabled ? [.banner, .sound, .list] : [.banner, .list]) }
     }
 }
 

@@ -9,7 +9,7 @@ struct RJLoveFartQuickWidget: Widget {
                 LinearGradient(colors: [Color(red: 0.20, green: 0.12, blue: 0.32), Color(red: 0.43, green: 0.24, blue: 0.53)], startPoint: .topLeading, endPoint: .bottomTrailing)
             }.widgetURL(URL(string: "rjlove://record-fart"))
         }.configurationDisplayName("Duftpost · Sofortaufnahme")
-            .description("Öffnet direkt das Duftstudio und startet nach Mikrofonfreigabe die sichtbare Aufnahme. Ein vorhandener Entwurf wird zuerst geöffnet.")
+            .description("Öffnet direkt das Furzstudio und startet nach Mikrofonfreigabe die sichtbare Aufnahme. Ein vorhandener Entwurf wird zuerst geöffnet.")
             .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }
@@ -26,7 +26,7 @@ private struct FartQuickWidgetView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "mic.fill").font(.system(size: 30)).foregroundStyle(.white).widgetAccentable()
                 Text("Lass es raus.").font(.headline).foregroundStyle(.white)
-                Text("Duftstudio öffnen").font(.caption2).foregroundStyle(.white.opacity(0.8))
+                Text("Furzstudio öffnen").font(.caption2).foregroundStyle(.white.opacity(0.8))
             }
         } else {
             HStack(spacing: 18) {
@@ -46,7 +46,7 @@ struct FartRecordingLiveWidget: Widget {
             HStack(spacing: 14) {
                 Image(systemName: "mic.fill").font(.title2).foregroundStyle(.pink)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Duftstudio").font(.headline)
+                    Text("Furzstudio").font(.headline)
                     Text(context.state.paused ? "Atempause · Aufnahme pausiert" : "Aufnahme läuft · bis zu 60 Sekunden").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -55,7 +55,7 @@ struct FartRecordingLiveWidget: Widget {
                 .widgetURL(URL(string: "rjlove://stop-recording"))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Label("Duftstudio", systemImage: "mic.fill").foregroundStyle(.pink) }
+                DynamicIslandExpandedRegion(.leading) { Label("Furzstudio", systemImage: "mic.fill").foregroundStyle(.pink) }
                 DynamicIslandExpandedRegion(.trailing) { recordingTimer(context).font(.headline.monospacedDigit()) }
                 DynamicIslandExpandedRegion(.bottom) {
                     Link(destination: URL(string: "rjlove://stop-recording")!) {

@@ -1,46 +1,33 @@
 import PhotosUI
 import SwiftUI
 
-/// Behind the header: profile, map, everything shared, search, look and storage.
+/// Everything the two sent each other, sorted by kind.
 struct ChatDetailsView: View {
-    let jump: (String) -> Void
-    var start: Tab? = nil
+    var start = Tab.media
     enum Tab: String, CaseIterable, Identifiable { case media = "Fotos & Videos", links = "Links", files = "Dateien", audio = "Stimmen", places = "Orte", pinned = "Angeheftet"; var id: String { rawValue }
         var key: String { switch self { case .media: "media"; case .links: "links"; case .files: "files"; case .audio: "audio"; case .places: "places"; case .pinned: "pinned" } }
         var symbol: String { switch self { case .media: "photo.fill"; case .links: "link"; case .files: "doc.fill"; case .audio: "waveform"; case .places: "mappin"; case .pinned: "pin.fill" } } }
     @Environment(AppState.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var tab = Tab.media
+    @State private var chosen: Tab?
     @State private var found: [ChatMessage] = []
     @State private var more = false
     @State private var loading = false
     @State private var viewing: ChatViewerItem?
     @State private var document: ChatDocument?
-    @State private var searching = false
+    private var tab: Tab { chosen ?? start }
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    VStack(spacing: 8) { PartnerAvatar(name: name, size: 92); Text(name).font(.loveDisplay(28)); if let status = app.partner?.presence?.visibleStatus { Text(status).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }; if let address = ChatWhereabouts.shared.address, app.partner?.presence?.locationSharing == true { Label(address, systemImage: "location.fill").font(.footnote).foregroundStyle(.secondary) } }.frame(maxWidth: .infinity)
-                    HStack(spacing: 10) { quick("Profil", "person.fill") { PartnerProfileView() }; quick("Karte", "map.fill") { PartnerMapView() }; quick("Design", "paintpalette.fill") { ChatLookView() }; Button { searching = true } label: { quickLabel("Suchen", "magnifyingglass") }.buttonStyle(.lovePress) }
-                    if let audio = app.partner?.presence?.audio { AudioDeviceCard(audio: audio, music: app.partner?.presence?.music, name: name, updated: app.partner?.presence?.updatedAt?.rjDate) }
-                    VStack(alignment: .leading, spacing: 14) {
-                        ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(Tab.allCases) { item in Button { tab = item } label: { Label(item.rawValue, systemImage: item.symbol).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 9).foregroundStyle(tab == item ? .white : .primary).background(tab == item ? AnyShapeStyle(LovePalette.pink) : AnyShapeStyle(LoveSurface.card), in: Capsule()) }.buttonStyle(.lovePress) } } }.scrollIndicators(.hidden).scrollClipDisabled()
-                        shared
-                    }
-                    NavigationLink { ChatStorageView() } label: { HStack { Label("Speicher auf diesem iPhone", systemImage: "internaldrive.fill"); Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }.loveCard() }.buttonStyle(.plain)
-                }.padding(18).frame(maxWidth: 720).frame(maxWidth: .infinity)
-            }.background(LoveBackground()).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-                .task(id: tab) { await load(fresh: true) }.onAppear { if let start { tab = start } }
-                .fullScreenCover(item: $viewing) { item in ChatViewer(items: pictures, selection: item.id) }
-                .sheet(item: $document) { ChatDocumentView(url: $0.url).ignoresSafeArea() }
-                .sheet(isPresented: $searching) { ChatSearchView { id in searching = false; dismiss(); jump(id) } }
-        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(Tab.allCases) { item in Button { chosen = item } label: { Label(item.rawValue, systemImage: item.symbol).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 9).foregroundStyle(tab == item ? .white : .primary).background(tab == item ? AnyShapeStyle(LovePalette.pink) : AnyShapeStyle(LoveSurface.card), in: Capsule()) }.buttonStyle(.lovePress).accessibilityAddTraits(tab == item ? .isSelected : []) } }.padding(.horizontal, 18) }.scrollIndicators(.hidden).padding(.horizontal, -18)
+                shared
+            }.padding(18).frame(maxWidth: 720).frame(maxWidth: .infinity)
+        }.background(LoveBackground()).chatReturn().navigationTitle("Geteilt").navigationBarTitleDisplayMode(.inline)
+            .task(id: tab) { await load(fresh: true) }
+            .fullScreenCover(item: $viewing) { item in ChatViewer(items: pictures, selection: item.id) }
+            .sheet(item: $document) { ChatDocumentView(url: $0.url).ignoresSafeArea() }
     }
     private var pictures: [ChatViewerItem] { found.flatMap { message in message.payload.items.indices.filter { message.payload.items[$0].visual }.map { ChatViewerItem(message: message, index: $0) } } }
-    private func quickLabel(_ title: String, _ symbol: String) -> some View { VStack(spacing: 7) { Image(systemName: symbol).font(.title3).foregroundStyle(LovePalette.pink).frame(height: 24); Text(title).font(.caption.weight(.medium)).foregroundStyle(.primary) }.frame(maxWidth: .infinity).padding(.vertical, 13).loveGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous)) }
-    private func quick<Goal: View>(_ title: String, _ symbol: String, @ViewBuilder goal: @escaping () -> Goal) -> some View { NavigationLink { goal() } label: { quickLabel(title, symbol) }.buttonStyle(.lovePress) }
     @ViewBuilder private var shared: some View {
         if found.isEmpty { if loading { ProgressView().frame(maxWidth: .infinity).padding(40) } else { ContentUnavailableView("Hier ist noch nichts", systemImage: tab.symbol, description: Text("Was ihr euch schickt, sammelt sich hier von selbst.")) } }
         else if tab == .media {
@@ -48,7 +35,7 @@ struct ChatDetailsView: View {
             moreButton
         } else {
             LazyVStack(spacing: 0) { ForEach(found) { message in
-                Button { if tab == .files, let item = message.payload.items.first(where: { $0.kind == .file }) { Task { do { document = ChatDocument(url: try await ChatMedia.shared.named(item, api: app.api)) } catch { app.alert = AppAlert(title: "Datei", message: error.localizedDescription) } } } else { dismiss(); jump(message.id) } } label: { ChatResultRow(message: message, name: name) }.buttonStyle(.plain)
+                Button { if tab == .files, let item = message.payload.items.first(where: { $0.kind == .file }) { Task { do { document = ChatDocument(url: try await ChatMedia.shared.named(item, api: app.api)) } catch { app.alert = AppAlert(title: "Datei", message: error.localizedDescription) } } } else { app.openOriginal("chat", message.id) } } label: { ChatResultRow(message: message, name: name) }.buttonStyle(.plain)
                 if message.id != found.last?.id { Divider().padding(.leading, 52) }
             } }.padding(.horizontal, 14).padding(.vertical, 4).loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
             moreButton
@@ -73,27 +60,6 @@ struct ChatResultRow: View {
         }.padding(.vertical, 10).contentShape(Rectangle())
     }
 }
-struct ChatSearchView: View {
-    let jump: (String) -> Void
-    @Environment(AppState.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var found: [ChatMessage] = []
-    @State private var more = false
-    @State private var searched = false
-    @State private var typing = true
-    var body: some View {
-        NavigationStack {
-            List { ForEach(found) { message in Button { jump(message.id) } label: { ChatResultRow(message: message, name: app.partner?.displayName ?? "Schatzi") }.buttonStyle(.plain) }; if more { Button("Mehr laden") { Task { await load(from: found.count) } } } }.listStyle(.plain)
-                .overlay { if found.isEmpty { if searched { ContentUnavailableView.search(text: text) } else { ContentUnavailableView("Im ganzen Verlauf suchen", systemImage: "magnifyingglass", description: Text("Auch in Nachrichten, die nicht auf diesem iPhone liegen.")) } } }
-                .searchable(text: $text, isPresented: $typing, placement: .navigationBarDrawer(displayMode: .always), prompt: "Wörter oder Dateinamen").navigationTitle("Suchen").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
-                .task(id: text) { guard text.trimmingCharacters(in: .whitespaces).count > 1 else { found = []; searched = false; more = false; return }; try? await Task.sleep(for: .milliseconds(250)); if !Task.isCancelled { await load(from: 0) } }
-        }
-    }
-    private func load(from offset: Int) async { guard let page = try? await app.api.chat("/search", ["q": text, "offset": String(offset)], as: ChatFindings.self), !Task.isCancelled else { return }; found = (offset == 0 ? [] : found) + page.messages; more = page.hasMore; searched = true }
-}
-
 struct ChatLookView: View {
     @Environment(AppState.self) private var app
     @State private var draft = ChatStore.shared.theme
@@ -148,6 +114,6 @@ struct ChatStorageView: View {
             Section { LabeledContent("Auf diesem iPhone", value: ByteCountFormatter.string(fromByteCount: media.usedBytes, countStyle: .file)); if media.automatic { ProgressView(value: min(1, Double(media.usedBytes) / Double(Int64(media.limitMB) << 20))).tint(LovePalette.pink) } } footer: { Text("Kopien von Fotos, Videos, Dateien und Stimmen aus dem Chat.") }
             Section { Toggle("Automatisch aufräumen", isOn: $media.automatic); if media.automatic { Picker("Höchstens", selection: $media.limitMB) { ForEach(steps, id: \.self) { Text($0 < 1000 ? "\($0) MB" : "\($0 / 1000) GB").tag($0) } } } } footer: { Text("Was am längsten nicht angesehen wurde, wird zuerst entfernt. Es sind nur Kopien: Auf eurem Server bleibt immer alles, und beim Antippen wird es wieder geladen.") }
             Section { Button(emptied ? "Aufgeräumt" : "Jetzt alle Kopien entfernen", systemImage: emptied ? "checkmark" : "sparkles") { Task { await media.tidy(all: true); emptied = true; Haptics.success() } }.disabled(emptied || media.usedBytes == 0) }
-        }.scrollContentBackground(.hidden).background(LoveBackground()).navigationTitle("Speicher").navigationBarTitleDisplayMode(.inline).task { await media.tidy() }
+        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Speicher").navigationBarTitleDisplayMode(.inline).task { await media.tidy() }
     }
 }

@@ -28,7 +28,7 @@ struct HealthDashboardView:View {
                 if mine {sharingControls}
                 Text("Ein Strich bedeutet: kein verfügbarer oder freigegebener Wert. iOS verrät Apps nicht, ob einzelne Health-Leserechte abgelehnt wurden. Angezeigt werden vorhandene Messungen mit ihrem jeweiligen Datum, keine Live-Messung. Die Ansicht stellt keine Diagnose.").font(.caption).foregroundStyle(.secondary)
             }.padding(20)
-        }.background(LoveBackground()).navigationTitle("Health & Schlaf").navigationBarTitleDisplayMode(.inline)
+        }.background(LoveBackground()).chatReturn().navigationTitle("Health & Schlaf").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.topBarTrailing){Button{Task{await refresh()}}label:{Image(systemName:"arrow.clockwise")}.disabled(health.refreshing)}}
             .task{await health.refresh()}
             .refreshable{await refresh()}

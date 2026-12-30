@@ -35,7 +35,7 @@ struct CompanionView: View {
                     idea("Unsere Woche", "calendar", LovePalette.cyan, "Fasse unsere letzte Woche liebevoll zusammen: schönste Momente, was wir geschrieben haben und was ansteht.")
                     idea("Gesprächsfragen", "bubble.left.and.bubble.right.fill", LovePalette.coral, "Gib uns fünf schöne Gesprächsfragen für heute Abend, inspiriert von unseren letzten Momenten und dem Tagebuch.")
                     idea("Überraschung", "gift.fill", LovePalette.plum, "Welche kleine Überraschung könnte ich \(partnerName) diese Woche machen? Nutze unsere Wünsche und Notizen. Drei Ideen.")
-                    idea("Duft-Jury", "wind", LovePalette.violet, "Sei die Duft-Jury: Kür mit viel Humor das Meisterwerk des Monats aus unserem Duftstudio und begründe es.")
+                    idea("Duft-Jury", "wind", LovePalette.violet, "Sei die Duft-Jury: Kür mit viel Humor das Meisterwerk des Monats aus unserem Furzstudio und begründe es.")
                 }
                 if !ai.conversations.isEmpty {
                     LoveSectionTitle("Zuletzt besprochen")
@@ -60,7 +60,7 @@ struct CompanionView: View {
             .frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(LoveBackground()).navigationTitle("KI & Tagebuch").navigationBarTitleDisplayMode(.inline)
+        .background(LoveBackground()).chatReturn().navigationTitle("KI & Tagebuch").navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $starter) { AIChatEntryView(starter: $0.text) }
         .sheet(item: $writing) { DiaryEditorView(route: $0) }
         .task { ai.refreshAccount(); if ai.signedIn && ai.serverStatus == nil { await ai.loadStatus(api: app.api) } }

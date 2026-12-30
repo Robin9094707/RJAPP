@@ -70,7 +70,7 @@ struct PartnerMapView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
         }
-        .navigationTitle("Wo ist Schatzi?")
+        .chatReturn().navigationTitle("Wo ist Schatzi?")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -100,7 +100,7 @@ struct PartnerMapView: View {
     private var partnerSheet: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack(spacing: 13) {
-                BatteryRingAvatar(name: partnerName, level: appState.partner?.presence?.batteryLevel, charging: appState.partner?.presence?.batteryState == "charging", size: 60).onTapGesture{appState.showingPartnerProfile=true}
+                BatteryRingAvatar(name: partnerName, level: appState.partner?.presence?.batteryLevel, charging: appState.partner?.presence?.batteryState == "charging", size: 60).onTapGesture{appState.open(.partner)}
                 VStack(alignment: .leading, spacing: 3) {
                     Text(appState.partner?.displayName ?? "Schatzi")
                         .font(.title2.bold())

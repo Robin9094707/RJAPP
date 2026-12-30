@@ -3,6 +3,14 @@ import UIKit
 
 /// An invented conversation that contains one of everything, so the look can be judged without a second device.
 @MainActor enum ChatSamples {
+    static func events() -> [ChatEvent] {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard !arguments.contains("--chat-empty"), !arguments.contains("--chat-plain") else { return [] }
+        func event(_ kind: String, _ mine: Bool, _ minutes: Double, count: Int = 1, _ change: (inout ChatEvent.Details) -> Void = { _ in }) -> ChatEvent { var details = ChatEvent.Details(); change(&details); return ChatEvent(id: "e-" + kind + (mine ? "m" : "p"), kind: kind, ownerID: mine ? "me" : "partner", date: .now.addingTimeInterval(-minutes * 60), count: count, details: details) }
+        func clip(_ mine: Bool) -> FartClip { FartClip(id: mine ? "fm" : "fp", ownerID: mine ? "me" : "partner", title: mine ? "Der leise Donner" : "Sonntagskonzert", caption: mine ? "" : "Direkt nach dem Frühstück", category: "Naturtalent", duration: 3.4, waveform: (0..<44).map { abs(sin(Double($0) * 0.4)) * (0.35 + 0.65 * abs(cos(Double($0) * 0.13))) }, sizeBytes: 1000, createdAt: ChatClock.text(.now), ratings: mine ? [FartRating(userID: "partner", overall: 4, power: 4, style: 5, comment: "Stark!", updatedAt: "")] : [], reactions: mine ? [FartReaction(userID: "partner", emoji: "😂")] : [], commentCount: mine ? 2 : 0) }
+        return [event("heart", false, 1490, count: 3), event("moment", false, 1480) { $0.caption = "Unser Lieblingsplatz" }, event("fart", false, 170) { $0.clip = clip(false) }, event("question", false, 150) { $0.title = "Was war heute dein schönster Moment?"; $0.answered = false }, event("fart", true, 90) { $0.clip = clip(true) },
+                event("calendar", true, 58) { $0.title = "Konzert in der Stadt"; $0.startAt = ChatClock.text(.now.addingTimeInterval(86400 * 3)) }, event("poop", false, 45), event("lovenote", false, 36) { $0.noteKind = "signal"; $0.emoji = "💋" }]
+    }
     static func make() -> (messages: [ChatMessage], theme: ChatTheme, pinned: [String]) {
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("--chat-empty") { return ([], ChatTheme(), []) }
@@ -51,6 +59,11 @@ import UIKit
         add("c16", false, 10, text("Mehr verrate ich nicht 🤫"))
         add("c17", true, 4, text("Jetzt bin ich aber neugierig!"), [ChatReaction(userID: "partner", emoji: "😂")])
         add("c18", true, 3, text("Kuss 💋"))
+        if arguments.contains("--chat-long") {
+            let words = ["Ja", "Das klingt richtig gut, lass uns das am Wochenende machen, wenn wir beide Zeit haben.", "Bin gleich da 💗", "Weißt du noch, wie wir damals im Regen standen und keinen Schirm hatten? Daran musste ich heute denken, als ich an der Haltestelle war. Es war so schön mit dir, und irgendwie war das Wetter ganz egal.", "Haha", "Kannst du noch Milch mitbringen?", "Klar, mache ich!"]
+            for index in 0..<400 { add("l\(index)", index % 5 < 2, 9000 - Double(index) * 18, text(words[index % 7])) }
+            list.sort(by: <)
+        }
         var theme = ChatTheme()
         for argument in arguments { if argument.hasPrefix("--chat-theme=") { theme.theme = String(argument.dropFirst(13)) }; if argument.hasPrefix("--chat-backdrop=") { theme.backdrop = String(argument.dropFirst(16)) } }
         return (list, theme, ["c3"])

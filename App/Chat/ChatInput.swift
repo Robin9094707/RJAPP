@@ -57,7 +57,7 @@ struct ChatInput: UIViewRepresentable {
     }
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
-        view.received = received; view.tintColor = UIColor(tint); view.hint.text = placeholder; view.accessibilityLabel = placeholder
+        view.received = received; view.tintColor = UIColor(tint); if view.hint.text != placeholder { view.hint.text = placeholder; view.setNeedsLayout() }; view.accessibilityLabel = placeholder
         if view.text != text { view.text = text; view.typingAttributes = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]; view.textColor = .label; view.invalidateIntrinsicContentSize(); Self.settle(view) }
         view.hint.isHidden = !text.isEmpty
         if focused, !view.isFirstResponder { DispatchQueue.main.async { if self.focused { view.becomeFirstResponder() } } }

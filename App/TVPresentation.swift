@@ -614,7 +614,7 @@ struct CinemaMiniPlayer: View {
     @State private var tv = TVPresentation.shared
     var body: some View {
         HStack(spacing: 10) {
-            Button { app.selectedTab = .cinema } label: {
+            Button { app.open(.cinema) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: cinema.externalPlaybackActive || tv.connected ? "airplay.video" : "film.fill").foregroundStyle(LovePalette.violet)
                         .symbolEffect(.pulse, options: .repeating, isActive: cinema.playing)
@@ -634,14 +634,13 @@ struct CinemaVideoInset: ViewModifier {
     @Environment(AppState.self) private var app
     @State private var cinema = CinemaCoordinator.shared
     @State private var tv = TVPresentation.shared
-    let tab: AppTab
     func body(content: Content) -> some View {
         content.safeAreaInset(edge:.bottom,spacing:0) {
-            if app.selectedTab == tab && cinema.active && cinema.provider == "youtube" && !cinema.screenVisible && cinema.foreground {
+            if cinema.active && cinema.provider == "youtube" && !cinema.screenVisible && cinema.foreground {
                 VStack(spacing:0) {
                     if !(tv.connected && tv.mode == .cinema) { CinemaPlaybackSurface().frame(height:180).clipShape(RoundedRectangle(cornerRadius:18,style:.continuous)).padding(.horizontal,10).padding(.top,10) }
                     HStack {
-                        Button { app.selectedTab = .cinema } label: { Label(cinema.title,systemImage:"play.rectangle").lineLimit(1).frame(maxWidth:.infinity,alignment:.leading) }
+                        Button { app.open(.cinema) } label: { Label(cinema.title,systemImage:"play.rectangle").lineLimit(1).frame(maxWidth:.infinity,alignment:.leading) }
                         Button { Task { await cinema.control(cinema.playing ? "pause":"play") } } label: { Image(systemName:cinema.playing ? "pause.fill":"play.fill").contentTransition(.symbolEffect(.replace)).frame(width:44,height:44) }.accessibilityLabel("YouTube starten oder pausieren")
                         Button { Task { await cinema.leave() } } label: { Image(systemName:"xmark").frame(width:44,height:44) }.accessibilityLabel("YouTube-Wiedergabe beenden")
                     }.font(.caption).padding(.horizontal,12)

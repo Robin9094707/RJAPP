@@ -131,7 +131,7 @@ struct PushReadiness: Decodable {
             value.partnerThoughts = today
                 ? (bootstrap.partners.first.flatMap { bootstrap.thoughts[$0.id] } ?? 0) : 0
             value.lastSync = Date.now.rjISO8601
-            WidgetSharedStore.saveSnapshot(value)
+            WidgetSharedStore.saveSnapshot(value); PhoneWatchLink.shared.tell()
             LoveNotesService.adopt(address: bootstrap.features.widgetURL)
             _ = await LoveWidgetLink.refresh()
             WidgetSharedStore.defaults?.set(Date.now.rjISO8601,forKey:"rjlove.widget-background-synced-at")

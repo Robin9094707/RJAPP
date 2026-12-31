@@ -202,7 +202,7 @@ struct ChatRow: Identifiable, Equatable {
         loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; hasOlder = false; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset()
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
-    func signOut() { reset(); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
+    func signOut() { reset(); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
 
     func appear(_ app: AppState) {
         attach(app); watchers += 1

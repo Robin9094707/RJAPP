@@ -123,10 +123,19 @@ struct SurpriseArt {
     let tint: [Color]
     let t: Double
     /// One soft light, drawn once and then only scaled and coloured.
+    #if os(watchOS)
+    @MainActor private static let light: UIImage = {
+        let colors = [1, 0.45, 0.1, 0].map { CGColor(gray: 1, alpha: $0) } as CFArray
+        let c = CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.drawRadialGradient(CGGradient(colorsSpace: nil, colors: colors, locations: [0, 0.22, 0.55, 1])!, startCenter: CGPoint(x: 64, y: 64), startRadius: 0, endCenter: CGPoint(x: 64, y: 64), endRadius: 64, options: [])
+        return UIImage(cgImage: c.makeImage()!).withRenderingMode(.alwaysTemplate)
+    }()
+    #else
     @MainActor private static let light = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128)).image { c in
         let colors = [UIColor.white, UIColor.white.withAlphaComponent(0.45), UIColor.white.withAlphaComponent(0.1), UIColor.white.withAlphaComponent(0)].map(\.cgColor) as CFArray
         c.cgContext.drawRadialGradient(CGGradient(colorsSpace: nil, colors: colors, locations: [0, 0.22, 0.55, 1])!, startCenter: CGPoint(x: 64, y: 64), startRadius: 0, endCenter: CGPoint(x: 64, y: 64), endRadius: 64, options: [])
     }.withRenderingMode(.alwaysTemplate)
+    #endif
     private func r(_ i: Int, _ k: Int) -> Double { let v = sin(Double(i) * 12.9898 + Double(k) * 78.233 + 4.1) * 43758.5453; return v - floor(v) }
     private func ease(_ from: Double, _ length: Double) -> Double { let p = min(1, max(0, (t - from) / length)); return p * p * (3 - 2 * p) }
     private func out(_ from: Double, _ length: Double) -> Double { let p = min(1, max(0, (t - from) / length)); return 1 - pow(1 - p, 3) }
@@ -165,7 +174,7 @@ struct SurpriseArt {
                 p.fill(Path(ellipseIn: CGRect(x: -size * 0.34, y: size * 0.5, width: size * 0.68, height: size * 0.18)), with: .color(hex(0xFFF6D0)))
             }
         case .letter:
-            for i in 0..<18 { let age = t * 0.5 + r(i, 0) * 9, y = h + 40 - (age * h * 0.12).truncatingRemainder(dividingBy: h + 80); var p = c; p.opacity = 0.34; p.translateBy(x: w * r(i, 1) + sin(age * 2) * 14, y: y); p.rotate(by: .radians(sin(age + Double(i)) * 0.4)); p.fill(ChatScreenEffect.heart((12 + 22 * r(i, 2)) * u), with: .color(.white)) }
+            for i in 0..<18 { let age = t * 0.5 + r(i, 0) * 9, y = h + 40 - (age * h * 0.12).truncatingRemainder(dividingBy: h + 80); var p = c; p.opacity = 0.34; p.translateBy(x: w * r(i, 1) + sin(age * 2) * 14, y: y); p.rotate(by: .radians(sin(age + Double(i)) * 0.4)); p.fill(ChatShapes.heart((12 + 22 * r(i, 2)) * u), with: .color(.white)) }
             let drop = out(0, 0.8), open = ease(0.95, 0.55), slide = ease(1.4, 1.0), ew = w * 0.82, eh = ew * 0.62, cx = w / 2, top = h * (0.62 + 0.1 * slide) - (1 - drop) * h * 0.8, left = cx - ew / 2
             var shade = c; shade.addFilter(.shadow(color: hex(0x7A1F45).opacity(0.4), radius: 18 * u, y: 12 * u)); shade.fill(Path(roundedRect: CGRect(x: left, y: top, width: ew, height: eh), cornerRadius: 12 * u), with: .color(hex(0xC94A78)))
             func flap() { let tip = top + eh * 0.62 * cos(open * .pi); c.fill(Path { p in p.move(to: CGPoint(x: left + 4, y: top + 4)); p.addLine(to: CGPoint(x: cx, y: tip)); p.addLine(to: CGPoint(x: left + ew - 4, y: top + 4)); p.closeSubpath() }, with: .color(open > 0.5 ? hex(0xB23C69) : hex(0xF07FA3))) }
@@ -178,7 +187,7 @@ struct SurpriseArt {
             c.stroke(Path { p in p.move(to: CGPoint(x: left + 8, y: top + eh - 6)); p.addLine(to: CGPoint(x: cx, y: top + eh * 0.52)); p.addLine(to: CGPoint(x: left + ew - 8, y: top + eh - 6)) }, with: .color(hex(0xC94A78).opacity(0.45)), lineWidth: 1.5 * u)
             if open <= 0.5 { flap() }
             let burst = max(0, t - 0.85), seal = 58 * u * (1 + burst * 0.8)
-            if burst < 0.6 { var p = c; p.opacity = drop * (1 - burst / 0.6); p.translateBy(x: cx, y: top + eh * 0.6 - burst * 60); p.rotate(by: .radians(burst)); p.fill(ChatScreenEffect.heart(seal), with: .color(hex(0xB3123F))) }
+            if burst < 0.6 { var p = c; p.opacity = drop * (1 - burst / 0.6); p.translateBy(x: cx, y: top + eh * 0.6 - burst * 60); p.rotate(by: .radians(burst)); p.fill(ChatShapes.heart(seal), with: .color(hex(0xB3123F))) }
         case .constellation:
             for i in 0..<5 { glow(w * r(i, 5), h * r(i, 6), w * 0.5, [hex(0x3A4CC8), hex(0x7A3AB8)][i % 2], 0.16) }
             stars(150)
@@ -210,7 +219,7 @@ struct SurpriseArt {
                 p.fill(Path { q in q.move(to: CGPoint(x: -9, y: 30)); q.addQuadCurve(to: CGPoint(x: 0, y: 66 + 10 * sin(t * 40)), control: CGPoint(x: -10, y: 50)); q.addQuadCurve(to: CGPoint(x: 9, y: 30), control: CGPoint(x: 10, y: 50)) }, with: .linearGradient(Gradient(colors: [hex(0xFFF3B0), hex(0xFF6A2A)]), startPoint: CGPoint(x: 0, y: 30), endPoint: CGPoint(x: 0, y: 70)))
                 for side in [-1.0, 1.0] { p.fill(Path { q in q.move(to: CGPoint(x: side * 14, y: 6)); q.addQuadCurve(to: CGPoint(x: side * 30, y: 38), control: CGPoint(x: side * 30, y: 14)); q.addLine(to: CGPoint(x: side * 12, y: 28)); q.closeSubpath() }, with: .color(accent)) }
                 p.fill(Path { q in q.move(to: CGPoint(x: 0, y: -48)); q.addCurve(to: CGPoint(x: 13, y: 31), control1: CGPoint(x: 23, y: -24), control2: CGPoint(x: 20, y: 12)); q.addLine(to: CGPoint(x: -13, y: 31)); q.addCurve(to: CGPoint(x: 0, y: -48), control1: CGPoint(x: -20, y: 12), control2: CGPoint(x: -23, y: -24)) }, with: .linearGradient(Gradient(colors: [.white, hex(0xD5D8EE)]), startPoint: CGPoint(x: -16, y: 0), endPoint: CGPoint(x: 18, y: 0)))
-                p.translateBy(x: 0, y: -10); p.fill(ChatScreenEffect.heart(19), with: .color(accent))
+                p.translateBy(x: 0, y: -10); p.fill(ChatShapes.heart(19), with: .color(accent))
             } else {
                 let grow = 1 - exp(-boom * 3.4), cy = h * 0.32
                 glow(w / 2, cy, w * (0.3 + boom), .white, max(0, 1 - boom * 2.4)); glow(w / 2, cy, w * 0.6, accent, 0.3)
@@ -258,7 +267,7 @@ struct SurpriseArt {
                 let near = 0.72 + 0.28 * (z + 1) / 2, px = cx + x * radius * 0.92, base = floor + 16 * u + z * 17 * u, bob = sin(t * 2.4 + Double(k) * 1.9) * 13 * u, y = h * 0.4 + z * 13 * u + bob
                 c.stroke(Path { $0.move(to: CGPoint(x: px, y: top + 74 * u + z * 9 * u)); $0.addLine(to: CGPoint(x: px, y: base)) }, with: .color(hex(0xFFE3A6).opacity(0.5 + 0.5 * near)), lineWidth: 2.8 * u * near)
                 var p = c; p.opacity = 0.45 + 0.55 * near; p.addFilter(.shadow(color: .black.opacity(0.25), radius: 5 * u, y: 3 * u)); p.translateBy(x: px, y: y); p.scaleBy(x: near * (0.55 + 0.45 * abs(z)), y: near)
-                p.fill(ChatScreenEffect.heart(52 * u), with: .linearGradient(Gradient(colors: [[accent, hex(0xFFB84D), hex(0x8E7BFF), hex(0x4FC3D9), hex(0xFF7A6B)][k % 5].mix(with: .white, by: 0.25), [accent, hex(0xFFB84D), hex(0x8E7BFF), hex(0x4FC3D9), hex(0xFF7A6B)][k % 5]]), startPoint: CGPoint(x: 0, y: -26 * u), endPoint: CGPoint(x: 0, y: 26 * u)))
+                p.fill(ChatShapes.heart(52 * u), with: .linearGradient(Gradient(colors: [[accent, hex(0xFFB84D), hex(0x8E7BFF), hex(0x4FC3D9), hex(0xFF7A6B)][k % 5].mix(with: .white, by: 0.25), [accent, hex(0xFFB84D), hex(0x8E7BFF), hex(0x4FC3D9), hex(0xFF7A6B)][k % 5]]), startPoint: CGPoint(x: 0, y: -26 * u), endPoint: CGPoint(x: 0, y: 26 * u)))
             }
             for (k, x, z) in riders where z < 0 { ride(k, x, z) }
             c.fill(Path(roundedRect: CGRect(x: cx - 24 * u, y: top + 60 * u, width: 48 * u, height: floor - top - 44 * u), cornerRadius: 10 * u), with: .linearGradient(Gradient(colors: [hex(0xF9E3BE), hex(0xD98A7A), hex(0xF9E3BE)]), startPoint: CGPoint(x: cx - 24 * u, y: 0), endPoint: CGPoint(x: cx + 24 * u, y: 0)))
@@ -305,6 +314,16 @@ struct SurpriseArt {
             }
             let head = way(progress); if progress < 1 { glow(head.x, head.y, 40 * u, .white, 0.8) }
             for i in 0..<34 { let at = r(i, 0), p = way(at), age = t - at * 2.5 - 0.2; guard age > 0 else { continue }; let blink = abs(sin(age * 1.6 + r(i, 1) * 6)), x = p.x + (r(i, 2) - 0.5) * 80 * u, y = p.y + (r(i, 3) - 0.5) * 80 * u; glow(x, y, 11 * u, hex(0xFFE3A6), blink * 0.8); dot(x, y, 1.3 * u, .white.opacity(blink)) }
+        }
+    }
+}
+
+/// Shapes the effects and the scenes share, also on the watch.
+enum ChatShapes {
+    static func heart(_ size: Double) -> Path {
+        Path { p in
+            for k in 0...72 { let a = Double(k) / 72 * 2 * .pi, point = CGPoint(x: 16 * pow(sin(a), 3) / 33 * size, y: -(13 * cos(a) - 5 * cos(2 * a) - 2 * cos(3 * a) - cos(4 * a) + 2.5) / 33 * size); if k == 0 { p.move(to: point) } else { p.addLine(to: point) } }
+            p.closeSubpath()
         }
     }
 }

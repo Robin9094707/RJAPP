@@ -3,6 +3,7 @@ name: RJLove
 options:
   deploymentTarget:
     iOS: "26.1"
+    watchOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: de
 
@@ -11,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.1"
     TARGETED_DEVICE_FAMILY: "1,2"
-    MARKETING_VERSION: "13.3.0"
-    CURRENT_PROJECT_VERSION: "1330"
+    MARKETING_VERSION: "13.4.0"
+    CURRENT_PROJECT_VERSION: "1340"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -35,6 +36,7 @@ targets:
           - Resources
       - path: Shared
       - path: ChatKit
+      - path: WatchShared/WatchLinkKeys.swift
       - path: App/Resources
         buildPhase: resources
     settings:
@@ -56,6 +58,9 @@ targets:
         embed: true
         codeSign: false
       - target: RJLoveShare
+        embed: true
+        codeSign: false
+      - target: RJLoveWatch
         embed: true
         codeSign: false
 
@@ -116,6 +121,82 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
 
+  RJLoveWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: WatchApp
+        excludes:
+          - Info.plist
+          - RJLoveWatch.entitlements
+          - Resources
+      - path: WatchApp/Resources
+        buildPhase: resources
+      - path: App/Resources/rj-silent.caf
+        buildPhase: resources
+      - path: App/Resources/rj-alarm.caf
+        buildPhase: resources
+      - path: WatchShared
+      - path: ChatKit/ChatModels.swift
+      - path: ChatKit/ChatTransport.swift
+      - path: Shared/RJModels.swift
+      - path: Shared/FartModels.swift
+      - path: Shared/SleepModels.swift
+      - path: Shared/AudioPresence.swift
+      - path: Shared/CountdownModels.swift
+      - path: Shared/MotionPresentation.swift
+      - path: Shared/LoveExtrasModels.swift
+      - path: Shared/WidgetSharedStore.swift
+      - path: App/Chat/ChatThemeModel.swift
+      - path: App/Chat/ChatEventModels.swift
+      - path: App/Chat/ChatSurpriseModels.swift
+      - path: App/Chat/ChatSurpriseScenes.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.rj.love.watchkitapp
+        PRODUCT_NAME: RJLoveWatch
+        INFOPLIST_FILE: WatchApp/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: WatchApp/RJLoveWatch.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+    dependencies:
+      - target: RJLoveWatchWidgets
+        embed: true
+        codeSign: false
+
+  RJLoveWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: WatchWidgets
+        excludes:
+          - Info.plist
+          - RJLoveWatchWidgets.entitlements
+      - path: WatchShared
+      - path: ChatKit/ChatModels.swift
+      - path: ChatKit/ChatTransport.swift
+      - path: Shared/RJModels.swift
+      - path: Shared/FartModels.swift
+      - path: Shared/SleepModels.swift
+      - path: Shared/AudioPresence.swift
+      - path: Shared/CountdownModels.swift
+      - path: Shared/MotionPresentation.swift
+      - path: Shared/LoveExtrasModels.swift
+      - path: Shared/WidgetSharedStore.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.rj.love.watchkitapp.widgets
+        PRODUCT_NAME: RJLoveWatchWidgets
+        INFOPLIST_FILE: WatchWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: WatchWidgets/RJLoveWatchWidgets.entitlements
+        TARGETED_DEVICE_FAMILY: "4"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
 schemes:
   RJLove:
     build:
@@ -124,6 +205,8 @@ schemes:
         RJLoveWidgets: all
         RJLoveNotifications: all
         RJLoveShare: all
+        RJLoveWatch: all
+        RJLoveWatchWidgets: all
     run:
       config: Debug
     archive:

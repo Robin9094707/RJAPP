@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.3.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.4.0)
+
+**Neu in 13.4.0:** Die Uhr-App übernimmt die Anmeldung direkt vom eigenen gekoppelten iPhone und spricht nur mit eurem Server. Der Server merkt sich, ob Uhr und iPhone getrennt sind, den Akku der Uhr und, nur bei eingeschalteter Standortfreigabe, den letzten Ort der Uhr. Er behält davon immer nur den neuesten Stand. Schritte bleiben auf der Uhr; sie verraten ihr nur, ob sie getragen wird. Abmelden oder das Ausschalten der Standortfreigabe löscht den Ort der Uhr.
 
 **Neu in 13.3.0:** Der Server merkt sich zusätzlich, wann ein Furz abgespielt und eine Überraschung angesehen wurde, sowie geplante Nachrichten bis zum Versand. Wer Sprachnachrichten „Auf diesem iPhone“ umwandelt, schickt die Aufnahme dafür nirgendwohin; nur der fertige Text geht an den eigenen Server. Bei „OpenAI“ schickt der eigene Server die Aufnahme zum Umwandeln an OpenAI, und zwar erst beim Antippen oder wenn jemand die Automatik einschaltet.
 

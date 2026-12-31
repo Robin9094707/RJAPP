@@ -35,6 +35,10 @@ with zipfile.ZipFile(root/'RJ-Love-unsigned.ipa') as archive:
     assert notifications['CFBundleIdentifier']=='de.rj.love.notifications' and notifications['CFBundleVersion']==build
     share=plistlib.loads(archive.read(app+'PlugIns/RJLoveShare.appex/Info.plist'))
     assert share['CFBundleIdentifier']=='de.rj.love.share' and share['CFBundleVersion']==build
+    watch=plistlib.loads(archive.read(app+'Watch/RJLoveWatch.app/Info.plist'))
+    assert (watch['CFBundleIdentifier'],watch['WKCompanionAppBundleIdentifier'])==('de.rj.love.watchkitapp','de.rj.love') and watch['CFBundleVersion']==build and watch['CFBundleShortVersionString']==version
+    faces=plistlib.loads(archive.read(app+'Watch/RJLoveWatch.app/PlugIns/RJLoveWatchWidgets.appex/Info.plist'))
+    assert faces['CFBundleIdentifier']=='de.rj.love.watchkitapp.widgets' and faces['CFBundleVersion']==build
     assert info.get('NSAppleMusicUsageDescription'), 'Apple Music purpose missing'
     assert app+'rj-alarm.caf' in names, 'Alarm tone missing'
     # 3.0 removed the whole-app Face ID lock; since 9.0 Face ID may only guard private diary pages (opt-in).

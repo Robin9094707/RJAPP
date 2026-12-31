@@ -40,6 +40,7 @@ private struct PartnerHead: View {
                 if let real = app.partner?.realName { Text(real).font(.footnote).foregroundStyle(.secondary) }
             } else { Text(name).font(.loveDisplay(30, weight: .bold)).multilineTextAlignment(.center) }
             PartnerSeenLine(typing: ChatStore.shared.typing).font(.subheadline.weight(.medium))
+            WatchApartLine(watch: app.partner?.presence?.watch)
             if let status = app.partner?.presence?.visibleStatus { Text(status).font(.body).multilineTextAlignment(.center).padding(.top, 3) }
         }.sheet(isPresented: $suggesting) { AvatarSheet(suggesting: true) }.modifier(NicknameEditor(shown: $naming))
     }
@@ -104,6 +105,7 @@ private struct PartnerPlace: View {
                 LoveRowDivider()
                 PartnerRow("Unsere Wege", "point.bottomleft.forward.to.point.topright.scurvepath.fill", LovePalette.cyan, .action(.timeline)); LoveRowDivider()
                 PartnerRow("Genau finden", "location.viewfinder", LovePalette.blue, .action(.nearby))
+                if presence?.watch != nil, presence?.locationSharing == true { LoveRowDivider(); PlaceSourcePicker() }
             }.buttonStyle(.plain).padding(LoveMetrics.cardPadding)
         }.loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous)).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
             .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }

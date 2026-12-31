@@ -16,6 +16,11 @@ REQUIRED = [
     "ShareExtension/Info.plist",
     "ShareExtension/RJLoveShare.entitlements",
     "NotificationExtension/RJLoveNotifications.entitlements",
+    "WatchApp/Info.plist",
+    "WatchApp/RJLoveWatch.entitlements",
+    "WatchApp/Resources/PrivacyInfo.xcprivacy",
+    "WatchWidgets/Info.plist",
+    "WatchWidgets/RJLoveWatchWidgets.entitlements",
     "Backend/rj_love_server.py",
     "App/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json",
 ]
@@ -38,6 +43,11 @@ for relative in [
     "ShareExtension/Info.plist",
     "ShareExtension/RJLoveShare.entitlements",
     "App/Resources/PrivacyInfo.xcprivacy",
+    "WatchApp/Info.plist",
+    "WatchApp/RJLoveWatch.entitlements",
+    "WatchApp/Resources/PrivacyInfo.xcprivacy",
+    "WatchWidgets/Info.plist",
+    "WatchWidgets/RJLoveWatchWidgets.entitlements",
 ]:
     try:
         with (ROOT / relative).open("rb") as handle:
@@ -52,7 +62,7 @@ except Exception as exc:
 
 project = (ROOT / "project.yml").read_text()
 workflow = (ROOT / ".github/workflows/build-ios.yml").read_text()
-for expected in ["de.rj.love", "de.rj.love.widgets", "de.rj.love.share", 'iOS: "26.1"', "RJLoveWidgets"]:
+for expected in ["de.rj.love", "de.rj.love.widgets", "de.rj.love.share", "de.rj.love.watchkitapp", 'iOS: "26.1"', "RJLoveWidgets"]:
     if expected not in project:
         fail(f"project.yml missing {expected}")
 for expected in ["workflow_dispatch", "CODE_SIGNING_ALLOWED=NO", "RJ-Love-unsigned.ipa", "RJ-Love-build.log"]:

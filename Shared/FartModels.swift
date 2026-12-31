@@ -1,5 +1,7 @@
 import Foundation
+#if !os(watchOS)
 import ActivityKit
+#endif
 
 struct FartRating: Codable, Hashable, Sendable {
     let userID: String
@@ -87,10 +89,12 @@ enum FartCategory: String, CaseIterable, Identifiable {
         switch self { case .natural: "💨"; case .thunder: "⛈️"; case .ninja: "🥷"; case .trumpet: "🎺"; case .duck: "🦆"; case .love: "💗" }
     }
 }
+#if !os(watchOS)
 struct FartRecordingAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable { var startedAt: Date; var elapsed: Int; var paused: Bool }
     var title: String
 }
+#endif
 
 struct FartComment:Codable,Identifiable,Hashable,Sendable {
     let id:String

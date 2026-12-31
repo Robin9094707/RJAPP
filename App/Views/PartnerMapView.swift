@@ -132,6 +132,7 @@ struct PartnerMapView: View {
                     Text("Endet beim Verlassen der Karte").font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
+            PlaceSourcePicker()
             PartnerNotice(only:["location","background-location","precise","refresh","closed"])
             if let liveError {Text(liveError).font(.footnote).foregroundStyle(.orange)}
             HStack(spacing: 11) {

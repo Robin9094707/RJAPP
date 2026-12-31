@@ -1,34 +1,8 @@
-# Apple Watch – vorbereitet, noch nicht gebaut
+# Apple Watch
 
-Version 12.0.0 enthält **keine** Watch-App. Dieses Blatt hält fest, wie sie später dazukommt, ohne dass sich an der iPhone-App oder am Server etwas ändern muss. Die Watch-App bleibt freiwillig: Ohne Uhr fehlt nichts.
+Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.0.md](RELEASE-13.4.0.md).
 
-## Was schon passt
-- `ChatKit/` (Nachrichten, Versand, Ausgang) kommt ohne UIKit aus und lässt sich in ein Watch-Ziel übernehmen.
-- Der Server liefert über `GET /v1/chat` kleine Seiten mit Vorschaubildern und nimmt Texte über `POST /v1/chat/messages` an. Doppelt gesendete Nachrichten erkennt er an ihrer Kennung.
-- Mitteilungen mit „Antworten“ erscheinen auf einer gekoppelten Uhr schon jetzt automatisch.
-
-## Erster Umfang
-1. Letzte Nachrichten lesen, Antwort diktieren, Reaktion senden.
-2. Akku, Ort und Kopfhörer des anderen auf einen Blick.
-3. Komplikation „Ich denk an dich“.
-
-Funk im Hintergrund ist nicht eingeplant: PushToTalk gibt es auf der Uhr nicht für andere Apps.
-
-## Schritte
-1. In `project.yml` ein Ziel ergänzen und in `RJLove` als Abhängigkeit mit `embed: true` eintragen:
-
-```yaml
-  RJLoveWatch:
-    type: application
-    platform: watchOS
-    deploymentTarget: "26.0"
-    sources: [WatchApp, ChatKit]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: de.rj.love.watchkitapp
-        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: de.rj.love
-```
-
-2. App-ID und Profil bei Apple anlegen.
-3. Die Anmeldung per `WCSession.transferUserInfo` vom iPhone übergeben und auf der Uhr im Schlüsselbund ablegen. Schlüsselbund und App-Gruppe werden zwischen iPhone und Uhr nicht geteilt.
-4. Auf einer echten Uhr testen: Verbindung ohne iPhone in der Nähe, Diktat, Mitteilungen.
+- `WatchApp/`: die Uhr-App. `WatchWidgets/`: Zifferblatt und Kontrollzentrum. `WatchShared/`: was beide brauchen.
+- `App/PhoneWatchLink.swift` gibt der eigenen Uhr die Anmeldung, und nur auf ihre Frage. Die Uhr meldet sich nie selbst an, denn eine Anmeldung beendet die des iPhones.
+- `WatchPush` meldet die Uhr zusätzlich für Mitteilungen an (`watch_devices`). Das System zeigt nur eine von beiden.
+- `WatchReach` erkennt, ob Uhr und iPhone getrennt sind und ob die Uhr getragen wird. Der Server entscheidet in `add_watch`, welcher Ort gilt.

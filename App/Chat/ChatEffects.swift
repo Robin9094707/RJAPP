@@ -271,12 +271,7 @@ struct ChatScreenEffect: View {
         default: break
         }
     }
-    static func heart(_ size: Double) -> Path {
-        Path { p in
-            for k in 0...72 { let a = Double(k) / 72 * 2 * .pi, point = CGPoint(x: 16 * pow(sin(a), 3) / 33 * size, y: -(13 * cos(a) - 5 * cos(2 * a) - 2 * cos(3 * a) - cos(4 * a) + 2.5) / 33 * size); if k == 0 { p.move(to: point) } else { p.addLine(to: point) } }
-            p.closeSubpath()
-        }
-    }
+    static func heart(_ size: Double) -> Path { ChatShapes.heart(size) }
 }
 
 /// How a bubble arrives: it slams down, swells up or appears softly.

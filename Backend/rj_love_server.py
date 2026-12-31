@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.3.0"
+APP_VERSION = "13.4.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -71,6 +71,7 @@ ALLOWED_COMMAND_KINDS = {"wake", "love_alarm"}
 
 
 APP_BUNDLE_ID = "de.rj.love"
+WATCH_BUNDLE_ID = APP_BUNDLE_ID + ".watchkitapp"
 LEGACY_BUNDLE_ID = "eu.rjuhas.rjlove"
 RADIO_FLOOR_SECONDS = 12
 RADIO_REPEAT_SECONDS = 4
@@ -645,6 +646,19 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS devices_user ON devices(user_id);
 
+                CREATE TABLE IF NOT EXISTS watch_state (
+                    user_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS place_choice (user_id TEXT PRIMARY KEY, source TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS watch_devices (
+                    user_id TEXT PRIMARY KEY,
+                    device_token TEXT NOT NULL UNIQUE,
+                    environment TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS walkie_messages (
                     id TEXT PRIMARY KEY,
                     sender_id TEXT NOT NULL,
@@ -902,7 +916,7 @@ class APNSProvider:
                 if second[0] == "200":
                     status, reason = second
                     with self.app.database.connect() as db:
-                        for table, column in (("devices", "device_token"), ("radio_members", "token"), ("widget_tokens", "token")):
+                        for table, column in (("devices", "device_token"), ("watch_devices", "device_token"), ("radio_members", "token"), ("widget_tokens", "token")):
                             db.execute(f"UPDATE {table} SET environment=? WHERE {column}=?", (other, device_token))
             if status == "200":
                 self.record(user_id, push_type, "accepted", "Apple APNs hat die Nachricht angenommen. Das ist noch keine Ausführungsbestätigung des iPhones.")
@@ -1476,7 +1490,8 @@ class NotificationHub:
             return False
         with self.app.database.connect() as db:
             devices = [dict(r) for r in db.execute("SELECT * FROM devices WHERE user_id=?", (user_id,))]
-        if not devices:
+            watch = db.execute("SELECT * FROM watch_devices WHERE user_id=?", (user_id,)).fetchone()
+        if not devices and not watch:
             apns.record(user_id, "alert", "blocked", "Kein iPhone registriert. RJ Love öffnen und Mitteilungen erlauben.")
             return False
         details, kind = event.get("payload", {}), event["kind"]
@@ -1524,7 +1539,18 @@ class NotificationHub:
             accepted = accepted or status == "200"
             apns.forget_if_invalid(device, status, reason)
         if accepted and payload.get("rj_delivered"): self.app.life.pushed(user_id)
+        if watch: accepted = self.send_watch(user_id, dict(watch), payload, kind, alarm) or accepted
         return accepted
+
+    def send_watch(self, user_id, watch, payload, kind, alarm):
+        """The same message for the watch itself, so it also arrives over LTE while the iPhone is off or far away. The system shows only one of the two."""
+        aps = {k: v for k, v in payload["aps"].items() if k != "mutable-content"} | {"content-available": 1}
+        if kind == "record_chat": aps["category"] = "RJ_CHAT"
+        status, reason = self.app.apns.deliver(user_id, watch["device_token"], watch["environment"], {k: v for k, v in payload.items() if k != "rj_image"} | {"aps": aps},
+            topic=WATCH_BUNDLE_ID, push_type="alert", expiration=int(time.time()) + (300 if alarm else 86400))
+        if status == "410" or reason in {"BadDeviceToken", "Unregistered"}:
+            with self.app.database.connect() as db: db.execute("DELETE FROM watch_devices WHERE device_token=?", (watch["device_token"],))
+        return status == "200"
 
     def image_url(self, event, user_id):
         note_id = event.get("payload", {}).get("note_id")
@@ -1995,7 +2021,7 @@ class LoveNotes:
     def feed(self, user_id):
         """Everything the Home Screen shows, readable by the widget itself without opening the app."""
         partner = self.app.partner_ids(user_id)[0]
-        with self.app.database.connect() as db: presence = self.app.presences(db).get(partner) or {}
+        with self.app.database.connect() as db: presence = self.app.presences(db, user_id).get(partner) or {}
         return {"partner_name": self.app.name_for(user_id, partner), "note": self.latest(user_id),
                 "battery_level": presence.get("battery_level"), "battery_state": presence.get("battery_state"), "low_power_mode": presence.get("low_power_mode"),
                 "network": network_label(presence), "motion": presence.get("motion"), "status": presence.get("status_message") or None, "focused": presence.get("focused"),
@@ -2785,7 +2811,7 @@ class RJLoveApplication:
                 fingerprint = self.credential_fingerprint(user)
                 row = db.execute("SELECT fingerprint FROM credential_versions WHERE user_id=?", (user["id"],)).fetchone()
                 if row is None or row["fingerprint"] != fingerprint:
-                    for table in ("sessions", "devices", "nearby", "live_activities", "radio_members", "radio_floor"):
+                    for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (user["id"],))
                     db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user["id"], fingerprint))
 
@@ -2810,7 +2836,7 @@ class RJLoveApplication:
                 raise
             with self.database.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
-                for table in ("sessions", "devices", "nearby", "live_activities", "radio_members", "radio_floor"):
+                for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
                     db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
                 db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user_id, self.credential_fingerprint(user)))
 
@@ -2821,7 +2847,7 @@ class RJLoveApplication:
         expires = created + dt.timedelta(days=int(self.config["server"].get("session_days", 30)))
         with self.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            for table in ("sessions", "devices", "nearby", "live_activities", "radio_members", "radio_floor"):
+            for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
             db.execute(
                 "INSERT INTO sessions(token_hash,user_id,device_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?,?)",
@@ -3514,7 +3540,7 @@ class RJLoveApplication:
         return {"dashboard": {"cards": [{"kind": k, "size": "large"} for k in cards], "theme": "rose", "title": "Euer kleines Wir.","shortcuts":default_shortcuts(),"tabs":default_tabs(),"layoutVersion":4,"actions":default_actions()}, "revision": 0}
 
     @staticmethod
-    def presences(db: sqlite3.Connection) -> dict[str, Any]:
+    def presences(db: sqlite3.Connection, viewer: str | None = None) -> dict[str, Any]:
         presences = {row["user_id"]: json.loads(row["payload"]) | {"updated_at": row["updated_at"]}
                      for row in db.execute("SELECT * FROM presence")}
         for row in db.execute("SELECT user_id,payload FROM user_status"):
@@ -3524,7 +3550,81 @@ class RJLoveApplication:
             if not parse_iso(status.get("dnd_until")) or parse_iso(status["dnd_until"]) <= utc_now(): status["dnd_until"]=""
             if (parse_iso(status.get("radio_pause_until")) or utc_now()) <= utc_now(): status.pop("radio_pause_until",None);status.pop("radio_pause_message",None)
             presences.setdefault(row["user_id"],{}).update(status)
+        choice = db.execute("SELECT source FROM place_choice WHERE user_id=?", (viewer,)).fetchone()
+        for row in db.execute("SELECT * FROM watch_state"):
+            RJLoveApplication.add_watch(presences.setdefault(row["user_id"], {}), json.loads(row["payload"]), parse_iso(row["updated_at"]), choice[0] if choice and row["user_id"] != viewer else "auto")
         return presences
+
+    WATCH_HOURS = 2  # without news for so long nobody claims anymore that watch and iPhone are apart
+    WORN_MINUTES = 90
+    PLACE_SOURCES = ("auto", "watch", "phone")
+
+    @staticmethod
+    def watch_worn(state: dict[str, Any]) -> bool:
+        """A watch on the charger or lying at home says nothing about its owner. One that travels or counts steps does."""
+        used = parse_iso(state.get("worn_at"))
+        return not state.get("charging") and (bool(state.get("travelled")) or used is not None and utc_now() - used <= dt.timedelta(minutes=RJLoveApplication.WORN_MINUTES))
+
+    @staticmethod
+    def add_watch(value: dict[str, Any], state: dict[str, Any], updated, choice: str = "auto") -> None:
+        """What the watch says is kept beside the report of the iPhone, never written over it. Whoever looks may choose between the two."""
+        age = utc_now() - updated if updated else dt.timedelta(days=99)
+        if age > dt.timedelta(days=7): return
+        hours = lambda n: dt.timedelta(hours=n)
+        apart, worn = bool(state.get("apart")) and age <= hours(RJLoveApplication.WATCH_HOURS), RJLoveApplication.watch_worn(state)
+        value["watch"] = {"apart": apart, "source": "phone", "choice": choice} | ({"worn": worn, "since": state.get("since")} if apart else {}) | ({"battery": state["battery"]} if apart and "battery" in state else {})
+        spot, at = state.get("place"), parse_iso((state.get("place") or {}).get("location_timestamp"))
+        if not state.get("apart") or value.get("location_sharing") is not True or not spot or at is None or choice == "phone": return
+        if choice == "auto":
+            if not apart or not worn or utc_now() - at > hours(RJLoveApplication.WATCH_HOURS): return
+            # An iPhone that has moved since the two were separated is being carried, so its newer position counts.
+            home, there = state.get("phone"), parse_iso(value.get("location_timestamp"))
+            if home and there and there > at and "latitude" in value and RJLoveApplication.far(home, value): return
+        elif utc_now() - at > hours(24): return
+        for key in ("altitude", "speed", "course", "horizontal_accuracy"): value.pop(key, None)
+        value.update(spot); value["watch"]["source"] = "watch"
+
+    @staticmethod
+    def far(a, b) -> bool: return distance_m(a["latitude"], a["longitude"], b["latitude"], b["longitude"]) > 300
+
+    def choose_place(self, user_id: str, source: Any) -> dict[str, Any]:
+        if source not in self.PLACE_SOURCES: raise APIError(400, "invalid_source", "Diese Auswahl gibt es nicht.")
+        with self.database.connect() as db: db.execute("INSERT INTO place_choice VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET source=excluded.source", (user_id, source))
+        self.chat.wake()
+        return {"source": source}
+
+    def save_watch(self, user_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        if type(body.get("apart")) is not bool: raise APIError(400, "invalid_watch", "Angaben der Uhr ungültig.")
+        number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+        spot = None
+        if "latitude" in body or "longitude" in body:
+            spot = {k: body.get(k) for k in ("latitude", "longitude")}
+            if not all(map(number, spot.values())) or not (-90 <= spot["latitude"] <= 90 and -180 <= spot["longitude"] <= 180): raise APIError(400, "invalid_location", "Standortkoordinaten sind ungültig.")
+            if number(body.get("horizontal_accuracy")) and body["horizontal_accuracy"] >= 0: spot["horizontal_accuracy"] = body["horizontal_accuracy"]
+            spot["location_timestamp"] = iso(min(parse_iso(body.get("location_timestamp")) or utc_now(), utc_now()))
+        with self.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM watch_state WHERE user_id=?", (user_id,)).fetchone()
+            old = json.loads(row["payload"]) if row and utc_now() - (parse_iso(row["updated_at"]) or utc_now()) <= dt.timedelta(hours=self.WATCH_HOURS) else {}
+            phone = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone()
+            phone = json.loads(phone[0]) if phone else {}
+            sharing, state = phone.get("location_sharing") is True, {"apart": body["apart"]}
+            if state["apart"]:
+                state["since"] = old["since"] if old.get("apart") and old.get("since") else iso_now()
+                if type(body.get("battery_level")) is int and 0 <= body["battery_level"] <= 100: state["battery"] = body["battery_level"]
+                if body.get("charging") is True: state["charging"] = True
+                if body.get("worn") is True: state["worn_at"] = iso_now()
+                elif old.get("apart") and "worn_at" in old: state["worn_at"] = old["worn_at"]
+                if sharing:
+                    state |= {k: old[k] for k in ("place", "phone", "first", "travelled") if old.get("apart") and k in old}
+                    if spot:
+                        state["place"] = spot; state.setdefault("first", {k: spot[k] for k in ("latitude", "longitude")})
+                        if self.far(state["first"], spot): state["travelled"] = True
+                    if "phone" not in state and number(phone.get("latitude")) and number(phone.get("longitude")): state["phone"] = {k: phone[k] for k in ("latitude", "longitude")}
+            db.execute("INSERT INTO watch_state VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (user_id, json.dumps(state), iso_now()))
+            db.execute("COMMIT")
+        if state != old: self.chat.wake()
+        return {"sharing": sharing}
 
     def add_quiet(self, presences: dict[str, Any]) -> None:
         """Both see a running quiet time, no matter whether a plan or a hand started it. The same goes for a cut connection."""
@@ -3549,7 +3649,7 @@ class RJLoveApplication:
         day = self.local_day()
         self.expire_photo_requests()
         with self.database.connect() as db:
-            presences = self.presences(db)
+            presences = self.presences(db, user_id)
             people = self.people(user_id, db)
             hidden = {u["id"]: sum(db.execute("SELECT size_bytes FROM assets WHERE id=?", (i,)).fetchone()[0] for i in self.storage.secret(db, u["id"])) for u in self.config["users"] if u["id"] != user_id}
             thought_rows = db.execute("SELECT user_id,count FROM thoughts WHERE local_day=?", (day,)).fetchall()
@@ -3631,7 +3731,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4299,13 +4399,13 @@ class ChatService:
     def live(self, db, user_id):
         """Each part with a mark that only changes when something changed that somebody can see."""
         app, partner = self.app, next(iter(self.app.partner_ids(user_id)), None)
-        presences = app.presences(db); app.add_quiet(presences)
+        presences = app.presences(db, user_id); app.add_quiet(presences)
         calm = lambda value: {k: round(v, 4) if k in {"latitude", "longitude"} and isinstance(v, float) else v for k, v in (value or {}).items() if k not in self.RESTLESS}
         parts = {}
         def put(name, value, seen=None): parts[name] = (self.mark(value if seen is None else seen), value)
         put("people", app.people(user_id, db))
         put("presence", presences.get(partner), calm(presences.get(partner)))
-        own = {k: v for k, v in presences.get(user_id, {}).items() if k in {"status_message", "status_expires_at", "dnd_until", "quiet", "radio_pause_until", "radio_pause_message", "focused"}}
+        own = {k: v for k, v in presences.get(user_id, {}).items() if k in {"status_message", "status_expires_at", "dnd_until", "quiet", "radio_pause_until", "radio_pause_message", "focused", "watch"}}
         put("mine", presences.get(user_id), own)
         activity = app.activity(db)
         opened = {r["user_id"]: r["opened_at"] for r in db.execute("SELECT * FROM app_openings")}
@@ -6939,6 +7039,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, self.app.surroundings.save(user_id, self.read_json())); return
             if path == "/v1/surroundings/refresh":
                 self.read_json(); self.send_json(200, self.app.surroundings.ask(user_id)); return
+            if path == "/v1/presence/watch":
+                self.send_json(200,self.app.save_watch(user_id,self.read_json()));return
+            if path == "/v1/presence/source":
+                self.send_json(200,self.app.choose_place(user_id,self.read_json().get("source")));return
             if path == "/v1/presence/refresh":
                 self.read_json();self._profile_refresh(user_id);return
             if path == "/v1/journey/settings":
@@ -7714,7 +7818,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 if not after or (row and row["updated_at"] != after) or remaining <= 0: break
                 self.app.presence_condition.wait(min(5, remaining))
         with self.app.database.connect() as db:
-            presences = self.app.presences(db)
+            presences = self.app.presences(db, user_id)
         self.app.add_quiet(presences); presence = presences.get(partner)
         self.send_json(200, {"presence": presence, "cursor": row["updated_at"] if row else None, "live_until": live})
 
@@ -8084,7 +8188,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
-            for table in ("devices", "nearby", "live_activities", "radio_members", "radio_floor"):
+            for table in ("devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
         self.send_empty()
 
@@ -8191,6 +8295,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if payload.get("app_state")=="foreground":self.app.record_activity(user_id,"foreground",db=db)
             elif payload.get("app_state")=="background":self.app.record_activity(user_id,"background","Standort-Update",db=db)
             now = iso_now()
+            if merged.get("location_sharing") is False: db.execute("DELETE FROM watch_state WHERE user_id=? AND json_extract(payload,'$.place') IS NOT NULL", (user_id,))
             db.execute(
                 "INSERT INTO presence(user_id,payload,updated_at) VALUES(?,?,?) "
                 "ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
@@ -8738,6 +8843,13 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             raise APIError(HTTPStatus.BAD_REQUEST, "invalid_environment", "Ungültige APNs-Umgebung.")
         bundle_id = safe_text(body.get("bundle_id", self.app.config["apns"].get("bundle_id") or APP_BUNDLE_ID), 200, allow_empty=False)
         team_id = safe_text(body.get("team_id") or "", 40)
+        if bundle_id == WATCH_BUNDLE_ID:
+            # The watch shares the sign-in of the iPhone and stands beside it, never in its place.
+            with self.app.database.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("DELETE FROM watch_devices WHERE user_id=? OR device_token=?", (user_id, token))
+                db.execute("INSERT INTO watch_devices VALUES(?,?,?,?)", (user_id, token, environment, iso_now()))
+            return self.send_empty()
         if bundle_id not in {APP_BUNDLE_ID, LEGACY_BUNDLE_ID, self.app.config["apns"].get("bundle_id")}:
             raise APIError(422, "push_topic_mismatch", "Die Bundle-ID dieser App ist auf dem Server nicht vorgesehen.")
         configured_team = self.app.config["apns"].get("team_id", "")
@@ -8938,7 +9050,7 @@ def main() -> int:
                                 if not password.startswith("scrypt$"):
                                     old["password"] = app.encode_password(password)
                                 with app.database.connect() as db:
-                                    for table in ("sessions", "devices", "nearby", "live_activities", "radio_members", "radio_floor"):
+                                    for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
                                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (old["id"],))
                         app.save_config()
                     app.synchronize_credential_versions()

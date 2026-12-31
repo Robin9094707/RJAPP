@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// The sign-in, readable for the app and its "Teilen" extension only. It never leaves this iPhone.
+/// The sign-in, readable for the app and its "Teilen" extension only. It never leaves this iPhone, except for RJ Love on the own paired watch.
 enum ChatAccess {
     /// `ready` is false while the server is still older than this chat: then everything waits in the outbox.
     struct Account: Codable { var base: String; var token: String; var userID: String; var ready: Bool? }
@@ -63,7 +63,7 @@ struct ChatTransport: Sendable {
         if !query.isEmpty { parts.queryItems = query }
         guard let url = parts.url else { throw ChatSendError.signedOut }
         var request = URLRequest(url: url); request.httpMethod = method; request.httpBody = json
-        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.3.0", forHTTPHeaderField: "X-RJ-App-Version")
+        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.4.0", forHTTPHeaderField: "X-RJ-App-Version")
         request.setValue("5", forHTTPHeaderField: "X-RJ-Protocol")
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         if json != nil { request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type") }

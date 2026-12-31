@@ -826,6 +826,7 @@ final class AppState {
     private func shareAccess() {
         guard let profile, let me, let token = KeychainStore.get(Self.tokenKey) else { return }
         ChatAccess.save(.init(base: profile.baseURL, token: token, userID: me.id, ready: features?.messengerEnabled == true))
+        PhoneWatchLink.shared.tell()
     }
     func markOpened(_ record: SharedRecord) async {
         UserDefaults.standard.set(true,forKey:"rjlove.opened."+record.id)
@@ -1045,7 +1046,7 @@ final class AppState {
         // relative "last sync" label) instead of on every 12-second poll.
         var comparable=value;comparable.lastSync=nil
         if comparable != lastWidgetContent || Date.now.timeIntervalSince(lastWidgetReload)>600 {
-            lastWidgetContent=comparable;lastWidgetReload = .now
+            lastWidgetContent=comparable;lastWidgetReload = .now;PhoneWatchLink.shared.tell()
             WidgetCenter.shared.reloadAllTimelines()
         }
     }

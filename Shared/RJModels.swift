@@ -63,6 +63,17 @@ struct PresencePayload: Codable, Hashable, Sendable {
     /// No connection at all, as far as the server can tell. Sent from server 13.1.0 on.
     var offline: Offline?
     struct Offline: Codable, Hashable, Sendable { var since: String?; var sure: Bool?; var reason: String?; var empty: Bool { reason == "battery" } }
+    /// What the Apple Watch reports about itself. Sent from server 13.4.0 on.
+    var watch: Watch?
+    struct Watch: Codable, Hashable, Sendable {
+        var apart: Bool?; var worn: Bool?; var since: String?; var battery: Int?
+        /// Where the shown place comes from, and what the one who looks has chosen: auto, watch or phone.
+        var source: String?; var choice: String?
+        var alone: Bool { apart == true && worn == true }
+        var leftBehind: Bool { apart == true && worn != true }
+        var symbol: String { alone ? "applewatch.radiowaves.left.and.right" : "applewatch.slash" }
+        var words: String { alone ? "Nur mit der Uhr unterwegs" : "Ohne Uhr unterwegs" }
+    }
     /// Radio break of up to eight hours, with the words for the other person.
     var radioPauseUntil: String?
     var radioPauseMessage: String?
@@ -99,7 +110,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline, watch
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version", iosVersion = "ios_version", thermal, linkQuality = "link_quality"
@@ -384,6 +395,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     /// From 13.3.0.
     var liveEnabled: Bool? = nil, silentEnabled: Bool? = nil, scheduledEnabled: Bool? = nil, surprisesEnabled: Bool? = nil
     var fartStatusEnabled: Bool? = nil, storageEnabled: Bool? = nil, localTranscriptEnabled: Bool? = nil
+    /// From 13.4.0: the watch without the iPhone.
+    var watchEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
@@ -396,6 +409,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
+        case watchEnabled = "watch_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"
@@ -404,6 +418,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     }
 }
 
+#if !os(watchOS)
 struct BootstrapResponse: Codable, Sendable {
     let farts: [FartClip]?
     let serverTime: String
@@ -437,6 +452,7 @@ struct BootstrapResponse: Codable, Sendable {
         case storageUsedBytes = "storage_used_bytes", storageByUser = "storage_by_user", thoughtHistory = "thought_history", lastOpened = "last_opened", openedRecords = "opened_records"
     }
 }
+#endif
 
 struct LoginResponse: Codable, Sendable {
     let token: String

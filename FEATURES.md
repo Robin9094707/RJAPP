@@ -1,4 +1,11 @@
-# RJ Love – aktuelle Funktionen (App 13.3.0)
+# RJ Love – aktuelle Funktionen (App 13.4.0)
+
+## Stand 13.4.0
+
+- Freiwillige Apple-Watch-App ab watchOS 26: Chat, Reaktionen, Sprachnachrichten, Notfallfurz, Herz, Status, Ruhe und Überraschungen.
+- Läuft mit WLAN oder Mobilfunk der Uhr auch ohne iPhone, mit eigenen Mitteilungen und Antworten daraus.
+- Zeigt, wenn Uhr und iPhone getrennt sind; Standort wahlweise automatisch, von der Uhr oder vom iPhone.
+- Zifferblatt: Akku und Bild, Chat, Herz, Notfallfurz, nächster besonderer Tag. Kontrollzentrum: Herz und Notfallfurz.
 
 ## Stand 13.3.0
 

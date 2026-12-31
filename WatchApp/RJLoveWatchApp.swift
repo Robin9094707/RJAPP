@@ -1,0 +1,111 @@
+import SwiftUI
+import UserNotifications
+import WatchKit
+
+@main struct RJLoveWatchApp: App {
+    @WKApplicationDelegateAdaptor(WatchDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var phase
+    @State private var model = WatchModel.shared
+    var body: some Scene {
+        WindowGroup {
+            WatchRoot().environment(model).tint(LovePalette.pink).environment(\.locale, Locale(identifier: "de_DE"))
+                .onOpenURL { model.open($0) }
+        }
+        .onChange(of: phase) { _, now in
+            switch now {
+            case .active:
+                model.start(); model.markRead(); WatchReach.shared.look(); Task { await WatchPush.start(); await WatchReach.shared.prepare() }
+                #if DEBUG
+                let places: [String: WatchPlace] = ["chat": .chat, "partner": .partner, "farts": .farts, "record": .record, "status": .status, "surprise": .surprise, "info": .info]
+                if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-open=") }), let place = places[String(lab.dropFirst(11))], model.path.isEmpty { model.path = [place] }
+                #endif
+                if WatchFartIntent.take() { model.path = [.record] }
+            case .background: model.stop(); WatchMedia.tidy(); WatchReach.shared.plan()
+            default: break
+            }
+        }
+    }
+}
+
+final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
+    func applicationDidFinishLaunching() {
+        WatchLink.shared.start()
+        let center = UNUserNotificationCenter.current(); center.delegate = self
+        let reply = UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")
+        let heart = UNNotificationAction(identifier: "RJ_HEART", title: "❤️", options: [])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: "RJ_CHAT", actions: [reply, heart], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "RJ_WAKE", actions: [UNNotificationAction(identifier: "RJ_AWAKE", title: "Ich bin wach", options: [])], intentIdentifiers: [], options: [])
+        ])
+    }
+    func didRegisterForRemoteNotifications(withDeviceToken token: Data) { WatchPush.token = token.map { String(format: "%02x", $0) }.joined(); Task { await WatchPush.register() } }
+    func didFailToRegisterForRemoteNotificationsWithError(_ error: Error) {}
+    /// Something new came while nobody looked: confirm it and freshen the watch face.
+    func didReceiveRemoteNotification(_ info: [AnyHashable: Any], fetchCompletionHandler done: @escaping (WKBackgroundFetchResult) -> Void) { Task { done(await WatchPush.arrived(info)) } }
+    func handle(_ tasks: Set<WKRefreshBackgroundTask>) {
+        for task in tasks { if let link = task as? WKWatchConnectivityRefreshBackgroundTask { WatchLink.shared.hold(link) }
+            else if let refresh = task as? WKApplicationRefreshBackgroundTask { WatchLink.shared.start(); Task { await WatchReach.shared.tick(); WatchReach.shared.plan(); refresh.setTaskCompletedWithSnapshot(false) } }
+            else { task.setTaskCompletedWithSnapshot(false) } }
+    }
+    /// A tapped notification opens what it is about. Nothing is ever sent or confirmed by that.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo, url = (info["rj_url"] as? String).flatMap(URL.init(string:))
+        let words = (response as? UNTextInputNotificationResponse)?.userText, job = info["rj_job_id"] as? String
+        switch response.actionIdentifier {
+        case "RJ_REPLY": await WatchPush.answer(words ?? ""); return
+        case "RJ_HEART": await WatchPush.answer("❤️"); return
+        case "RJ_AWAKE": if let job { try? await WatchAPI()?.post("/v1/notifications/\(job)/ack", [:]) }; return
+        case UNNotificationDefaultActionIdentifier: break
+        default: return
+        }
+        await MainActor.run { WatchModel.shared.open(url) }
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        let kind = notification.request.content.userInfo["rj_event_kind"] as? String ?? ""
+        await WatchPush.confirm(notification.request.content.userInfo)
+        return await MainActor.run { WatchModel.shared.chatOpen } && ["record_chat", "chat_reaction"].contains(kind) ? [] : [.banner, .sound, .list]
+    }
+}
+
+struct WatchRoot: View {
+    @Environment(WatchModel.self) private var model
+    var body: some View {
+        @Bindable var model = model
+        if model.account == nil { WatchWelcome() }
+        else {
+            NavigationStack(path: $model.path) {
+                WatchHome().navigationDestination(for: WatchPlace.self) { place in
+                    switch place {
+                    case .chat: WatchChat()
+                    case .partner: WatchPartner()
+                    case .farts: WatchFarts()
+                    case .record: WatchFartRecorder()
+                    case .status: WatchStatus()
+                    case .surprise: WatchSurpriseMaker()
+                    case .info: WatchInfo()
+                    }
+                }
+            }
+            .alert("RJ Love", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }) { Button("OK") {} } message: { Text(model.notice ?? "") }
+        }
+    }
+}
+
+/// Until the iPhone handed over the sign-in.
+struct WatchWelcome: View {
+    @Environment(WatchModel.self) private var model
+    @State private var asking = false
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Image(systemName: "heart.fill").font(.system(size: 44)).foregroundStyle(LovePalette.heart).symbolEffect(.breathe)
+                Text("RJ Love").font(.title3.bold())
+                Text(model.phoneMissing ? "Dein iPhone ist gerade nicht erreichbar. Halte es in die Nähe und versuch es noch einmal." : "Öffne RJ Love einmal auf deinem iPhone und melde dich dort an. Die Uhr übernimmt alles von selbst.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button { asking = true; WatchLink.shared.ask(); Task { try? await Task.sleep(for: .seconds(4)); asking = false } } label: {
+                    if asking { ProgressView().frame(maxWidth: .infinity) } else { Text("Jetzt verbinden").frame(maxWidth: .infinity) }
+                }.buttonStyle(.glassProminent).tint(LovePalette.pink).padding(.top, 4)
+            }.padding(.horizontal, 6)
+        }
+    }
+}

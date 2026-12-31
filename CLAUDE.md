@@ -6,8 +6,9 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `project.yml` (XcodeGen) erzeugt `RJLove.xcodeproj`; das Projekt selbst wird nicht eingecheckt. Swift-5-Modus, mindestens iOS 26.1.
 - `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps.
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
+- `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server133`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -52,3 +53,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `NearbyInteraction` stürzt ab, wenn zwei Simulatoren gleichzeitig laufen; die Nahsuche ist im Simulator deshalb aus.
 - Die Fokus-Abfrage von iOS macht die App nicht inaktiv. Was ungestört spielen soll, zusätzlich an `FocusService.shared.asking` knüpfen.
 - Bilder misst die Chatliste zuerst zu klein. Wer am Ende war, wird durch `settleEnd` nachgeführt; nicht noch einen zweiten Mechanismus dafür bauen.
+- Die Uhr nutzt den Schlüssel des iPhones und darf sich nie selbst am Server anmelden: Eine Anmeldung beendet alle anderen. Übergeben wird er nur als Antwort auf ihre Frage, nie in `applicationContext`.
+- `WCSession.isReachable` kann veraltet sein. „Getrennt“ gilt erst, wenn das iPhone nicht antwortet und ein kleiner Probebrief liegen bleibt (`WatchReach`).
+- Im iPhone-Simulator fehlt `appconduitd`, deshalb verbindet sich die iPhone-App dort nie mit der Uhr. Zum Prüfen gibt es `--lab-wire=` und `--lab-account=`.
+- Modelle, die auch die Uhr braucht, gehören in eigene Dateien ohne UIKit und ActivityKit. Beim Bauen kein `-sdk iphoneos` angeben, sonst baut das Uhr-Ziel falsch.
+- Welcher Ort gilt (Uhr oder iPhone), entscheidet nur `add_watch` im Server; die Angaben des iPhones werden dabei nie überschrieben.

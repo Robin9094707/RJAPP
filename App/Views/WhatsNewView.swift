@@ -13,6 +13,12 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "watch", symbol: "applewatch", tint: LovePalette.pink, title: "RJ Love auf der Apple Watch",
+                        detail: "Chat, Sprachnachrichten, Notfallfurz, Herz und Überraschungen am Handgelenk. Ganz freiwillig: In der Watch-App auf „Installieren“ tippen, mehr nicht."),
+        WhatsNewFeature(id: "watch-alone", symbol: "antenna.radiowaves.left.and.right", tint: LovePalette.blue, title: "Auch ohne iPhone",
+                        detail: "Hat die Uhr WLAN oder Mobilfunk, läuft alles allein weiter, auch die Mitteilungen."),
+        WhatsNewFeature(id: "watch-apart", symbol: "applewatch.radiowaves.left.and.right", tint: LovePalette.cyan, title: "Nur mit Uhr unterwegs?",
+                        detail: "Ein kleines Symbol zeigt, wenn Uhr und iPhone getrennt sind. Auf der Karte wählst du, wessen Ort du siehst: automatisch, Uhr oder iPhone."),
         WhatsNewFeature(id: "surprise", symbol: "gift.fill", tint: LovePalette.pink, title: "Überraschungen",
                         detail: "Senden-Knopf gedrückt halten, „Überraschung“ antippen, Text und Szene aussuchen. Sie spielt, sobald der andere RJ Love öffnet, und vorher verrät nichts davon etwas."),
         WhatsNewFeature(id: "plan", symbol: "calendar.badge.clock", tint: LovePalette.violet, title: "Nachrichten planen",
@@ -132,7 +138,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.3.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.4.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

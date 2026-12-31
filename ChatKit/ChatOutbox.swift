@@ -65,17 +65,18 @@ enum ChatOutbox {
             var item = OutboxItem(id: id, date: .now, payload: payload, files: [], plan: plan, reply: reply, shrink: shrink && !drafts.isEmpty ? true : nil)
             var attachments = payload.attachments ?? []
             for draft in drafts {
+                let secret = payload.guarded != nil
                 let index = attachments.count
-                for (source, video) in [(draft.file, false), (draft.video, true)] {
+                for (source, video) in [(draft.file, false), (secret ? nil : draft.video, true)] {
                     guard let source else { continue }
                     let ending = source.pathExtension.isEmpty ? "bin" : source.pathExtension
                     let name = "\(index)\(video ? "v" : "").\(ending)"
                     try FileManager.default.copyItem(at: source, to: home.appendingPathComponent(name))  // a clone on APFS: instant, no extra space
                     var thumb: String?
-                    if !video, let data = draft.thumb { thumb = "thumb-\(index).jpg"; try data.write(to: home.appendingPathComponent(thumb!)) }
+                    if !video, !secret, let data = draft.thumb { thumb = "thumb-\(index).jpg"; try data.write(to: home.appendingPathComponent(thumb!)) }
                     item.files.append(OutboxFile(file: name, name: video ? "live.mov" : draft.name, mime: video ? "video/quicktime" : draft.mime, index: index, isVideo: video, thumb: thumb))
                 }
-                attachments.append(ChatAttachment(assetID: "", kind: draft.kind, name: draft.name, mime: draft.mime, preview: draft.preview, width: draft.width, height: draft.height, size: Double(draft.size), duration: draft.duration, waveform: draft.waveform))
+                attachments.append(ChatAttachment(assetID: "", kind: secret && draft.kind == .live ? .image : draft.kind, name: draft.name, mime: draft.mime, preview: secret ? nil : draft.preview, width: draft.width, height: draft.height, size: Double(draft.size), duration: draft.duration, waveform: draft.waveform))
             }
             item.payload.attachments = attachments.isEmpty ? nil : attachments
             try write(item)
@@ -128,6 +129,8 @@ enum ChatOutbox {
             if entry.isVideo { item.payload.attachments?[entry.index].videoID = entry.assetID } else { item.payload.attachments?[entry.index].assetID = entry.assetID! }
         }
         progress(1)
+        // A protected one travels as a note with the address of its file, never as an attachment.
+        if item.payload.guarded != nil { item.payload.guarded?.assetID = item.files.first?.assetID; item.payload.attachments = nil }
         do {
             // A single one whose moment passed while this iPhone had no connection goes out now.
             if let plan = item.plan, plan.rhythm != .none || (plan.date ?? .distantPast) > .now.addingTimeInterval(-60) {

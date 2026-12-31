@@ -161,7 +161,8 @@ private struct PreviewRow: View {
     private var secret: Bool { message.payload.effect == "ink" }
     var body: some View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-            if secret { PreviewWords(text: "Geheimtinte · in RJ Love aufdecken", mine: mine, theme: look) }
+            if let guarded = message.payload.guarded { PreviewWords(text: guarded.title, mine: mine, theme: look) }
+            else if secret { PreviewWords(text: "Geheimtinte · in RJ Love aufdecken", mine: mine, theme: look) }
             else {
                 ForEach(Array(message.payload.items.enumerated()), id: \.offset) { _, item in attachment(item) }
                 if let place = message.payload.place { PreviewWords(text: "📍 " + (place.name ?? place.address ?? "Standort"), mine: mine, theme: look) }

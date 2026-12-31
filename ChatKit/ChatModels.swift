@@ -39,7 +39,24 @@ struct ChatPlace: Codable, Hashable, Sendable {
     var address: String?
 }
 
+/// A photo or short video only the other one may see (13.10). The message never says where it lies.
+struct ChatGuarded: Codable, Hashable, Sendable {
+    /// "once" or "always".
+    var mode: String
+    /// "image" or "video".
+    var kind: String
+    var duration: Double? = nil
+    /// Only on the way to the server.
+    var assetID: String? = nil
+    var once: Bool { mode == "once" }
+    var title: String { (kind == "video" ? "🔒 Geschütztes Video" : "🔒 Geschütztes Foto") + (once ? " · einmal ansehen" : "") }
+    enum CodingKeys: String, CodingKey { case mode, kind, duration; case assetID = "asset_id" }
+}
+struct ChatGuardState: Codable, Hashable, Sendable { var openedAt: String?; var goneAt: String?; var captures: Int?; enum CodingKeys: String, CodingKey { case captures; case openedAt = "opened_at", goneAt = "gone_at" } }
+
 struct ChatPayload: Codable, Hashable, Sendable {
+    /// Then the text only stands there for older apps.
+    var guarded: ChatGuarded?
     var text: String?
     var attachments: [ChatAttachment]?
     var place: ChatPlace?
@@ -78,7 +95,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var assetIDs: [String]?
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
-        case text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
+        case guarded, text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
         case sentFrom = "sent_from", sentVia = "sent_via", transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
@@ -89,12 +106,14 @@ struct ChatPayload: Codable, Hashable, Sendable {
         return [ChatAttachment(assetID: first, kind: kind, videoID: kind == .live && assetIDs.count > 1 ? assetIDs[1] : nil)]
     }
     var words: String {
+        if guarded != nil { return "" }
         // Apps from before 13.3 read this line where a medium was; here a note of its own stands there.
         if removed?.isEmpty == false, text?.hasPrefix("🗑️ ") == true, items.isEmpty { return "" }
         return (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
     /// One line that says what this message is, for quotes, search and older screens.
     var summary: String {
+        if let guarded { return guarded.title }
         if !words.isEmpty { return words }
         if let place { return "📍 " + (place.name?.isEmpty == false ? place.name! : "Standort") }
         let list = items
@@ -166,10 +185,13 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         var words: String { whole ? "Ganz angehört" : "Teilweise angehört" }
     }
     var hasPoster: Bool
+    /// Whether a protected picture was opened, is gone, or somebody tried to capture it (13.10).
+    var guardState: ChatGuardState?
     /// Parsed once; lists sort and group by it all the time.
     let date: Date
     enum CodingKeys: String, CodingKey {
         case id, seq, payload, deleted, reactions, heard
+        case guardState = "guard"
         case ownerID = "owner_id", createdAt = "created_at", updatedAt = "updated_at", pinnedAt = "pinned_at", readAt = "read_at", deliveredAt = "delivered_at", deliveredOn = "delivered_on", hasPoster = "has_poster"
     }
     init(from decoder: Decoder) throws {
@@ -188,6 +210,7 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         deliveredOn = try? box.decodeIfPresent([String: String].self, forKey: .deliveredOn)
         heard = try? box.decodeIfPresent([String: Heard].self, forKey: .heard)
         hasPoster = try box.decodeIfPresent(Bool.self, forKey: .hasPoster) ?? false
+        guardState = try? box.decodeIfPresent(ChatGuardState.self, forKey: .guardState)
         date = ChatClock.date(createdAt) ?? .distantPast
     }
     init(id: String, ownerID: String, date: Date, payload: ChatPayload, reactions: [ChatReaction] = [], pinnedAt: String? = nil, readAt: String? = nil, deliveredAt: String? = nil, deleted: Bool = false) {

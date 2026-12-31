@@ -41,7 +41,7 @@ struct MessengerView: View {
     @State private var onlyPinned = false
     private var partner: String { app.partner?.displayName ?? "Schatzi" }
 
-    var body: some View { living.modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say)).sheet(item: $sorting) { ChatTopicSheet(message: $0, done: say) }.modifier(RestWhenCovered()).modifier(SongStageHost()) }
+    var body: some View { living.modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say)).sheet(item: $sorting) { ChatTopicSheet(message: $0, done: say) }.modifier(RestWhenCovered()).modifier(SongStageHost()).modifier(GuardHost()) }
     private var layers: some View {
         conversation.opacity(onlyPinned ? 0 : 1).allowsHitTesting(!onlyPinned).accessibilityHidden(onlyPinned)
             .overlay { if onlyPinned { ChatPinnedList(store: store, partner: partner, actions: actions) { id in showPinned(false); go(id) }.transition(.opacity.combined(with: .offset(y: 26))) } }
@@ -298,6 +298,9 @@ struct MessengerView: View {
         case "plus": model.menu = true
         case "topic": sorting = store.messages.last
         case "drafts": if let one = ChatMedia.shared.peek("p1")?.jpegData(compressionQuality: 0.9), let two = ChatMedia.shared.peek("g1")?.jpegData(compressionQuality: 0.9) { model.drafts = [ChatDrafts.picture(one, type: .jpeg), ChatDrafts.picture(two, type: .jpeg)].compactMap { $0 } }
+        case "guard-drafts": if let one = ChatMedia.shared.peek("p1")?.jpegData(compressionQuality: 0.9) { model.drafts = [ChatDrafts.picture(one, type: .jpeg)].compactMap { $0 }; model.guarding = "once" }
+        case "guard": var payload = ChatPayload(); payload.guarded = ChatGuarded(mode: "once", kind: "image"); GuardCenter.shared.open = ChatMessage(id: "guard", ownerID: "partner", date: .now, payload: payload)
+        case "dictate": store.pretendTyping("dictate")
         case "record": focused = true; try? await Task.sleep(for: .seconds(1.2)); NotificationCenter.default.post(name: .init("rj-perf-mic"), object: "press")
         case "details": app.open(.partner)
         case "pinned": showPinned(true)
@@ -464,6 +467,17 @@ struct MessengerView: View {
         case .save: Task { do { for item in message.payload.items where item.visual { try await ChatSaver.photos(item, api: app.api) }; Haptics.success(); say("In Fotos gesichert") } catch { store.error = error.localizedDescription } }
         }
     }
+    /// Every protected picture is a message of its own; words and other files follow as an ordinary one.
+    private func sendGuarded(_ mode: String, _ drafts: [ChatDraft], _ words: ChatPayload, _ compact: Bool) {
+        if model.time != nil { model.note = "Geschützte Bilder lassen sich nicht planen. Sie gehen immer sofort raus."; return }
+        if drafts.contains(where: { $0.kind == .video && ($0.duration ?? 0) > 60.5 }) { model.note = "Geschützte Videos dürfen höchstens eine Minute lang sein."; return }
+        if drafts.contains(where: { $0.kind == .video && $0.size > 150 << 20 }) { model.note = "Dieses Video ist zu groß. Geschützt gehen höchstens 150 MB."; return }
+        let secret = drafts.filter { ChatDraftModel.guardable($0) }, open = drafts.filter { !ChatDraftModel.guardable($0) }
+        text = ""; withAnimation(.spring(duration: 0.3)) { model.clear() }
+        if onlyPinned { showPinned(false) }; if closeKeyboardAfterSend { focused = false }; Haptics.impact(.light)
+        for draft in secret { var note = ChatPayload(); note.replyTo = words.replyTo; note.silent = words.silent; note.guarded = ChatGuarded(mode: mode, kind: draft.kind == .video ? "video" : "image", duration: draft.kind == .video ? max(0.1, min(61, draft.duration ?? 1)) : nil); store.send(note, drafts: [draft], shrink: compact) }
+        if !words.words.isEmpty || !open.isEmpty { store.send(words, drafts: open, shrink: compact) }
+    }
     private func send(_ effect: ChatEffect?) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let message = model.editing {
@@ -473,6 +487,7 @@ struct MessengerView: View {
         var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.color = store.colors ? model.color : nil; payload.silent = model.silent ? true : nil; payload.notificationPriority = model.urgent && !model.silent ? "urgent" : nil
         let time = model.time
         let drafts = model.drafts, compact = model.compact
+        if let mode = model.guarding, !drafts.isEmpty { sendGuarded(mode, drafts, payload, compact); return }
         if store.legacy, !drafts.isEmpty { model.note = "Anhänge brauchen das neue Server-Update 13.0.0."; return }
         text = ""; withAnimation(.spring(duration: 0.3)) { model.clear() }
         if onlyPinned { showPinned(false) }

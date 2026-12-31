@@ -23,6 +23,9 @@ import UniformTypeIdentifiers
     var dictating = false
     /// Smaller pictures and videos are the rule. The button beside them sends the original for once.
     var compact = ChatShrink.on
+    /// The pictures of this message are protected: "once" or "always".
+    var guarding: String?
+    static func guardable(_ draft: ChatDraft) -> Bool { [.image, .live, .video].contains(draft.kind) }
     var sheet: Sheet?
     var note: String?
     var menu = false
@@ -38,7 +41,7 @@ import UniformTypeIdentifiers
         preparing += 1
         Task { let draft = media.kind == "video" ? await ChatDrafts.video(file) : ChatDrafts.image(file, kind: media.kind == "live" && media.files.count > 1 ? .live : .image, video: media.kind == "live" ? media.files.last : nil); withAnimation { drafts.append(draft) }; preparing -= 1 }
     }
-    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = ChatShrink.on; withEffect = false; color = nil; silent = false; time = nil }
+    func clear() { drafts = []; guarding = nil; reply = nil; editing = nil; urgent = false; compact = ChatShrink.on; withEffect = false; color = nil; silent = false; time = nil }
 }
 
 struct ChatComposer: View {
@@ -159,8 +162,20 @@ struct ChatComposer: View {
                     if model.preparing > 0 { ProgressView().frame(width: 60, height: 92) }
                 }.padding(.horizontal, 9).padding(.top, 9)
             }.scrollIndicators(.hidden)
+            HStack(spacing: 6) {
+            if model.drafts.contains(where: ChatDraftModel.guardable), ChatStore.shared.guards {
+                Menu {
+                    Picker("Schutz", selection: $model.guarding.animation(.spring(duration: 0.3))) {
+                        Label("Normal senden", systemImage: "photo").tag(String?.none)
+                        Label("Einmal ansehen", systemImage: "1.circle").tag(String?.some("once"))
+                        Label("Immer ansehen, aber geschützt", systemImage: "lock.fill").tag(String?.some("always"))
+                    }
+                } label: { Label(model.guarding == "once" ? "Einmal ansehen" : model.guarding == "always" ? "Geschützt" : "Schützen", systemImage: model.guarding == "once" ? "1.circle.fill" : model.guarding == nil ? "lock.open" : "lock.fill").font(.caption2.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 6).foregroundStyle(model.guarding == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.ink)).background { Capsule().fill(model.guarding == nil ? AnyShapeStyle(.quaternary) : AnyShapeStyle(theme.gradient)) } }
+                    .padding(.leading, 9).padding(.top, 3).accessibilityIdentifier("chat-guard")
+            }
             if model.drafts.contains(where: { $0.kind == .image || $0.kind == .video }) {
-                Button { model.compact.toggle(); Haptics.selection() } label: { Label(model.compact ? "Platzsparend" : "Originalqualität", systemImage: model.compact ? "arrow.down.right.and.arrow.up.left" : "checkmark.seal.fill").font(.caption2.weight(.semibold)) }.tint(.secondary).padding(.leading, 14).padding(.top, 3)
+                Button { model.compact.toggle(); Haptics.selection() } label: { Label(model.compact ? "Platzsparend" : "Originalqualität", systemImage: model.compact ? "arrow.down.right.and.arrow.up.left" : "checkmark.seal.fill").font(.caption2.weight(.semibold)) }.tint(.secondary).padding(.leading, 6).padding(.top, 3)
+            }
             }
         }
     }

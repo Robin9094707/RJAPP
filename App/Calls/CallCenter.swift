@@ -77,6 +77,11 @@ import UIKit
         self.app = app; if !busy { name = app.partner?.displayName ?? name }
         #if DEBUG
         let words = ProcessInfo.processInfo.arguments
+        if let list = words.first(where: { $0.hasPrefix("--lab-guard-send=") })?.dropFirst(17).split(separator: "|"), !labbed, app.features?.guardedEnabled == true {
+            labbed = true
+            Task { for entry in list { let parts = entry.split(separator: ":", maxSplits: 1).map(String.init), file = URL(fileURLWithPath: parts[1]), film = file.pathExtension != "jpg"
+                let draft = film ? await ChatDrafts.video(file) : ChatDrafts.image(file); var note = ChatPayload(); note.guarded = ChatGuarded(mode: parts[0], kind: film ? "video" : "image", duration: film ? draft.duration : nil); ChatStore.shared.send(note, drafts: [draft]) } }
+        }
         if words.contains("--lab-call"), labbed == false, app.features?.callsEnabled == true { labbed = true; Task { try? await Task.sleep(for: .seconds(2)); call(force: true); if let time = words.first(where: { $0.hasPrefix("--lab-hang=") }).flatMap({ Double($0.dropFirst(11)) }) { try? await Task.sleep(for: .seconds(time)); hangUp() } } }
         #endif
         guard app.features?.callsEnabled == true, let me = app.me?.id else { return }

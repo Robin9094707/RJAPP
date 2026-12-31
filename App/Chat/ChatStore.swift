@@ -91,6 +91,7 @@ struct ChatRow: Identifiable, Equatable {
     @ObservationIgnored private var supersLater: Task<Void, Never>?
     /// All pinned messages, also those far up in the conversation.
     private(set) var pinnedMessages: [ChatMessage] = []
+    var guards: Bool { !legacy && (scope == "preview" || app?.features?.guardedEnabled == true) }
     var supers: Bool { !legacy && (scope == "preview" || app?.features?.superReactionsEnabled == true) }
     var features: ServerFeatures? { app?.features }
     var colors: Bool { !legacy && (scope == "preview" || app?.features?.messageColorEnabled == true) }
@@ -333,7 +334,7 @@ struct ChatRow: Identifiable, Equatable {
         if live { greet(after: 0) }
     }
     private func arrived(_ item: OutboxItem, _ message: ChatMessage) {
-        ChatMedia.shared.adopt(item, as: message)
+        if item.payload.guarded == nil { ChatMedia.shared.adopt(item, as: message) }  // a protected one leaves no copy here
         if hasNewer { Task { await showNewest() } } else { merge([message], live: false); save() }
     }
 
@@ -663,6 +664,7 @@ struct ChatRow: Identifiable, Equatable {
         default: if messages.count > 900 { messages.removeFirst(messages.count - 60); rebuild() }
         }
     }
+    func pretendTyping(_ kind: String) { typing = kind; rebuild() }
     func loadPreview() { let sample = ChatSamples.make(); messages = sample.messages; for event in ChatSamples.events() { events[event.id] = event }; theme = sample.theme; typing = ProcessInfo.processInfo.arguments.contains("--typing") ? "text" : nil; pinned = sample.pinned; rebuild() }
     #endif
 }

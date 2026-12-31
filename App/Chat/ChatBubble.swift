@@ -291,6 +291,8 @@ struct ChatBubbleContent: View {
     var body: some View {
         if message.deleted {
             ChatFarewell(id: row.id, mine: mine)
+        } else if let guarded = payload.guarded {
+            ChatGuardCard(message: message, guarded: guarded, mine: mine, theme: look, sending: row.outgoing != nil)
         } else {
             let items = payload.items, pictures = items.filter(\.visual), words = payload.words
             let parts = [!pictures.isEmpty, payload.place != nil, payload.referenceID != nil, !words.isEmpty].filter { $0 }.count + items.filter { !$0.visual }.count

@@ -8,6 +8,8 @@ final class NotificationService: UNNotificationServiceExtension {
     private var handler: ((UNNotificationContent) -> Void)?
     private var content: UNMutableNotificationContent?
     private var download: URLSessionDownloadTask?
+    /// iOS may end this extension as soon as the message is shown. The confirmation has to be out before that.
+    private var confirming = false, ready = false
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { contentHandler(request.content); return }
@@ -15,7 +17,9 @@ final class NotificationService: UNNotificationServiceExtension {
         // "Zugestellt" appears for the other person although RJ Love is closed here.
         if let link = content.userInfo["rj_delivered"] as? String, let url = URL(string: link), url.scheme == "https" {
             var call = URLRequest(url: url, timeoutInterval: 12); call.httpMethod = "POST"; call.httpBody = Data("{}".utf8); call.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            URLSession.shared.dataTask(with: call).resume()
+            confirming = true
+            URLSession.shared.dataTask(with: call) { [weak self] _, _, _ in DispatchQueue.main.async { self?.confirmed() } }.resume()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.confirmed() }
         }
         if content.userInfo["rj_event_kind"] as? String == "record_chat" { content.categoryIdentifier = "RJ_CHAT"; number(content) }
         let note = content.userInfo["rj_event_kind"] as? String == "love_note"
@@ -47,13 +51,15 @@ final class NotificationService: UNNotificationServiceExtension {
         Task { _ = await LoveWidgetLink.refresh(); WidgetCenter.shared.reloadTimelines(ofKind: LoveWidgetLink.chatKind); finish() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.finish() }
     }
-    override func serviceExtensionTimeWillExpire() { download?.cancel(); finish() }
+    override func serviceExtensionTimeWillExpire() { download?.cancel(); confirming = false; finish() }
     private func finish() {
         DispatchQueue.main.async { [self] in
-            guard let handler, let content else { return }
+            ready = true
+            guard !confirming, let handler, let content else { return }
             self.handler = nil; handler(personal(content))
         }
     }
+    private func confirmed() { guard confirming else { return }; confirming = false; if ready { finish() } }
     /// Shows the message as coming from a person, with a round picture, like in Messages.
     private func personal(_ content: UNMutableNotificationContent) -> UNNotificationContent {
         guard let sender = content.userInfo["rj_sender"] as? [String: Any], let id = sender["id"] as? String, let name = sender["name"] as? String, !name.isEmpty else { return content }

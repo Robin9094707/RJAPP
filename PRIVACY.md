@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.8.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.9.0)
+
+**Neu in 13.9.0:** Spielt jemand ein Lied aus dem Chat ab, sieht der andere Titel und Stelle, solange es läuft. Das steht nur im Arbeitsspeicher des eigenen Servers und wird nicht gespeichert. Gelöschte Sticker und Favoriten gelten nur für die eigene Sammlung; die Bilder im Chat bleiben.
 
 **Neu in 13.8.0:** Fotos und Videos werden auf dem iPhone verkleinert, bevor sie zum eigenen Server gehen. Für Siri kennt das System den Anzeigenamen des Gegenübers und, wenn erlaubt, die Nachricht, die du diktierst. Die Überraschung liegt nur auf dem eigenen Server; der andere sieht deinen Teil erst, wenn beide fertig sind.
 

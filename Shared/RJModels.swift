@@ -447,6 +447,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var careEnabled: Bool? = nil
     /// From 13.8.0.
     var duetEnabled: Bool? = nil
+    /// From 13.9.0: which song the other one is playing, and the collection of stickers.
+    var hearingEnabled: Bool? = nil, stickersEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
@@ -459,7 +461,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
-        case watchEnabled = "watch_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled"
+        case watchEnabled = "watch_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", stickersEnabled = "stickers_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"

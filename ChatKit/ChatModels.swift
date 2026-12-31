@@ -19,6 +19,15 @@ struct ChatAttachment: Codable, Hashable, Sendable {
         case kind, name, mime, preview, width, height, size, duration, waveform
         case assetID = "asset_id", videoID = "video_id"
     }
+    /// A sound file with a name of its own instead of a spoken message. The server decides the same way (`song`).
+    var isSong: Bool {
+        let title = (name ?? "").lowercased()
+        guard waveform?.isEmpty != false, !title.hasPrefix("sprachnachricht") else { return false }
+        if kind == .audio { return !title.isEmpty }
+        return kind == .file && ((mime ?? "").hasPrefix("audio/") || Self.songEndings.contains((title as NSString).pathExtension))
+    }
+    private static let songEndings: Set<String> = ["mp3", "m4a", "aac", "wav", "flac", "aif", "aiff", "aifc", "caf", "m4b", "mp4a", "alac", "ac3", "amr", "mp2", "au"]
+    var songName: String { let plain = ((name ?? "") as NSString).deletingPathExtension; return plain.isEmpty ? "Lied" : plain }
     var visual: Bool { [.image, .video, .live, .gif].contains(kind) }
     var ratio: Double { guard let width, let height, width > 0, height > 0 else { return 1 }; return min(2.2, max(0.5, width / height)) }
 }
@@ -91,6 +100,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
         let list = items
         if list.isEmpty, let removed, !removed.isEmpty { return Self.gone(removed) }
         guard let first = list.first else { return referenceID != nil ? "Gemeinsamer Plan" : "Nachricht" }
+        if first.isSong { return list.count > 1 ? "🎵 \(list.count) Lieder" : "🎵 " + first.songName }
         switch first.kind {
         case .image: return list.count > 1 ? "📷 \(list.count) Fotos" : "📷 Foto"
         case .live: return "📷 Live Photo"

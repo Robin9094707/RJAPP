@@ -7,6 +7,8 @@ struct MessengerView: View {
     @Environment(AppState.self) private var app
     @Environment(\.isPresented) private var presented
     @Environment(\.scenePhase) private var phase
+    /// Only the input field: how far another keyboard is taller or lower.
+    @State private var hop: CGFloat = 0
     @State private var store = ChatStore.shared
     @State private var model = ChatDraftModel()
     @AppStorage("rjlove.chat-draft") private var text = ""
@@ -21,10 +23,8 @@ struct MessengerView: View {
     /// The rows on the screen right now, and the last place where there were any.
     @State private var seen = SeenRows()
     @State private var listVersion = 0
-    @State private var lift: CGFloat = 0
-    @State private var hop: CGFloat = 0
     private var tail: String { (store.rows.last?.id ?? "") + (store.typing ?? "") }
-    @MainActor private final class SeenRows { var ids: [String] = [], last: String?, tail = "", gap = 0.0, height: CGFloat = 0, measured: CGFloat = 0, keyboard: CGFloat = 0, touched = false, filling = false, atEnd = true, closing: Task<Void, Never>?, settling: Task<Void, Never>?; var rescue: Task<Void, Never>? }
+    @MainActor private final class SeenRows { var ids: [String] = [], last: String?, tail = "", gap = 0.0, height: CGFloat = 0, measured: CGFloat = 0, keyboard: CGFloat = 0, touched = false, still = true, heights: [String: CGFloat] = [:], filling = false, fetching = false, atEnd = true, closing: Task<Void, Never>?, settling: Task<Void, Never>?; var rescue: Task<Void, Never>? ; weak var scroll: UIScrollView?; var watching: NSKeyValueObservation?, fresh = 0.0 }
     @State private var held: Held?
     private struct Held: Identifiable { let row: ChatRow; let frame: CGRect; var id: String { row.id } }
     @State private var actions = ChatActions()
@@ -41,7 +41,7 @@ struct MessengerView: View {
     @State private var onlyPinned = false
     private var partner: String { app.partner?.displayName ?? "Schatzi" }
 
-    var body: some View { living.modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say)).sheet(item: $sorting) { ChatTopicSheet(message: $0, done: say) }.modifier(RestWhenCovered()) }
+    var body: some View { living.modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say)).sheet(item: $sorting) { ChatTopicSheet(message: $0, done: say) }.modifier(RestWhenCovered()).modifier(SongStageHost()) }
     private var layers: some View {
         conversation.opacity(onlyPinned ? 0 : 1).allowsHitTesting(!onlyPinned).accessibilityHidden(onlyPinned)
             .overlay { if onlyPinned { ChatPinnedList(store: store, partner: partner, actions: actions) { id in showPinned(false); go(id) }.transition(.opacity.combined(with: .offset(y: 26))) } }
@@ -50,7 +50,7 @@ struct MessengerView: View {
             .overlay { if model.hovering { ChatDropHint(tint: store.theme.tint).transition(.opacity.combined(with: .scale(scale: 0.97))) } }
             .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.horizontal, 12).padding(.bottom, 4).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
             .safeAreaBar(edge: .bottom, spacing: 0) { VStack(alignment: .trailing, spacing: 0) { PlanChip(theme: store.theme) { focused = false; app.open(.plans) }.padding(.trailing, 14); ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send) }.offset(y: min(0, hop)) }  // never behind a taller keyboard, not even for a moment
-            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; app.open(.partner) }.frame(maxWidth: .infinity).overlay(alignment: .topLeading) { ChatStatusButton { focused = false; app.open(.status) }.padding(.leading, 20).offset(y: 56) }.overlay(alignment: .topTrailing) { ChatStatsButton { focused = false }.padding(.trailing, 20).offset(y: 56) }; CompanionBar(); ChatOfflineLine(online: store.online || store.legacy); ChatCalmLine { model.urgent = true; Task { try? await Task.sleep(for: .milliseconds(450)); focused = true } }; AvatarSuggestionCard(compact: true); pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
+            .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; app.open(.partner) }.frame(maxWidth: .infinity).overlay(alignment: .topLeading) { ChatStatusButton { focused = false; app.open(.status) }.padding(.leading, 20).offset(y: 56) }.overlay(alignment: .topTrailing) { ChatStatsButton { focused = false }.padding(.trailing, 20).offset(y: 56) }; ChatMusicBar { go($0) }; CompanionBar(); ChatOfflineLine(online: store.online || store.legacy); ChatCalmLine { model.urgent = true; Task { try? await Task.sleep(for: .milliseconds(450)); focused = true } }; AvatarSuggestionCard(compact: true); pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
             .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "", quiet: store.message(effect.id)?.payload.silent == true) { store.effect = nil }.id(effect.id) } }
             .overlay { if let burst = store.burst { ChatSuperEffect(emoji: burst.emoji, caption: burst.caption) { store.burstEnded() }.id(burst.key) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
@@ -88,7 +88,7 @@ struct MessengerView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { glide($0) }
             .onAppear { wire(); store.appear(app); store.greet() }
             .task(id: app.path.isEmpty) { if app.path.isEmpty { try? await Task.sleep(for: .milliseconds(500)); if !Task.isCancelled { guardRows() } } }
-            .onDisappear { store.disappear(); ChatAudio.shared.stop() }
+            .onDisappear { store.disappear() }  // what plays goes on, also on other pages and with a locked iPhone
             .task(id: app.chatJump) { if initialMessageID == nil, let id = app.chatJump { app.chatJump = nil; Task { await store.refresh(); try? await Task.sleep(for: .milliseconds(250)); go(id) } } }
             .task { if let id = initialMessageID { try? await Task.sleep(for: .milliseconds(250)); go(id) } }
             #if DEBUG
@@ -112,29 +112,30 @@ struct MessengerView: View {
     private var conversation: some View {
         ScrollView {
             LazyVStack(spacing: 2.5) {
-                if store.hasOlder { ProgressView().frame(height: 44) }
-                else if !store.rows.isEmpty { VStack(spacing: 7) { Image(systemName: "heart.fill").font(.title3).foregroundStyle(store.theme.tint); Text("Hier hat euer Gespräch angefangen.").font(.footnote).foregroundStyle(.secondary) }.padding(.vertical, 26) }
+                if !store.hasOlder, !store.rows.isEmpty { VStack(spacing: 7) { Image(systemName: "heart.fill").font(.title3).foregroundStyle(store.theme.tint); Text("Hier hat euer Gespräch angefangen.").font(.footnote).foregroundStyle(.secondary) }.padding(.vertical, 26) }
                 ForEach(store.rows) { row in
                     let mine = (row.message?.ownerID ?? row.event?.ownerID) == store.me, quoted = row.message.flatMap(store.answered)
                     ChatRowView(row: row, mine: mine, theme: store.theme, quoted: quoted, quotedMine: quoted?.ownerID == store.me, partner: partner, highlighted: highlighted == row.id, actions: actions).equatable().padding(.horizontal, 16)
                         // A row moves as one piece. Without this, words and bubble each find their own way to the new place.
                         .geometryGroup()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { seen.heights[row.id] = $0 }
                         .transition(.asymmetric(insertion: .scale(scale: 0.86, anchor: mine ? .bottomTrailing : .bottomLeading).combined(with: .opacity), removal: .identity))
                 }
                 if store.hasNewer { ProgressView().frame(height: 44) }
                 if let typing = store.typing { TypingBubble(kind: typing).padding(.top, 7).padding(.horizontal, 16).transition(.asymmetric(insertion: .scale(scale: 0.7, anchor: .bottomLeading).combined(with: .opacity), removal: .opacity.animation(.easeOut(duration: 0.1)))).id("typing") }
             }
-            .scrollTargetLayout().padding(.top, 8).padding(.bottom, 6)
-            .background { NoJumpToTop() }
+            .scrollTargetLayout().padding(.top, store.hasOlder ? Self.wheel : 8).padding(.bottom, 6)
+            // Not a row of its own, so the first thing in the list is always something that stays.
+            .overlay(alignment: .top) { if store.hasOlder { ProgressView().frame(height: 44).padding(.top, 8) } }
+            .background { NoJumpToTop { watch($0) } }
             .modifier(ChatRevealShift())
             .animation(settled ? .smooth(duration: 0.3) : nil, value: tail)
-            .offset(y: lift + hop)
         }
-        // At the bottom the list jumps up by the height of what is new. It starts where it was and glides there instead.
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { old, new in
-            seen.height = new; let grown = new - old, fresh = seen.tail != tail; seen.tail = tail
-            guard settled, atBottom, fresh, grown > 1, grown < 900 else { return }
-            quietly { lift += grown }; withAnimation(.smooth(duration: 0.3)) { lift = 0 }
+        // At the bottom the list jumps up by the height of what is new. How far shows only the jump itself, see `watch`:
+        // the height is a guess at first and corrected right after it.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, new in
+            seen.height = new; let fresh = seen.tail != tail; seen.tail = tail
+            if settled, atBottom, fresh { seen.fresh = CACurrentMediaTime() }
         }
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in seen.ids = ids; if let last = ids.last { seen.last = last }; guardRows() }
         .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.bottom } action: { _, _ in guardRows() }
@@ -146,13 +147,13 @@ struct MessengerView: View {
         }
         // A line that appears under the header, such as „Hat Ruhe“, must not push the last message behind the input field.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { old, new in keepEnd(new - old) }
-        .onScrollPhaseChange { _, phase in seen.touched = phase == .interacting || phase == .tracking || phase == .decelerating; if phase == .idle { closeGap(); settleEnd() } }
+        .onScrollPhaseChange { _, phase in seen.still = phase == .idle; seen.touched = phase == .interacting || phase == .tracking || phase == .decelerating; if phase == .idle { closeGap(); settleEnd() } }
         .id(listVersion)
         .scrollPosition($position).defaultScrollAnchor(.bottom).defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively).scrollEdgeEffectStyle(.soft, for: .all)
         .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY - $0.contentInsets.bottom > $0.contentSize.height - 170 } action: { _, value in atBottom = value; if value { store.seenNewest() } }
         // The next page is fetched long before the end of the loaded part is reached, so nobody ever waits or jumps.
-        .onScrollGeometryChange(for: Edge.self) { $0.visibleRect.minY < 1800 ? .top : $0.visibleRect.maxY > $0.contentSize.height - 1200 ? .bottom : .none } action: { _, value in edge = value; if value == .top { fillUp() } }
+        .onScrollGeometryChange(for: Edge.self) { $0.visibleRect.minY < 4000 ? .top : $0.visibleRect.maxY > $0.contentSize.height - 1200 ? .bottom : .none } action: { _, value in edge = value; if value == .top { fillUp() } }
         .task(id: "\(edge)\(settled)\(store.rows.first?.id ?? "")\(store.rows.last?.id ?? "")") { if settled { fillUp(); if store.hasNewer, edge == .bottom || store.rows.count < 60 { await store.loadNewer() } } }
         // Both: an unsent message of your own stays last while new ones arrive above it.
         .onChange(of: [store.rows.last?.id, store.messages.last?.id]) { _, _ in follow() }
@@ -162,19 +163,50 @@ struct MessengerView: View {
         .task { try? await Task.sleep(for: .milliseconds(500)); settled = true }
     }
     /// Older messages, for as long as somebody is near the top. Not tied to the view's state: a fast swipe flips `edge` back and forth within one frame, and a task that starts right then would see the wrong side and never be asked again.
+    /// They are fetched at once, but only put in while the list rests. SwiftUI keeps the place only then; during a swipe the list would stay where it is counted from the top, slide up page by page, and end at the very beginning.
     private func fillUp() {
         guard settled, edge == .top, store.hasOlder, !seen.filling else { return }
         seen.filling = true
         Task {
             defer { seen.filling = false }
+            var before: CGFloat?
             while edge == .top, store.hasOlder, store.isVisible {
-                let first = store.rows.first?.id
-                await store.loadOlder()
-                // The list needs a moment to take in what is new. Without an answer: again, but not at once.
-                try? await Task.sleep(for: .milliseconds(store.rows.first?.id == first ? 1500 : 120))
+                if store.olderHere > 0, seen.still {
+                    showOlder()
+                    // The list needs a moment to take in what is new.
+                    try? await Task.sleep(for: .milliseconds(120)); before = nil
+                } else {
+                    if store.olderHere < ChatStore.ahead, store.olderOnServer, !seen.fetching {
+                        // Next to this, so that what is here already does not wait for the next page. Without an answer: again, but not at once.
+                        seen.fetching = true
+                        Task { if await !store.fetchOlder() { try? await Task.sleep(for: .milliseconds(1500)) }; seen.fetching = false }
+                    }
+                    try? await Task.sleep(for: .milliseconds(50))
+                    // At the end of a swipe the list creeps for up to two seconds. Nobody should wait for that.
+                    guard let scroll = seen.scroll, scroll.isDecelerating, !scroll.isTracking else { before = nil; continue }
+                    let now = scroll.contentOffset.y
+                    if let before, abs(now - before) < 5 { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: max(now, -scroll.adjustedContentInset.top)), animated: false) }
+                    before = now
+                }
             }
         }
     }
+    /// At the upper edge SwiftUI holds the edge itself, not what lies there: every page would carry the reader up to its own beginning. So the first message is tied to the place where it is now. Not the date above it, that line may vanish as soon as something older stands before it.
+    private func showOlder() {
+        guard let scroll = seen.scroll, let index = store.rows.firstIndex(where: { $0.message != nil || $0.event != nil }) else { store.showOlder(); return }
+        let inset = scroll.adjustedContentInset, room = scroll.bounds.height - inset.top - inset.bottom
+        var down = Self.wheel - scroll.contentOffset.y - inset.top
+        for row in store.rows[..<index] { down += (seen.heights[row.id] ?? 30) + 2.5 }
+        let id = store.rows[index].id, free = room - (seen.heights[id] ?? 40), edge = room > 200 && down > -20
+        quietly { store.showOlder() }
+        guard edge else { return }
+        // Only what is laid out can be scrolled to. Both happen before the next picture is drawn.
+        scroll.window?.layoutIfNeeded()
+        // The same fraction of the message and of the room lie on each other.
+        quietly { position.scrollTo(id: id, anchor: UnitPoint(x: 0.5, y: abs(free) < 40 ? 0 : max(0, min(room / 2, down)) / free)) }
+        scroll.window?.layoutIfNeeded()
+    }
+    private static let wheel: CGFloat = 54
     private var newest: some View {
         Button { Task { await store.showNewest(); toEnd() } } label: { Image(systemName: "chevron.down").font(.headline).frame(width: 42, height: 42).contentShape(Circle()) }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
@@ -212,7 +244,7 @@ struct MessengerView: View {
         case "keyboard": for _ in 0..<2 { focused = true; try? await Task.sleep(for: .seconds(1.5)); focused = false; try? await Task.sleep(for: .seconds(1.3)) }
         case "gap", "switch":
             text = ""; var lines: [String] = []
-            func note(_ name: String) { lines.append(name + String(format: ": luecke %.1f, lift %.1f, unten %@", seen.gap, lift, atBottom ? "ja" : "nein")) }
+            func note(_ name: String) { lines.append(name + String(format: ": luecke %.1f, unten %@", seen.gap, atBottom ? "ja" : "nein")) }
             func field(_ view: UIView) -> ChatInput.Field? { (view as? ChatInput.Field) ?? view.subviews.lazy.compactMap(field).first }
             if show == "switch" {
                 focused = true; try? await Task.sleep(for: .seconds(1.5)); note("Tastatur offen")
@@ -350,7 +382,7 @@ struct MessengerView: View {
             while !Task.isCancelled {
                 let before = seen.gap; try? await Task.sleep(for: .milliseconds(180))
                 guard !Task.isCancelled, seen.gap > 2, !seen.touched else { return }
-                if abs(before - seen.gap) < 0.5 { withAnimation(.smooth(duration: 0.25)) { lift = 0; position.scrollTo(edge: .bottom) }; return }
+                if abs(before - seen.gap) < 0.5 { withAnimation(.smooth(duration: 0.25)) { position.scrollTo(edge: .bottom) }; return }
             }
         }
     }
@@ -360,7 +392,27 @@ struct MessengerView: View {
         let old = seen.keyboard; seen.keyboard = max(0, screen - to.minY)
         // Only between two open keyboards. Opening and closing already move by themselves.
         guard old > 120, seen.keyboard > 120, from.minY < screen, app.path.isEmpty, abs(old - seen.keyboard) > 1, abs(old - seen.keyboard) < 200 else { return }
-        let step = seen.keyboard - old; quietly { hop = step }; withAnimation(.smooth(duration: 0.24)) { hop = 0 }
+        let step = seen.keyboard - old; soften(step); quietly { hop = step }; withAnimation(.smooth(duration: 0.3)) { hop = 0 }
+    }
+    /// Something new at the end carries the list up at once. The jump is seen in the moment it happens, before it is drawn, and becomes a glide.
+    private func watch(_ scroll: UIScrollView) {
+        seen.scroll = scroll
+        seen.watching = scroll.observe(\.contentOffset, options: [.old, .new]) { [weak seen] _, change in
+            guard let old = change.oldValue?.y, let new = change.newValue?.y, abs(new - old) > 12, abs(new - old) < 900 else { return }
+            MainActor.assumeIsolated {
+                guard let seen, !seen.touched, CACurrentMediaTime() - seen.fresh < 0.15 else { return }
+                soften(new - old)
+            }
+        }
+    }
+    /// The list stands at its new place at once, only the picture of it glides there. Moved by SwiftUI itself, the lazy list would
+    /// measure other rows on the way, correct its place, move again, and tremble.
+    private func soften(_ step: CGFloat) {
+        guard let layer = seen.scroll?.layer else { return }
+        let glide = CABasicAnimation(keyPath: "bounds.origin")
+        glide.isAdditive = true; glide.fromValue = CGPoint(x: 0, y: -step); glide.toValue = CGPoint.zero
+        glide.duration = 0.32; glide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.9, 0.3, 1)
+        layer.add(glide, forKey: nil)
     }
     private func showPinned(_ on: Bool) { focused = false; Haptics.impact(.soft); withAnimation(.spring(duration: 0.38, bounce: 0.12)) { onlyPinned = on } }
     private func go(_ id: String) {
@@ -403,6 +455,7 @@ struct MessengerView: View {
         case .forward: forwarding = message
         case .pin: Task { await store.pin(message, message.pinnedAt == nil) }
         case .topic: sorting = message
+        case .stickers: model.sheet = .stickers
         case .info: info = message
         case .share: forwarding = message
         case .save: Task { do { for item in message.payload.items where item.visual { try await ChatSaver.photos(item, api: app.api) }; Haptics.success(); say("In Fotos gesichert") } catch { store.error = error.localizedDescription } }
@@ -428,16 +481,18 @@ struct MessengerView: View {
 }
 /// A tap near the clock normally scrolls every list to its beginning. In a chat that is years away, and the picture right below is what was meant.
 private struct NoJumpToTop: UIViewRepresentable {
+    let found: (UIScrollView) -> Void
     final class Probe: UIView {
+        var found: ((UIScrollView) -> Void)?
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil else { return }
             var view: UIView? = superview
             while let here = view, !(here is UIScrollView) { view = here.superview }
-            (view as? UIScrollView)?.scrollsToTop = false
+            if let scroll = view as? UIScrollView { scroll.scrollsToTop = false; found?(scroll) }
         }
     }
-    func makeUIView(context: Context) -> Probe { let view = Probe(); view.isUserInteractionEnabled = false; return view }
+    func makeUIView(context: Context) -> Probe { let view = Probe(); view.found = found; view.isUserInteractionEnabled = false; return view }
     func updateUIView(_ view: Probe, context: Context) {}
 }
 private struct ChatRevealShift: ViewModifier { func body(content: Content) -> some View { content.offset(x: ChatReveal.shared.offset) } }

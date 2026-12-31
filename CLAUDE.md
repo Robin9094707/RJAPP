@@ -41,7 +41,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Neue Effekte in `ChatEffect.fresh` (App) und `EFFECTS` (Server) eintragen; ältere Server lehnen unbekannte Effekte ab.
 - Neue gesicherte Einstellungen gehören in `BACKUP_KEYS` (Server) und in `newestKeys` (`SettingsBackup.swift`, an eine neue Serverfunktion gebunden), sonst lehnen ältere Server die Sicherung ab.
 - `ForEach($liste)` mit Schaltern stürzt ab, wenn ein Eintrag verschwindet oder die Liste neu geladen wird. Stattdessen `ForEach(liste)` und `$liste.element(eintrag)` (`DesignSystem.swift`).
-- „Offline“ (`LifeSigns` im Server) braucht immer einen Beleg: unbestätigte Nachricht oder unbeantwortete leise Fragen. Reines Schweigen ist bei iOS normal und darf nie als offline gelten.
+- „Offline“ (`LifeSigns` im Server) braucht immer einen Beleg: eine sichtbare Nachricht ohne Zustellbestätigung. Leise Fragen beweisen nichts (iOS stellt sie weggewischten Apps nicht zu), sie stützen nur. Sicher ist es erst nach zwei Nachrichten, und nur dann geht eine Mitteilung raus. Reines Schweigen ist bei iOS normal und darf nie als offline gelten.
 - Bildschirmzeit: Das Recht `…family-controls.app-and-website-usage` allein reicht auf echten iPhones nicht. Die Sandbox sperrt `com.apple.FamilyControlsAgent` (Fehler 4099/159), im Simulator fällt das nicht auf. Vermutlich braucht es zusätzlich `com.apple.developer.family-controls` für den Vertrieb, das Apple auf Antrag freigibt; vorher scheitert damit das Signieren. Nach der Freigabe: Recht in `RJLove.entitlements` eintragen und `ScreenTimeReader.unlocked = true`, dann fragt die App alle noch einmal.
 - Neue Bonjour-Typen in `NetworkScan` müssen auch in `NSBonjourServices` stehen, sonst findet iOS nichts.
 - Eine leere `Group` erscheint nie, ihr `.task` läuft also nicht. Zum Nachladen einen `VStack` nehmen.
@@ -83,3 +83,6 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Unter der Navigationsleiste kommen keine Berührungen an: Das Profilbild im Chatkopf öffnet ein unsichtbarer Knopf in der Leiste (`principal`).
 - Profil und Karte wachsen aus ihrer Vorlage (`GrowPlace`, `GrowSource`). `GrowGestures` schaltet dabei das Schließen durch Ziehen nach unten ab, sonst gehen Aktualisieren und Karte verschieben nicht.
 - Älteres im Chat lädt `fillUp` in `MessengerView`, nicht ein `.task(id:)`: Beim schnellen Wischen springt `edge` kurz hin und her, und der Auslöser ging verloren.
+- Ältere Nachrichten nur einfügen, wenn die Liste ruht (`seen.still`): Während sie rollt, hält SwiftUI die Stelle nicht und reißt bis zum Anfang durch.
+- Den Inhalt der Chatliste nie mit `.offset` bewegen, sonst misst sie neu, springt und zittert. Neue Zeilen gleiten über `watch` und `soften` (nur das Bild, nach dem echten Sprung); die gemeldete Inhaltshöhe ist zuerst nur geschätzt.
+- Lieder erkennt `isSong` (App) genau wie `ChatService.song` (Server). `ChatAudio` spielt im Hintergrund weiter; wer selbst Ton braucht, geht über `AudioSessionGate.settle` oder `activate`, dann macht es Platz.

@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.8.0"
+APP_VERSION = "13.9.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -472,6 +472,7 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS chat_theme (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS speech_settings (id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS chat_tags (record_id TEXT NOT NULL, tag TEXT NOT NULL, user_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(record_id,tag))",
+                "CREATE TABLE IF NOT EXISTS sticker_marks (user_id TEXT NOT NULL, asset_id TEXT NOT NULL, hidden_at TEXT, favorite_at TEXT, PRIMARY KEY(user_id,asset_id))",
                 "CREATE TABLE IF NOT EXISTS avatars (user_id TEXT PRIMARY KEY, image BLOB NOT NULL, stamp TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS avatar_suggestions (target_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, image BLOB NOT NULL, stamp TEXT NOT NULL, created_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS speech_usage (day TEXT PRIMARY KEY, requests INTEGER NOT NULL)",
@@ -1576,13 +1577,13 @@ class NotificationHub:
         # Apple accepts at most 4096 bytes; shorten the text, never the delivery.
         while len(json.dumps(payload, ensure_ascii=False).encode()) > 3900 and len(aps["alert"]["body"]) > 40:
             aps["alert"]["body"] = aps["alert"]["body"][:-1].rstrip("…")[:int(len(aps["alert"]["body"]) * 0.85)] + "…"
-        accepted = False
+        accepted, begun = False, self.app.life.now()
         for device in devices:
             status, reason = apns.deliver(user_id, device["device_token"], device["environment"], payload,
                 topic=apns.topic(device), push_type="alert", expiration=int(time.time()) + (300 if alarm else 86400))
             accepted = accepted or status == "200"
             apns.forget_if_invalid(device, status, reason)
-        if accepted and payload.get("rj_delivered"): self.app.life.pushed(user_id)
+        if accepted and payload.get("rj_delivered"): self.app.life.pushed(user_id, begun)
         if watch: accepted = self.reach_watch(user_id, dict(watch), payload, kind, alarm, accepted) or accepted
         return accepted
 
@@ -4451,7 +4452,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "duet_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4874,7 +4875,8 @@ class CareService:
             user_id = user["id"]; away = self.app.life.offline(user_id); watch = self.app.life.watch(user_id); key = "offline-" + user_id
             with self.app.database.connect() as db: told = db.execute("SELECT 1 FROM care_told WHERE key=?", (key,)).fetchone()
             reachable = bool(watch) and (watch.get("only") or watch.get("online"))
-            if away and not told and not reachable and (utc_now() - parse_iso(away["since"])).total_seconds() >= self.OFFLINE_SECONDS:
+            # A notification needs more than a guess: certain, and the evidence itself is that old.
+            if away and away.get("sure") and not told and not reachable and (utc_now() - parse_iso(away.get("proof") or away["since"])).total_seconds() >= self.OFFLINE_SECONDS:
                 targets = [p for p in self.app.partner_ids(user_id) if self.rules(p)["offline"]]
                 if not targets or not self.once(key): continue
                 since = parse_iso(away["since"]).astimezone(self.app.timezone).strftime("%H:%M"); empty = away.get("reason") == "battery"
@@ -5026,10 +5028,12 @@ class LifeSigns:
     """Tells "has not opened the app for a while" apart from "this iPhone has no connection at all".
 
     iOS lets no app send a steady heartbeat from the background. Silence alone therefore proves nothing.
-    Somebody counts as offline only when something should have come back and did not:
-    a message Apple accepted that the iPhone never confirmed, or silent questions it normally answers."""
-    MESSAGE_SOON = 40       # a delivered notification confirms itself within seconds: first "wohl offline" …
-    MESSAGE_WAIT = 180      # … and after this long it is certain
+    Somebody counts as offline only when a visible message never confirmed itself, because that works with a closed app too.
+    Silent questions are not even passed on to an app that was swiped away. Without an answer they only support other evidence.
+    One missing confirmation can get lost on the way: alone it is "wohl offline" at most, certain it is only after a second one."""
+    MESSAGE_SOON = 90       # one message without a confirmation and an unanswered question: "wohl offline" …
+    MESSAGE_WAIT = 180      # … a second message without one, and it is certain
+    MESSAGE_APART = 60      # two messages in one breath can get lost together
     MESSAGE_SILENCE = 300
     PROBE_AFTER = 480       # quiet for this long: ask once
     PROBE_GAP = 210
@@ -5052,17 +5056,17 @@ class LifeSigns:
             row = rows.get(user["id"])
             stamps = [d for d in (sessions.get(user["id"]), parse_iso(row["seen_at"]) if row else None) if d]
             self.states[user["id"]] = {"seen": max(stamps) if stamps else None, "confirmed": parse_iso(row["confirmed_at"]) if row else None,
-                                       "answered": parse_iso(row["answered_at"]) if row else None, "message": None, "probes": [], "open": False}
+                                       "answered": parse_iso(row["answered_at"]) if row else None, "message": None, "again": None, "probes": [], "open": False}
 
     def state(self, user_id):
-        return self.states.setdefault(user_id, {"seen": None, "confirmed": None, "answered": None, "message": None, "probes": [], "open": False})
+        return self.states.setdefault(user_id, {"seen": None, "confirmed": None, "answered": None, "message": None, "again": None, "probes": [], "open": False})
 
     def seen(self, user_id, *, confirmed=False, answered=False):
         """Every request of an iPhone is a sign of life and ends "offline" at once."""
         now = self.now()
         with self.lock:
             state = self.state(user_id)
-            state["seen"] = now; state["message"] = None; state["probes"] = []
+            state["seen"] = now; state["message"] = state["again"] = None; state["probes"] = []
             if confirmed: state["confirmed"] = now
             if answered: state["answered"] = now
             back = self.shown.pop(user_id, False)
@@ -5110,11 +5114,13 @@ class LifeSigns:
         with self.lock: self.state(user_id)["open"] = mode == "foreground"
         if mode == "foreground": self.tick()
 
-    def pushed(self, user_id):
-        """Apple took a visible message. The first one without an answer counts."""
+    def pushed(self, user_id, begun=None):
+        """Apple took a visible message. The confirmation can be faster than Apple's answer to us: then there is nothing to wait for."""
         with self.lock:
             state = self.state(user_id)
+            if begun and state["seen"] and state["seen"] > begun: return
             if state["message"] is None: state["message"] = self.now()
+            elif state["again"] is None and (self.now() - state["message"]).total_seconds() >= self.MESSAGE_APART: state["again"] = self.now()
 
     def offline(self, user_id):
         """None, or since when and how sure."""
@@ -5125,25 +5131,22 @@ class LifeSigns:
             # A server that was off itself heard nobody. That is not their fault.
             silence = (now - max(seen, self.started)).total_seconds()
             recently = lambda stamp: stamp is not None and (now - stamp).days < 30
-            sure = state["message"] is not None and (now - state["message"]).total_seconds() >= self.MESSAGE_WAIT and silence >= self.MESSAGE_SILENCE and recently(state["confirmed"])
-            soon = state["message"] is not None and min(silence, (now - state["message"]).total_seconds()) >= self.MESSAGE_SOON and recently(state["confirmed"])
-            missed = lambda age: len([p for p in state["probes"] if (now - p).total_seconds() >= age])
-            likely = missed(90) >= 2 and silence >= self.SILENCE and recently(state["answered"])
-            # The app was open and fell silent without saying goodbye: one unanswered question is enough then.
-            likely = likely or state["open"] and missed(self.PROBE_WAIT) >= 1 and silence >= self.OPEN_SILENCE and recently(state["answered"])
-            # The watch does not find it either: two questions, but without the long wait.
-            likely = likely or state.get("apart") and missed(self.PROBE_WAIT) >= 2 and recently(state["answered"])
-            if not sure and not soon and not likely: return None
+            waiting = (now - state["message"]).total_seconds() if state["message"] and recently(state["confirmed"]) else -1
+            sure = waiting >= self.MESSAGE_WAIT and silence >= self.MESSAGE_SILENCE and state["again"] is not None and (now - state["again"]).total_seconds() >= self.MESSAGE_SOON
+            soon = min(waiting, silence) >= self.MESSAGE_SOON
+            missed = any((now - p).total_seconds() >= self.PROBE_WAIT for p in state["probes"]) and recently(state["answered"])
+            proof = state["message"]
+            if not sure and not soon: return None
         presence = self.presence(user_id)
-        if (presence.get("permissions") or {}).get("notifications") is False: sure = soon = False
+        if (presence.get("permissions") or {}).get("notifications") is False: return None
+        level, empty = presence.get("battery_level"), False
+        if isinstance(level, (int, float)) and level <= 5 and presence.get("battery_state") not in {"charging", "full"}: empty = True
         # In Low Power Mode iOS holds silent questions back.
-        if not sure and not soon and (not likely or presence.get("low_power_mode") is True): return None
+        if not sure and not empty and (not missed or presence.get("low_power_mode") is True): return None
         with self.lock:
             if self.state(user_id)["seen"] != seen: return None
             self.shown[user_id] = True
-        level, empty = presence.get("battery_level"), False
-        if isinstance(level, (int, float)) and level <= 5 and presence.get("battery_state") not in {"charging", "full"}: empty = True
-        return {"since": iso(seen), "sure": sure} | ({"reason": "battery"} if empty else {})
+        return {"since": iso(seen), "sure": sure, "proof": iso(proof)} | ({"reason": "battery"} if empty else {})
 
     def presence(self, user_id):
         with self.app.database.connect() as db: row = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone()
@@ -5166,7 +5169,8 @@ class LifeSigns:
                 rested = state["answered"] is None or (now - state["answered"]).total_seconds() >= (self.PROBE_REST if watched else 2700)
                 gap = (now - state["probes"][-1]).total_seconds() if state["probes"] else 1e9
                 # An open app that falls silent, or a watch that misses its iPhone: worth a question right away.
-                urgent = silence >= self.OPEN_SILENCE and len(state["probes"]) < 3 and (state["open"] and gap >= self.APART_GAP or state.get("apart") and rested and gap >= self.APART_GAP)
+                unheard = state["message"] is not None and (now - state["message"]).total_seconds() >= 20 and gap >= self.APART_GAP
+                urgent = silence >= self.OPEN_SILENCE and len(state["probes"]) < 3 and (unheard or state["open"] and gap >= self.APART_GAP or state.get("apart") and rested and gap >= self.APART_GAP)
                 if not urgent and (silence < self.PROBE_AFTER or not rested or gap < (120 if silence > 2700 else self.PROBE_GAP)): continue
             self.probe(user_id)
 
@@ -5367,6 +5371,9 @@ class SpeechService:
         """New voice messages get their words by themselves, after the message itself has long arrived."""
         try:
             if not self.recordings(payload) or not self.key(): return
+            # Songs stay songs. Their words are only written when somebody asks for it.
+            sounds = [i for i in payload.get("attachments") or [] if i.get("kind") == "audio"]
+            if sounds and all(self.app.chat.song(i) for i in sounds): return
             if self.automatic(self.row()): self.queue.put_nowait(record_id)
         except queue.Full: pass
         except Exception: self.app.logger.exception("Abschrift konnte nicht vorgemerkt werden")
@@ -5443,6 +5450,8 @@ class ChatService:
         self.app = app
         self.condition = threading.Condition()
         self.typing: dict[str, tuple[float, str]] = {}
+        # Which song somebody is playing in the chat right now. Only ever in memory, never kept.
+        self.hearing: dict[str, dict[str, Any]] = {}
         self.widget_timer: threading.Timer | None = None
         self.widget_time = -1000.0
         self.version = 0
@@ -5555,7 +5564,7 @@ class ChatService:
         partner = next(iter(self.app.partner_ids(user_id)), None)
         until, kind = self.typing.get(partner, (0, "text"))
         theme = db.execute("SELECT * FROM chat_theme WHERE id=1").fetchone()
-        value = {"typing": kind if until > time.monotonic() else None,
+        value = {"typing": kind if until > time.monotonic() else None, "hearing": self.heard_now(partner),
                  "theme": json.loads(theme["payload"]) | {"changed_by": theme["user_id"], "changed_at": theme["updated_at"]} if theme else None,
                  "pinned": [r[0] for r in db.execute("SELECT p.record_id FROM chat_pins p JOIN records r ON r.id=p.record_id WHERE r.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50")]}
         # Part of what a waiting chat reacts to: going offline and coming back appear at once.
@@ -5830,13 +5839,24 @@ class ChatService:
         self.widgets()
         return {"message": result, "server_time": now}
 
+    SONG_ENDINGS = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".aif", ".aiff", ".aifc", ".caf", ".m4b", ".mp4a", ".alac", ".ac3", ".amr", ".mp2", ".au")
+
+    @staticmethod
+    def song(item):
+        """A sound file with a name of its own instead of a spoken message."""
+        name = str(item.get("name") or "").lower()
+        if item.get("waveform") or name.startswith("sprachnachricht"): return False
+        if item.get("kind") == "audio": return bool(name)
+        return item.get("kind") == "file" and (str(item.get("mime") or "").startswith("audio/") or name.endswith(ChatService.SONG_ENDINGS))
+
     @staticmethod
     def summary(payload):
         """What a notification and an older app say about a message without words."""
         text = (payload.get("text") or "").strip()
         if payload.get("effect") == "ink": return "Nachricht mit Geheimtinte 🤫"
-        items = payload.get("attachments") or []
-        parts = []
+        songs = [i for i in payload.get("attachments") or [] if ChatService.song(i)]
+        items = [i for i in payload.get("attachments") or [] if i not in songs]
+        parts = ["🎵 " + Path(i.get("name") or "Lied").stem for i in songs]
         for kind, one, many in (("image", "📷 Foto", "📷 {} Fotos"), ("live", "📷 Live Photo", "📷 {} Live Photos"), ("video", "🎬 Video", "🎬 {} Videos"), ("gif", "GIF", "{} GIFs"), ("sticker", "Sticker", "{} Sticker"), ("audio", "🎙️ Sprachnachricht", "🎙️ {} Sprachnachrichten")):
             count = sum(1 for i in items if i["kind"] == kind)
             if count: parts.append(one if count == 1 else many.format(count))
@@ -6006,6 +6026,73 @@ class ChatService:
             if watch: self.app.apns.badge(user_id, self.unread(user_id))   # the iPhone in the pocket does not know yet
         return {"read": len(rows)}
 
+    HEARING_SECONDS = 40
+
+    def heard_now(self, user_id):
+        now = self.hearing.get(user_id)
+        if not now: return None
+        value, clock = now["value"], time.monotonic()
+        # Over by itself: the iPhone fell silent, or the song has been over for a moment.
+        if clock > now["until"] or (value["playing"] and value["position"] + (clock - now["since"]) > value["duration"] + 4): return None
+        return value
+
+    def set_hearing(self, user_id, body):
+        """Start, pause, jump and end of a song. In between a sign of life every few seconds, which nobody is woken for."""
+        if body.get("active") is False:
+            if self.hearing.pop(user_id, None): self.wake()
+            return {}
+        record_id, asset_id = self.identifier(body.get("id")), safe_text(body.get("asset_id", ""), 64, allow_empty=False)
+        numbers = {}
+        for key, top in (("position", 86400), ("duration", 86400)):
+            value = body.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= top: raise APIError(400, "invalid_position", "Die Angabe ist ungültig.")
+            numbers[key] = round(float(value), 1)
+        with self.app.database.connect() as db:
+            row = self.existing(db, record_id)
+            if asset_id not in json.loads(row["payload"]).get("asset_ids", []): raise APIError(404, "message_missing", "Diese Nachricht gibt es nicht mehr.")
+        clock, old = time.monotonic(), self.hearing.get(user_id)
+        value = {"record_id": record_id, "asset_id": asset_id, "title": safe_text(body.get("title") or "", 200), "artist": safe_text(body.get("artist") or "", 200), "playing": body.get("playing") is not False, **numbers}
+        if old and clock <= old["until"]:
+            before = old["value"]
+            expected = before["position"] + (clock - old["since"] if before["playing"] else 0)
+            if all(before[k] == value[k] for k in ("record_id", "asset_id", "title", "artist", "playing", "duration")) and abs(expected - value["position"]) < 2:
+                old["until"] = clock + self.HEARING_SECONDS; return {}
+        self.hearing[user_id] = {"value": value | {"at": iso_now()}, "since": clock, "until": clock + self.HEARING_SECONDS}
+        self.wake(); return {}
+
+    # The stickers of both. Putting one away only concerns one's own collection, the messages stay as they are.
+
+    def stickers(self, user_id):
+        found = {}
+        with self.app.database.connect() as db:
+            marks = {r["asset_id"]: r for r in db.execute("SELECT * FROM sticker_marks WHERE user_id=?", (user_id,))}
+            for row in db.execute("SELECT id,owner_id,created_at,payload FROM records WHERE kind='chat' AND deleted_at IS NULL AND instr(payload,'\"sticker\"')>0 ORDER BY created_at,id"):
+                for item in json.loads(row["payload"]).get("attachments") or []:
+                    if item.get("kind") != "sticker": continue
+                    key = item["asset_id"]
+                    entry = found.setdefault(key, {"attachment": item, "record_id": row["id"], "owner_id": row["owner_id"], "created_at": row["created_at"], "used": 0, "used_by_me": None})
+                    entry["used"] += 1; entry["last_used"] = row["created_at"]
+                    if row["owner_id"] == user_id: entry["used_by_me"] = row["created_at"]
+        for key, entry in found.items():
+            mark = marks.get(key); entry["hidden"], entry["favorite"] = bool(mark and mark["hidden_at"]), bool(mark and mark["favorite_at"])
+        return {"stickers": sorted(found.values(), key=lambda e: (e["last_used"], e["attachment"]["asset_id"]), reverse=True)}
+
+    def mark_stickers(self, user_id, body):
+        ids, action = body.get("asset_ids"), body.get("action")
+        if not isinstance(ids, list) or not 0 < len(ids) <= 500: raise APIError(400, "invalid_stickers", "Kein Sticker ausgewählt.")
+        ids = [safe_text(i, 64, allow_empty=False) for i in ids]
+        change = {"hide": "hidden_at=?,favorite_at=NULL", "show": "hidden_at=NULL", "favorite": "favorite_at=?,hidden_at=NULL", "unfavorite": "favorite_at=NULL"}.get(action) if isinstance(action, str) else None
+        if not change: raise APIError(400, "invalid_action", "Das kennt der Server noch nicht.")
+        known = {e["attachment"]["asset_id"] for e in self.stickers(user_id)["stickers"]}
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for key in ids:
+                if key not in known: continue
+                db.execute("INSERT OR IGNORE INTO sticker_marks(user_id,asset_id) VALUES(?,?)", (user_id, key))
+                db.execute(f"UPDATE sticker_marks SET {change} WHERE user_id=? AND asset_id=?", (*((iso_now(),) if "?" in change else ()), user_id, key))
+            db.execute("COMMIT")
+        return self.stickers(user_id)
+
     TYPING_KINDS = ("audio", "send_photo", "send_video", "send_pdf", "send_file", "send_audio")
 
     def set_typing(self, user_id, body):
@@ -6076,6 +6163,7 @@ class ChatService:
         if parts == ["v1", "chat", "search"]: return self.search(query)
         if parts == ["v1", "chat", "shared"]: return self.shared(query)
         if parts == ["v1", "chat", "tags"]: return self.tags(query)
+        if parts == ["v1", "chat", "stickers"]: return self.stickers(user_id)
         if len(parts) == 5 and parts[2] == "messages" and parts[4] == "poster":
             with self.app.database.connect() as db: poster = json.loads(self.existing(db, parts[3])["payload"]).get("poster_base64")
             if not poster: raise APIError(404, "no_preview", "Keine Vorschau vorhanden.")
@@ -6087,6 +6175,8 @@ class ChatService:
         if parts == ["v1", "chat", "read"]: return self.read(user_id, body, handler.from_watch)
         if parts == ["v1", "chat", "heard"]: return self.listened(user_id, body)
         if parts == ["v1", "chat", "typing"]: self.set_typing(user_id, body); return {}
+        if parts == ["v1", "chat", "hearing"]: return self.set_hearing(user_id, body)
+        if parts == ["v1", "chat", "stickers"]: return self.mark_stickers(user_id, body)
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
         if parts[:3] == ["v1", "chat", "scheduled"]: return self.app.plans.post(handler, user_id, parts, body)
         if parts[:3] == ["v1", "chat", "surprises"]: return self.app.surprises.post(user_id, parts, body)
@@ -8049,7 +8139,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         self.send_json(200 if ok else 502, {"code": 200 if ok else 502, "message": "success" if ok else "Bark delivery failed; check server push status"}); return True
 
 
-    QUIET_PATHS = ("/v1/radio", "/v1/cinema", "/v1/chat/typing", "/v1/live-activities", "/v1/nearby", "/v1/auth", "/v1/speech", "/v1/devices", "/v1/live-location", "/bark")
+    QUIET_PATHS = ("/v1/radio", "/v1/cinema", "/v1/chat/typing", "/v1/chat/hearing", "/v1/chat/stickers", "/v1/live-activities", "/v1/nearby", "/v1/auth", "/v1/speech", "/v1/devices", "/v1/live-location", "/bark")
 
     def told(self) -> None:
         """Whatever this request changed: the waiting chats look at once. One place, so nothing can be forgotten."""

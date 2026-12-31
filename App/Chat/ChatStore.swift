@@ -16,12 +16,13 @@ struct ChatPage: Decodable {
     var pinned: [String]?
     var state: String?
     var unread: Int?
+    var hearing: ChatHearing?
     var offline: PresencePayload.Offline?
     var supers: [ChatSuper]?
     var live: ChatLiveParts?
     var liveMarks: [String: String]?
     enum CodingKeys: String, CodingKey {
-        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers, live
+        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers, live, hearing
         case liveMarks = "live_marks"
         case hasOlder = "has_older", hasNewer = "has_newer", serverTime = "server_time"
     }
@@ -69,6 +70,8 @@ struct ChatRow: Identifiable, Equatable {
     private(set) var loading = false
     private(set) var online = true
     private(set) var typing: String?
+    /// The song the other one is playing in the chat right now.
+    private(set) var hearing: ChatHearing?
     private(set) var theme = ChatTheme()
     private(set) var pinned: [String] = []
     private(set) var unread = 0
@@ -119,8 +122,10 @@ struct ChatRow: Identifiable, Equatable {
     /// The conversation shows only its end. What lies before this message is already here, but costs nothing until somebody scrolls there.
     @ObservationIgnored private var from: String?
     /// There is more on the server than what is loaded.
-    @ObservationIgnored private var olderOnServer = false
+    @ObservationIgnored private(set) var olderOnServer = false
     static let shownAtOnce = 60
+    /// How many older messages wait next to the screen, and appear together once the list rests.
+    static let ahead = 120
     /// Older servers only: words on their way, and the row a sent message keeps so that it does not blink.
     @ObservationIgnored private var underway: [ChatMessage] = []
     @ObservationIgnored private var shownAs: [String: String] = [:]
@@ -181,7 +186,7 @@ struct ChatRow: Identifiable, Equatable {
     func reloadPreferences() { hiddenEvents = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenKey) ?? []); rebuild() }
     /// A page that shows "schreibt …" listens along without counting as reading.
     func watch(_ app: AppState) { attach(app); onlookers += 1; if scope != "preview" { decide() } }
-    func unwatch() { onlookers = max(0, onlookers - 1); if watchers + onlookers == 0 { loop?.cancel(); loop = nil; typing = nil } }
+    func unwatch() { onlookers = max(0, onlookers - 1); if watchers + onlookers == 0 { loop?.cancel(); loop = nil; typing = nil; hearing = nil } }
 
     // MARK: Lifecycle
 
@@ -209,10 +214,10 @@ struct ChatRow: Identifiable, Equatable {
     }
     private func reset() {
         generation += 1
-        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset(); DuetCenter.shared.reset()
+        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; hearing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset(); DuetCenter.shared.reset()
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
-    func signOut() { reset(); badge = nil; AppBadge.set(0); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
+    func signOut() { ChatAudio.shared.stop(); reset(); badge = nil; AppBadge.set(0); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
 
     func appear(_ app: AppState) {
         attach(app); watchers += 1
@@ -232,7 +237,7 @@ struct ChatRow: Identifiable, Equatable {
     func disappear() {
         watchers = max(0, watchers - 1)
         guard watchers == 0 else { return }
-        if onlookers == 0 { loop?.cancel(); loop = nil; typing = nil }
+        if onlookers == 0 { loop?.cancel(); loop = nil; typing = nil; hearing = nil }
         stopTyping()
         if hasNewer { Task { await showNewest() } }
     }
@@ -258,7 +263,7 @@ struct ChatRow: Identifiable, Equatable {
                 failures += 1
                 // The first failure is often only an old connection that iOS closed meanwhile. The next try follows at once.
                 if failures > 1 { online = false; app?.lineBroke() }
-                loading = false; typing = nil
+                loading = false; typing = nil; if failures > 2 { hearing = nil }
                 try? await Task.sleep(for: .seconds(failures == 1 ? 0.2 : min(12, 1.5 * Double(failures - 1))))
             }
         }
@@ -283,6 +288,7 @@ struct ChatRow: Identifiable, Equatable {
         let changed = position && page.seq != seq || !page.messages.isEmpty || page.events?.isEmpty == false || page.replies?.isEmpty == false || page.pinned.map { $0 != pinned } ?? false
         if let date = ChatClock.date(page.serverTime) { clockOffset = date.timeIntervalSinceNow }
         lastAnswer = .now
+        if hearing != page.hearing { withAnimation(.smooth(duration: 0.35)) { hearing = page.hearing } }
         if let live = page.live, let fresh = page.liveMarks { adopt(live, fresh) }
         for message in page.replies ?? [] { quoted[message.id] = message }
         take(page.events); app?.partnerOffline(page.offline)
@@ -331,21 +337,27 @@ struct ChatRow: Identifiable, Equatable {
 
     // MARK: Pages
 
-    func loadOlder() async {
-        guard hasOlder, !paging else { return }
-        // First what is here already: at once and without the network.
-        if let start = from.flatMap({ id in messages.firstIndex { $0.id == id } }), start > 0 {
-            let next = max(0, start - 50); from = next == 0 ? nil : messages[next].id; rebuild(); return
-        }
-        guard olderOnServer, !legacy, let app, let first = messages.first else { return }
+    /// How many older messages are loaded but not on the screen yet.
+    var olderHere: Int { from.flatMap { id in messages.firstIndex { $0.id == id } } ?? 0 }
+    /// Puts older messages on the screen. Only while the list rests, see `fillUp`.
+    func showOlder() {
+        let next = max(0, olderHere - Self.ahead)
+        from = next == 0 ? nil : messages[next].id; rebuild()
+    }
+    /// Gets one more page from the server without changing what is on the screen. False without an answer.
+    func fetchOlder() async -> Bool {
+        guard !paging, olderOnServer, !legacy, let app, let first = messages.first else { return false }
         paging = true; defer { paging = false }
         let run = generation
-        guard let page = try? await app.api.chat("", asking(["before": first.id, "limit": "50"]), as: ChatPage.self), run == generation, messages.first?.id == first.id else { return }
+        guard let page = try? await app.api.chat("", asking(["before": first.id, "limit": "50"]), as: ChatPage.self), run == generation, messages.first?.id == first.id else { return false }
         for message in page.replies ?? [] { quoted[message.id] = message }
         take(page.events)
-        let known = Set(messages.map(\.id))
-        messages = page.messages.filter { !known.contains($0.id) } + messages
-        olderOnServer = page.hasOlder ?? false; rebuild()
+        let known = Set(messages.map(\.id)), older = page.messages.filter { !known.contains($0.id) }
+        if from == nil, !older.isEmpty { from = first.id }
+        messages = older + messages
+        olderOnServer = page.hasOlder ?? false
+        if older.isEmpty { rebuild() }
+        return !older.isEmpty || !olderOnServer
     }
     func loadNewer() async {
         guard hasNewer, !paging, let app, let last = messages.last else { return }

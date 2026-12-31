@@ -301,6 +301,7 @@ struct ChatBubbleContent: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     switch item.kind {
                     case .sticker: ChatSticker(item: item, message: message)
+                    case _ where item.isSong: ChatSongCard(item: item, message: message, mine: mine, ink: ink).padding(.horizontal, 11).padding(.vertical, 10).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty && index == items.count - 1, painted: paint != nil) }
                     case .audio: VStack(alignment: .leading, spacing: 0) { ChatVoiceBubble(item: item, message: message, mine: mine, ink: ink, row: row.outgoing == nil && item.assetID == items.first(where: { $0.kind == .audio })?.assetID); if row.outgoing == nil, item.assetID == items.first(where: { $0.kind == .audio })?.assetID { ChatTranscript(message: message, ink: ink) } }.padding(.horizontal, 11).padding(.vertical, 8).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty, painted: paint != nil) }
                     case .file: Button { actions.open(message, index) } label: { ChatFileLabel(item: item, ink: ink) }.buttonStyle(.plain).padding(.horizontal, 11).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty && index == items.count - 1, painted: paint != nil) }
                     default: EmptyView()
@@ -546,67 +547,6 @@ private struct ChatLinkCard: View {
 
 // MARK: Voice
 
-@MainActor @Observable final class ChatAudio: NSObject, AVAudioPlayerDelegate {
-    static let shared = ChatAudio()
-    private(set) var playing: String?
-    private(set) var position = 0.0
-    private(set) var loading: String?
-    var speed: Float = 1 { didSet { player?.rate = speed } }
-    @ObservationIgnored private var player: AVAudioPlayer?
-    @ObservationIgnored private var clock: Task<Void, Never>?
-    func toggle(_ item: ChatAttachment, of message: ChatMessage, api: APIClient) async {
-        if playing == item.assetID, let player { if player.isPlaying { player.pause(); clock?.cancel(); playing = nil; listened() } else { player.play() }; return }
-        if let player, loaded == item.assetID { try? activate(); player.play(); playing = loaded; tick(); return }
-        await start(item, of: message, api: api)
-    }
-    private func start(_ item: ChatAttachment, of message: ChatMessage, api: APIClient, following: String? = nil) async {
-        loading = item.assetID; defer { if loading == item.assetID { loading = nil } }
-        do {
-            let file = try await ChatMedia.shared.file(item, api: api)
-            // Somebody chose something else, or stopped, while the next one was loading.
-            if let following, loaded != following || playing != following || loading != item.assetID { return }
-            stop(keepSession: following != nil); try activate()
-            let next = try AVAudioPlayer(contentsOf: file); next.delegate = self; next.enableRate = true; next.volume = Float(0.15 + 0.85 * (message.payload.urgency ?? 1)); next.rate = speed; next.play()
-            player = next; loaded = item.assetID; playing = item.assetID; tick()
-            UserDefaults.standard.set(true, forKey: "rjlove.opened." + message.id)
-            current = (item.assetID, message.id, api)
-            if let (item, _) = Self.following(item.assetID, in: message.id, of: ChatStore.shared.messages) { Task { _ = try? await ChatMedia.shared.file(item, api: api) } }
-        } catch {
-            if let following { if loaded == following { stop() }; return }
-            ChatStore.shared.error = "Abspielen nicht möglich: " + error.localizedDescription }
-    }
-    private(set) var loaded: String?
-    @ObservationIgnored private var current: (asset: String, message: String, api: APIClient)?
-    nonisolated static let skipKey = "rjlove.voice-skip-text"
-    private static let skipLimit = 5
-    /// Voice messages sent one after the other play one after the other. Anything else in between ends the row,
-    /// unless this person lets a few written messages pass.
-    static func following(_ asset: String, in message: String, of messages: [ChatMessage], skipping: Bool = UserDefaults.standard.bool(forKey: skipKey)) -> (ChatAttachment, ChatMessage)? {
-        guard let index = messages.firstIndex(where: { $0.id == message }) else { return nil }
-        let voices = { (message: ChatMessage) in message.payload.items.filter { $0.kind == .audio && !$0.assetID.isEmpty } }
-        let own = voices(messages[index])
-        if let place = own.firstIndex(where: { $0.assetID == asset }), place + 1 < own.count { return (own[place + 1], messages[index]) }
-        var written = 0
-        for next in messages[(index + 1)...] where !next.deleted {
-            if let voice = voices(next).first { return (voice, next) }
-            written += 1
-            guard skipping, next.payload.items.isEmpty, written <= skipLimit else { return nil }
-        }
-        return nil
-    }
-    /// The other one sees how far this was heard.
-    private func listened(whole: Bool = false) { if let player, let current { VoiceEars.stopped(current.asset, of: current.message, duration: player.duration, whole: whole) } }
-    private func finished() {
-        listened(whole: true)
-        guard let current, loaded == current.asset, let (item, message) = Self.following(current.asset, in: current.message, of: ChatStore.shared.messages) else { stop(); return }
-        Task { await start(item, of: message, api: current.api, following: current.asset) }
-    }
-    private func activate() throws { VoiceNoteService.shared.stop(); MomentVideoAudio.shared.stop(); EveningPlaylistService.shared.stop(); let session = AVAudioSession.sharedInstance(); try session.setCategory(.playback, mode: .spokenAudio); AudioSessionGate.settle(); try session.setActive(true) }
-    func seek(_ fraction: Double) { if let player { player.currentTime = player.duration * fraction; position = fraction } }
-    func stop(keepSession: Bool = false) { clock?.cancel(); if player?.isPlaying == true { listened() }; player?.stop(); player = nil; current = nil; if loaded != nil, !keepSession { AudioSessionGate.release() }; playing = nil; loaded = nil; position = 0 }
-    private func tick() { clock?.cancel(); clock = Task { while !Task.isCancelled, let player { position = player.duration > 0 ? player.currentTime / player.duration : 0; if player.isPlaying, let loaded { VoiceEars.playing(loaded, at: position, of: player.duration) }; try? await Task.sleep(for: .milliseconds(50)) } } }
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { Task { @MainActor in if flag { self.finished() } else { self.stop() } } }
-}
 struct ChatVoiceBubble: View {
     let item: ChatAttachment
     let message: ChatMessage

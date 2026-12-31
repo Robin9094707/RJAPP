@@ -148,7 +148,7 @@ struct ChatComposer: View {
                         ZStack {
                             if draft.kind == .sticker, let image = UIImage(contentsOfFile: draft.file.path) { Image(uiImage: image).resizable().scaledToFit().frame(width: 92, height: 92) }
                             else if let image = draft.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: image).resizable().scaledToFill().frame(width: 92 * min(1.5, max(0.7, (draft.width ?? 1) / max(1, draft.height ?? 1))), height: 92).clipped() }
-                            else { VStack(spacing: 6) { Image(systemName: draft.kind == .audio ? "waveform" : "doc.fill").font(.title2); Text(draft.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center) }.padding(7).frame(width: 104, height: 92).background(.quaternary) }
+                            else { VStack(spacing: 6) { Image(systemName: draft.kind == .audio ? (draft.waveform == nil ? "music.note" : "waveform") : "doc.fill").font(.title2); Text(draft.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center) }.padding(7).frame(width: 104, height: 92).background(.quaternary) }
                             if draft.kind == .video { Image(systemName: "play.fill").foregroundStyle(.white).padding(9).background(.black.opacity(0.4), in: Circle()) }
                         }.clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                             .overlay(alignment: .bottomLeading) { if draft.kind == .image || draft.kind == .live { Image(systemName: "crop").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.55), in: Circle()).padding(5).allowsHitTesting(false) } }

@@ -61,16 +61,17 @@ extension APIClient {
         Task {
             try? await Task.sleep(for: .milliseconds(250))
             let voice = VoiceNoteService.shared
-            guard mine == turn, !RadioService.shared.ownsSession, !recording, !voice.playing else { return }
+            guard mine == turn, !RadioService.shared.ownsSession, !recording, !voice.playing, !ChatAudio.shared.sounding else { return }
             await withCheckedContinuation { done in queue.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation); done.resume() } }
             if mine == turn { RadioService.shared.standBy() }
         }
     }
     /// Before anyone switches the session on: a pending release is dropped, a running one finished.
-    static func settle() { turn += 1; queue.sync {} }
+    /// What plays from the chat makes room for everything else that wants to be heard.
+    static func settle() { ChatAudio.shared.makeRoom(); turn += 1; queue.sync {} }
     /// Prepares sound away from the screen.
     static func prepare<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-        turn += 1
+        ChatAudio.shared.makeRoom(); turn += 1
         return try await withCheckedThrowingContinuation { done in queue.async { done.resume(with: Result(catching: work)) } }
     }
 }
@@ -152,7 +153,7 @@ extension APIClient {
     }
     /// The category must be ready before iOS opens the microphone or the speaker for a channel; the default allows no recording.
     func standBy() {
-        guard enabled, !ownsSession, !AudioSessionGate.recording, !EveningPlaylistService.shared.active else { return }
+        guard enabled, !ownsSession, !AudioSessionGate.recording, !EveningPlaylistService.shared.active, !ChatAudio.shared.sounding else { return }
         configureSession()
     }
     private func log(_ message: String) { DebugLogger.shared.log(message, category: "Funk") }

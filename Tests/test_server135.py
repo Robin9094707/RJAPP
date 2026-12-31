@@ -21,19 +21,18 @@ class SignsTests(unittest.TestCase):
     def last(self): return self.call('/v1/chat', 0)['messages'][-1]
     def paired(self): self.call('/v1/presence/watch', 1, 'POST', {'apart': False})
 
-    def test_an_open_app_that_falls_silent_is_noticed_within_two_minutes(self):
+    def test_an_open_app_that_falls_silent_is_asked_but_may_just_have_been_closed(self):
         self.begin(); self.call('/v1/activity', 1, 'POST', {'mode': 'foreground'})
         self.later(30); self.look(); self.assertEqual(self.probes(), [])
         self.later(25); self.look(); self.assertEqual(len(self.probes()), 1); self.assertIsNone(self.away())
-        self.later(45); self.look(); self.assertFalse(self.away()['sure'])
-        self.app.life.seen(self.b, answered=True); self.assertIsNone(self.away())
+        for _ in range(5): self.later(300); self.look(); self.assertIsNone(self.away())
 
     def test_a_closed_app_may_be_silent(self):
         self.begin(); self.call('/v1/activity', 1, 'POST', {'mode': 'foreground'}); self.call('/v1/activity', 1, 'POST', {'mode': 'background'})
         self.later(300); self.look(); self.assertEqual(self.probes(), []); self.assertIsNone(self.away())
 
     def test_the_watch_never_speaks_for_the_iphone(self):
-        self.begin(); self.paired(); self.later(10); self.app.life.pushed(self.b); self.later(50)
+        self.begin(); self.paired(); self.later(10); self.app.life.pushed(self.b); self.later(70); self.app.life.pushed(self.b); self.later(300)
         self.assertTrue(self.away()); self.wrist('/v1/chat?after=1', 'cellular')
         self.assertTrue(self.away())
         watch = self.partner()['watch']; self.assertEqual((watch['online'], watch['network'], watch['only']), (True, 'cellular', True))
@@ -47,7 +46,7 @@ class SignsTests(unittest.TestCase):
     def test_a_watch_that_misses_its_iphone_makes_the_server_ask(self):
         self.begin(); self.later(1300); self.app.life.seen(self.b); self.call('/v1/presence/watch', 1, 'POST', {'apart': True})
         for _ in range(4): self.later(65); self.look()
-        self.assertGreaterEqual(len(self.probes()), 2); self.assertTrue(self.away())
+        self.assertGreaterEqual(len(self.probes()), 2); self.assertIsNone(self.away())
 
     def test_where_a_message_arrived(self):
         self.begin(); self.say(0, 'Hallo'); self.assertNotIn('delivered_on', self.last())
@@ -58,7 +57,7 @@ class SignsTests(unittest.TestCase):
     def test_the_wrist_confirms_for_itself_and_a_live_activity_for_nobody(self):
         self.begin(); self.app.life.pushed(self.b); self.say(0, 'Hallo'); key = self.last()['id']
         self.app.bootstrap(self.b, watch=None); self.assertNotIn('delivered_at', self.last())
-        self.later(50)
+        self.later(70); self.app.life.pushed(self.b); self.later(300)
         urllib.request.urlopen(urllib.request.Request(self.base + self.app.widget_path(self.b)[self.app.widget_path(self.b).index('/widget/'):] + '/delivered/' + key + '?device=watch', b'{}', {'Content-Type': 'application/json'}), timeout=10).close()
         self.assertEqual(list(self.last()['delivered_on']), ['watch']); self.assertTrue(self.away())
 

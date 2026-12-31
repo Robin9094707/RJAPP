@@ -96,36 +96,138 @@ struct ChatPlacePicker: View {
     }
 }
 
+/// One sticker of the collection. Both share the stickers, but everyone keeps order in their own collection.
+struct StickerEntry: Decodable, Identifiable, Equatable {
+    let attachment: ChatAttachment
+    let recordID: String, ownerID: String, createdAt: String
+    var used = 1
+    var hidden = false, favorite = false
+    var id: String { attachment.assetID }
+    enum CodingKeys: String, CodingKey { case attachment, used, hidden, favorite; case recordID = "record_id", ownerID = "owner_id", createdAt = "created_at" }
+    var message: ChatMessage { var payload = ChatPayload(); payload.attachments = [attachment]; return ChatMessage(id: recordID, ownerID: ownerID, date: ChatClock.date(createdAt) ?? .now, payload: payload) }
+}
+struct StickerList: Decodable { let stickers: [StickerEntry] }
+
 /// Your own stickers: cut out of a photo by the iPhone, kept for both on the server.
 struct ChatStickerSheet: View {
     let send: (ChatPayload, [ChatDraft]) -> Void
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var known: [(ChatAttachment, ChatMessage)] = []
+    @State private var all: [StickerEntry] = []
+    @State private var loading = true
     @State private var choosing = false
     @State private var cutting = false
     @State private var fresh: ChatDraft?
     @State private var note: String?
+    @State private var picking = false
+    @State private var picked: Set<String> = []
+    @State private var asking: [StickerEntry] = []
+    @State private var showHidden = false
+    /// Older servers only list the stickers.
+    private var tidy: Bool { app.features?.stickersEnabled == true }
+    private var shown: [StickerEntry] { all.filter { !$0.hidden } }
+    private var favorites: [StickerEntry] { shown.filter(\.favorite) }
+    private var others: [StickerEntry] { shown.filter { !$0.favorite } }
+    private var gone: [StickerEntry] { all.filter(\.hidden) }
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    if cutting { ProgressView("Motiv wird ausgeschnitten …").padding(40) }
-                    else if let fresh, let image = UIImage(contentsOfFile: fresh.file.path) {
-                        VStack(spacing: 14) { Image(uiImage: image).resizable().scaledToFit().frame(height: 190).shadow(radius: 6); Button { send(ChatPayload(), [fresh]); dismiss() } label: { Text("Sticker senden").frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large) }.padding(.horizontal)
-                    }
-                    Button { choosing = true } label: { Label("Neuer Sticker aus einem Foto", systemImage: "person.and.background.dotted").frame(maxWidth: .infinity) }.buttonStyle(.glass).controlSize(.large).padding(.horizontal)
-                    if let note { Text(note).font(.footnote).foregroundStyle(.orange).padding(.horizontal) }
-                    if !known.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 14)], spacing: 14) {
-                            ForEach(known, id: \.0.assetID) { item, message in Button { var payload = ChatPayload(); payload.attachments = [item]; send(payload, []); dismiss() } label: { ChatGIF(item: item, message: message, fit: true).frame(height: 84) }.buttonStyle(.lovePress).accessibilityLabel("Sticker senden") }
-                        }.padding(.horizontal)
-                    } else { ContentUnavailableView("Noch keine Sticker", systemImage: "face.smiling.inverse", description: Text("Schneide euch aus einem Foto aus. Sticker, Memoji und Genmoji aus der Emoji-Tastatur gehen auch direkt im Textfeld.")) }
-                }.padding(.vertical, 20)
-            }.navigationTitle("Sticker").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
+            ScrollView { content.padding(.vertical, 20) }
+                .navigationTitle(picking ? (picked.isEmpty ? "Auswählen" : "\(picked.count) ausgewählt") : "Sticker").navigationBarTitleDisplayMode(.inline)
+                .toolbar { bar }
+                .safeAreaInset(edge: .bottom) { if picking { tools } }
                 .sheet(isPresented: $choosing) { ChatPhotoPicker(limit: 1) { results in choosing = false; if let first = results.first { Task { await cut(first) } } }.ignoresSafeArea() }
-                .task { if let page = try? await app.api.chat("/shared", ["kind": "stickers"], as: ChatFindings.self) { var seen = Set<String>(); known = page.messages.flatMap { message in message.payload.items.filter { $0.kind == .sticker }.map { ($0, message) } }.filter { seen.insert($0.0.assetID).inserted } } }
+                .alert(asking.count == 1 ? "Sticker löschen?" : "\(asking.count) Sticker löschen?", isPresented: Binding(get: { !asking.isEmpty }, set: { if !$0 { asking = [] } }), presenting: asking) { list in
+                    Button("Löschen", role: .destructive) { mark(list.map(\.id), "hide"); withAnimation { picking = false; picked = [] } }
+                    Button("Abbrechen", role: .cancel) {}
+                } message: { _ in Text("Weg aus deiner Sammlung. Im Chat bleibt alles, wie es ist, und du kannst Sticker unten wiederherstellen.") }
+                .task { await load() }
         }.presentationDetents([.medium, .large])
+    }
+    @ViewBuilder private var content: some View {
+        VStack(spacing: 20) {
+            if !picking {
+                if cutting { ProgressView("Motiv wird ausgeschnitten …").padding(40) }
+                else if let fresh, let image = UIImage(contentsOfFile: fresh.file.path) {
+                    VStack(spacing: 14) { Image(uiImage: image).resizable().scaledToFit().frame(height: 190).shadow(radius: 6); Button { send(ChatPayload(), [fresh]); dismiss() } label: { Text("Sticker senden").frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large) }.padding(.horizontal)
+                }
+                Button { choosing = true } label: { Label("Neuer Sticker aus einem Foto", systemImage: "person.and.background.dotted").frame(maxWidth: .infinity) }.buttonStyle(.glass).controlSize(.large).padding(.horizontal)
+            }
+            if let note { Text(note).font(.footnote).foregroundStyle(.orange).padding(.horizontal) }
+            if !favorites.isEmpty { section("Favoriten", favorites) }
+            if !others.isEmpty { section(favorites.isEmpty ? nil : "Zuletzt benutzt", others) }
+            if shown.isEmpty {
+                if loading { ProgressView().padding(30) }
+                else { ContentUnavailableView("Noch keine Sticker", systemImage: "face.smiling.inverse", description: Text("Schneide euch aus einem Foto aus. Sticker, Memoji und Genmoji aus der Emoji-Tastatur gehen auch direkt im Textfeld.")) }
+            }
+            if !gone.isEmpty, !picking { hiddenOnes }
+        }
+    }
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) { if picking { Button("Fertig") { withAnimation { picking = false; picked = [] } } } else { Button("Schließen") { dismiss() } } }
+        ToolbarItem(placement: .primaryAction) {
+            if picking { Button(picked.count == shown.count ? "Keine" : "Alle") { picked = picked.count == shown.count ? [] : Set(shown.map(\.id)) } }
+            else if tidy, !shown.isEmpty { Button("Auswählen") { withAnimation { picking = true; fresh = nil } }.accessibilityIdentifier("stickers-select") }
+        }
+    }
+    private var tools: some View {
+        let chosen = shown.filter { picked.contains($0.id) }, loved = !chosen.isEmpty && chosen.allSatisfy(\.favorite)
+        return HStack(spacing: 14) {
+            Button { mark(chosen.map(\.id), loved ? "unfavorite" : "favorite"); withAnimation { picking = false; picked = [] } } label: { Label(loved ? "Kein Favorit" : "Favorit", systemImage: loved ? "star.slash" : "star").frame(maxWidth: .infinity) }.buttonStyle(.glass)
+            Button { asking = chosen } label: { Label("Löschen", systemImage: "trash").frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(.red).accessibilityIdentifier("stickers-delete")
+        }.controlSize(.large).disabled(chosen.isEmpty).padding(.horizontal).padding(.bottom, 8)
+    }
+    private func section(_ title: String?, _ list: [StickerEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let title { Text(title).font(.headline).padding(.horizontal) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 14)], spacing: 14) { ForEach(list) { cell($0) } }.padding(.horizontal)
+        }
+    }
+    private func cell(_ entry: StickerEntry) -> some View {
+        let chosen = picked.contains(entry.id)
+        return Button { if picking { Haptics.selection(); if chosen { picked.remove(entry.id) } else { picked.insert(entry.id) } } else { use(entry) } } label: {
+            ChatGIF(item: entry.attachment, message: entry.message, fit: true).frame(height: 84).opacity(picking && !chosen ? 0.55 : 1)
+                .overlay(alignment: .bottomTrailing) { if picking { Image(systemName: chosen ? "checkmark.circle.fill" : "circle").font(.title3).symbolRenderingMode(.palette).foregroundStyle(chosen ? .white : .secondary, chosen ? LovePalette.pink : .clear) } }
+        }
+        .buttonStyle(.lovePress).accessibilityLabel(picking ? (chosen ? "Sticker, ausgewählt" : "Sticker") : "Sticker senden").accessibilityIdentifier("sticker")
+        .contextMenu { if !picking { menu(entry) } }
+    }
+    @ViewBuilder private func menu(_ entry: StickerEntry) -> some View {
+        Button("Senden", systemImage: "arrow.up.circle") { use(entry) }
+        if tidy {
+            Button(entry.favorite ? "Kein Favorit mehr" : "Zu den Favoriten", systemImage: entry.favorite ? "star.slash" : "star") { mark([entry.id], entry.favorite ? "unfavorite" : "favorite") }
+            Button("Löschen", systemImage: "trash", role: .destructive) { asking = [entry] }
+        }
+    }
+    private var hiddenOnes: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { withAnimation(.smooth(duration: 0.3)) { showHidden.toggle() } } label: {
+                HStack { Label("Gelöschte Sticker (\(gone.count))", systemImage: "trash"); Spacer(); Image(systemName: "chevron.down").rotationEffect(.degrees(showHidden ? 180 : 0)) }.font(.subheadline.weight(.medium)).foregroundStyle(.secondary).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("stickers-gone")
+            if showHidden {
+                Text("Antippen holt einen Sticker zurück.").font(.footnote).foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 12)], spacing: 12) {
+                    ForEach(gone) { entry in Button { mark([entry.id], "show") } label: { ChatGIF(item: entry.attachment, message: entry.message, fit: true).frame(height: 62).opacity(0.6) }.buttonStyle(.lovePress).accessibilityLabel("Sticker wiederherstellen") }
+                }
+            }
+        }.padding(.horizontal).padding(.top, 6)
+    }
+    private func use(_ entry: StickerEntry) { var payload = ChatPayload(); payload.attachments = [entry.attachment]; send(payload, []); dismiss() }
+    private func load() async {
+        defer { loading = false }
+        if tidy {
+            if let list = try? await app.api.chat("/stickers", as: StickerList.self) { withAnimation(.smooth(duration: 0.25)) { all = list.stickers } }
+        } else if let page = try? await app.api.chat("/shared", ["kind": "stickers"], as: ChatFindings.self) {
+            var seen = Set<String>()
+            all = page.messages.flatMap { message in message.payload.items.filter { $0.kind == .sticker }.map { StickerEntry(attachment: $0, recordID: message.id, ownerID: message.ownerID, createdAt: "") } }.filter { seen.insert($0.id).inserted }
+        }
+    }
+    private func mark(_ ids: [String], _ action: String) {
+        guard !ids.isEmpty else { return }
+        Haptics.selection(); note = nil
+        Task {
+            do { let list = try await app.api.chatPost("/stickers", ["asset_ids": ids, "action": action], as: StickerList.self); withAnimation(.smooth(duration: 0.3)) { all = list.stickers } }
+            catch { note = error.localizedDescription }
+        }
     }
     private func cut(_ result: PHPickerResult) async {
         cutting = true; note = nil; defer { cutting = false }

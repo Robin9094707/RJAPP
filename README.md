@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.8.0 (Build 1380), Python-Server 13.8.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.9.0 (Build 1390), Python-Server 13.9.0, Protokoll 5.**
 
+- **[13.9.0 – Musik für euch](RELEASE-13.9.0.md):** Lieder im Chat mit Player und Live-Anzeige, Ton läuft bei gesperrtem iPhone weiter, Sticker verwalten, ruhiger Chat und verlässliche Offline-Anzeige.
 - **[13.8.0 – Schöner verbunden](RELEASE-13.8.0.md):** richtige Zahl am App-Symbol, Anmeldung als Nachrichten-App bei Siri, platzsparender Versand, weiche Übergänge und eine kleine Überraschung.
 - **[13.7.1 – Feinschliff](RELEASE-13.7.1.md):** nur die App; der Server bleibt auf 13.7.0. Genauigkeitskreis und Details auf der Karte, flüssigerer Chat, Chat-Vorschau in Mitteilungen.
 - **[13.7.0 – Füreinander da](RELEASE-13.7.0.md):** Karte wie „Wo ist“, einmalige Ortsmitteilungen, gemeinsamer Mitteilungsbereich, Wegbegleitung, Festtage und Geburtstage, Siri.

@@ -13,6 +13,14 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "songs", symbol: "music.note", tint: LovePalette.pink, title: "Lieder für euch zwei",
+                        detail: "Musik im Chat hat jetzt einen eigenen Player. Du siehst, was dein Schatz gerade hört und an welcher Stelle, und kannst mithören."),
+        WhatsNewFeature(id: "background-audio", symbol: "lock.fill", tint: LovePalette.blue, title: "Hören geht weiter",
+                        detail: "Sprachnachrichten und Lieder laufen weiter, wenn du das iPhone sperrst oder die App verlässt."),
+        WhatsNewFeature(id: "sticker-care", symbol: "face.smiling.inverse", tint: LovePalette.violet, title: "Sticker aufräumen",
+                        detail: "Favoriten merken, Sticker löschen und wieder zurückholen. Halte dafür einen Sticker oder tippe auf „Auswählen“."),
+        WhatsNewFeature(id: "calm-chat", symbol: "bubble.left.and.bubble.right.fill", tint: LovePalette.coral, title: "Ruhiger Chat",
+                        detail: "Nichts hüpft mehr, wenn geschrieben oder aufgenommen wird, und beim Hochwischen bleibst du an deiner Stelle. „Offline“ erscheint nur noch mit gutem Grund."),
         WhatsNewFeature(id: "wonder", symbol: "gift.fill", tint: LovePalette.pink, title: "Eine kleine Überraschung",
                         detail: "Nur für euch zwei. Mehr wird nicht verraten, sie meldet sich von selbst."),
         WhatsNewFeature(id: "badge", symbol: "app.badge.fill", tint: .red, title: "Die Zahl stimmt wieder",
@@ -184,7 +192,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.8.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.9.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

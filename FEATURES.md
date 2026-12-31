@@ -1,4 +1,11 @@
-# RJ Love – aktuelle Funktionen (App 13.8.0)
+# RJ Love – aktuelle Funktionen (App 13.9.0)
+
+## Stand 13.9.0
+
+- Lieder im Chat (MP3, M4A, WAV, FLAC und mehr) mit Cover, Steuerung, großem Player und „Mithören“; der andere sieht live, was läuft und an welcher Stelle.
+- Sprachnachrichten und Lieder laufen bei gesperrtem iPhone und in anderen Apps weiter, mit Steuerung auf dem Sperrbildschirm.
+- Sticker: Favoriten, mehrere auswählen, löschen und zurückholen. Nachrichten im Chat bleiben.
+- Offline wird nur noch angezeigt, wenn eine sichtbare Nachricht unbestätigt blieb.
 
 ## Stand 13.8.0
 

@@ -61,3 +61,4 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Marker in einer SwiftUI-`Map` bekommen auf der Uhr keine `@Environment`-Objekte, die App stürzt sonst ab. `WatchFace` nutzt deshalb `WatchModel.shared`.
 - Was ins Chatfenster gelegt wird (Plus-Menü), nie nach fester Bildschirmhöhe auslegen: `ScrollView` mit gemessener Höhe, sonst liegt es bei manchen iPhones unter der Kopfzeile.
 - „Per Apple Watch gesendet“ (`sent_from`) setzt der Server anhand von `X-RJ-Device: watch`, nie die App im Inhalt.
+- Apple stimmt eigene Mitteilungen von iPhone und Uhr nicht zuverlässig ab. Wer sie bekommt, entscheidet deshalb `reach_watch` im Server; nie wieder einfach an beide senden.

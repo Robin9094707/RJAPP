@@ -1,5 +1,6 @@
 """Release 13.4: the Apple Watch gets its own notifications and works without the iPhone."""
 import json
+import time
 import unittest
 import uuid
 from unittest.mock import patch
@@ -14,9 +15,10 @@ PHONE_TOKEN, WATCH_TOKEN = 'a' * 64, 'b' * 64
 class WatchTests(base.PlanTests.__mro__[1]):
     def setUp(self):
         super().setUp(); self.enable_apns()
-        self.sent = []; self.answers = {}
+        self.sent = []; self.woken = []; self.answers = {}
         def deliver(user_id, token, environment, payload, *, topic, push_type, expiration=0):
             if push_type == 'alert': self.sent.append((token, topic, payload))
+            else: self.woken.append((token, topic, payload))
             return self.answers.get(token, ('200', ''))
         for patcher in (patch.object(self.app.apns, 'deliver', side_effect=deliver), patch.object(self.app.apns, 'issues', return_value=[])):
             patcher.start(); self.addCleanup(patcher.stop)
@@ -29,7 +31,7 @@ class WatchTests(base.PlanTests.__mro__[1]):
     def known(self): return [r['device_token'] for r in self.rows('SELECT device_token FROM watch_devices')]
 
     def test_the_watch_stands_beside_the_iphone(self):
-        self.phone(); self.watch()
+        self.phone(); self.watch(); self.apart()
         self.assertEqual([r['device_token'] for r in self.rows('SELECT device_token FROM devices WHERE user_id=?', self.uid(1))], [PHONE_TOKEN])
         self.assertEqual(self.push(record_id=new()), 'sent')
         (phone, phone_topic, first), (watch, watch_topic, second) = self.sent
@@ -39,6 +41,52 @@ class WatchTests(base.PlanTests.__mro__[1]):
         self.assertEqual((first['aps']['alert'], first['rj_url'], first['rj_delivered']), (second['aps']['alert'], second['rj_url'], second['rj_delivered']))
         self.phone()  # the iPhone registers at every start
         self.assertEqual(self.known(), [WATCH_TOKEN])
+
+    def apart(self, value=True): self.call('/v1/presence/watch', 1, 'POST', {'apart': value})
+    def to(self): return [t for t, *_ in self.sent]
+    def write(self, wait=0.3):
+        """A real message from 0 to 1, and enough time for the watch to follow."""
+        self.sent.clear(); self.hub.WATCH_WAIT = 0.1; message = new()
+        self.call('/v1/chat/messages', 0, 'POST', {'id': message, 'text': 'Hallo'})
+        for _ in range(60):
+            if self.sent: break
+            time.sleep(0.05)
+        time.sleep(wait); return message
+
+    def test_side_by_side_only_the_iphone_rings(self):
+        self.phone(); self.watch(); self.push(record_id=new())
+        self.assertEqual((self.to(), self.woken), ([PHONE_TOKEN], [(WATCH_TOKEN, WATCH, {'aps': {'content-available': 1}})]))
+        self.push('thought'); self.assertEqual(self.to(), [PHONE_TOKEN])
+        self.push('wake_request'); self.assertEqual(self.to(), [PHONE_TOKEN, WATCH_TOKEN])  # an alarm goes to both
+        self.apart(); self.push('thought'); self.assertEqual(self.to(), [PHONE_TOKEN, WATCH_TOKEN])
+        self.do('UPDATE watch_state SET updated_at=?', server.iso(server.utc_now() - base.dt.timedelta(hours=5))); self.push(); self.assertEqual(len(self.sent), 2)
+        self.apart(False); self.push('thought'); self.assertEqual(self.to(), [PHONE_TOKEN])
+
+    def test_the_watch_steps_in_when_the_iphone_does_not_confirm(self):
+        self.phone(); self.watch(); self.write(); self.assertEqual(self.to(), [PHONE_TOKEN, WATCH_TOKEN])
+        self.assertEqual(self.sent[1][2]['aps']['alert']['body'], 'Hallo')
+
+    def test_a_confirmed_message_stays_on_the_iphone(self):
+        self.phone(); self.watch(); self.hub.WATCH_WAIT = 0.6; self.sent.clear(); message = new()
+        original, self.hub.watch_instead = self.hub.watch_instead, lambda *a: (self.heard(message), original(*a))
+        self.write(wait=0.5); self.assertEqual(self.to(), [PHONE_TOKEN])
+
+    def test_the_woken_watch_does_not_count_as_the_iphone(self):
+        self.phone(); self.watch(); original = self.hub.watch_instead
+        def look(*args):
+            request = server.urllib.request.Request(self.base + '/v1/chat?limit=1', headers={'Authorization': 'Bearer ' + self.tokens[1], 'X-RJ-App-Version': '13.4.1', 'X-RJ-Protocol': '5', 'X-RJ-Device': 'watch'})
+            server.urllib.request.urlopen(request).read(); original(*args)
+        self.hub.watch_instead = look; self.write(wait=0.6); self.assertEqual(self.to(), [PHONE_TOKEN, WATCH_TOKEN])
+
+    def test_a_message_taken_back_does_not_reach_the_wrist(self):
+        self.phone(); self.watch(); original = self.hub.watch_instead
+        self.hub.watch_instead = lambda *a: (self.do('UPDATE records SET deleted_at=?', server.iso_now()), original(*a))
+        self.write(wait=0.5); self.assertEqual(self.to(), [PHONE_TOKEN])
+
+    def heard(self, message):
+        """What the notification on the iPhone does, without a sign-in."""
+        path = self.sent[0][2]['rj_delivered']; path = path[path.index('/widget/'):]
+        server.urllib.request.urlopen(server.urllib.request.Request(self.base + path, b'{}', {'Content-Type': 'application/json'})).read()
 
     def test_without_a_watch_nothing_changes(self):
         self.phone(); self.assertEqual((self.push(record_id=new()), len(self.sent)), ('sent', 1))
@@ -55,7 +103,7 @@ class WatchTests(base.PlanTests.__mro__[1]):
         self.assertEqual((self.push(record_id=new()), len(self.sent)), ('sent', 1))
 
     def test_silent_and_quiet_stay_silent_on_the_wrist(self):
-        self.phone(); self.watch(); self.push(record_id=new(), silent=True)
+        self.phone(); self.watch(); self.apart(); self.push(record_id=new(), silent=True); self.assertEqual(len(self.sent), 2)
         for _, _, payload in self.sent: self.assertEqual((payload['aps']['interruption-level'], 'sound' in payload['aps']), ('passive', False))
 
     def test_signing_out_ends_it_and_a_watch_belongs_to_one_person(self):

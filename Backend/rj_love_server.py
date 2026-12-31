@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.4.1"
+APP_VERSION = "13.4.2"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -1091,6 +1091,7 @@ class NotificationHub:
                 CREATE INDEX IF NOT EXISTS push_jobs_due ON push_jobs(stopped,next_at);
                 CREATE TABLE IF NOT EXISTS reminder_pushes (occurrence TEXT PRIMARY KEY,created_at TEXT NOT NULL);
             """)
+        self.iphone_seen: dict[str, float] = {}
         self.bark = BarkProvider(app)
         self.migrate_commands()
         self.thread = threading.Thread(target=self.run, name="rjlove-push", daemon=True)
@@ -1544,21 +1545,56 @@ class NotificationHub:
             accepted = accepted or status == "200"
             apns.forget_if_invalid(device, status, reason)
         if accepted and payload.get("rj_delivered"): self.app.life.pushed(user_id)
-        if watch: accepted = self.send_watch(user_id, dict(watch), payload, kind, alarm) or accepted
+        if watch: accepted = self.reach_watch(user_id, dict(watch), payload, kind, alarm, accepted) or accepted
         return accepted
 
+    WATCH_WAIT = 25          # an iPhone that is there confirms a message within seconds
+    WATCH_APART_HOURS = 12
+
+    def watch_alone(self, user_id):
+        """The watch said that its iPhone is not with it."""
+        with self.app.database.connect() as db: row = db.execute("SELECT payload,updated_at FROM watch_state WHERE user_id=?", (user_id,)).fetchone()
+        return bool(row and json.loads(row["payload"]).get("apart") and utc_now() - parse_iso(row["updated_at"]) <= dt.timedelta(hours=self.WATCH_APART_HOURS))
+
+    def reach_watch(self, user_id, watch, payload, kind, alarm, on_iphone):
+        """One message, one notification. Side by side the iPhone gets it and iOS passes it on to the wrist, so a second one from here would be a double.
+        The watch gets its own when it is on its own, when Apple did not take the one for the iPhone, or when the iPhone does not confirm it. An alarm always goes to both."""
+        if alarm or not on_iphone or self.watch_alone(user_id) or self.app.life.offline(user_id): return self.send_watch(user_id, watch, payload, kind, alarm)
+        started = time.monotonic()
+        # Without a sound or a sign: the watch wakes up, looks for its iPhone and freshens the watch face.
+        answer = self.app.apns.deliver(user_id, watch["device_token"], watch["environment"], {"aps": {"content-available": 1}}, topic=WATCH_BUNDLE_ID, push_type="background", expiration=int(time.time()) + 600)
+        if self.forget_watch(user_id, watch, *answer): return False
+        if payload.get("rj_delivered"):
+            timer = threading.Timer(self.WATCH_WAIT, self.watch_instead, (user_id, watch, payload, kind, started)); timer.daemon = True; timer.start()
+        return False
+
+    def watch_instead(self, user_id, watch, payload, kind, started):
+        """Nothing was heard from the iPhone since, neither a confirmation nor the open app: then the wrist gets it."""
+        try:
+            if self.iphone_seen.get(user_id, started) > started: return
+            key = payload["rj_delivered"].rsplit("/", 1)[-1]
+            with self.app.database.connect() as db:
+                known = db.execute("SELECT 1 FROM watch_devices WHERE device_token=?", (watch["device_token"],)).fetchone()
+                there = db.execute("SELECT 1 FROM records WHERE id=? AND deleted_at IS NULL UNION SELECT 1 FROM fart_clips WHERE id=?", (key, key)).fetchone()
+            if known and there: self.send_watch(user_id, watch, payload, kind, False)
+        except Exception: self.app.logger.exception("Mitteilung an die Uhr konnte nicht nachgereicht werden")
+
     def send_watch(self, user_id, watch, payload, kind, alarm):
-        """The same message for the watch itself, so it also arrives over LTE while the iPhone is off or far away. The system shows only one of the two."""
+        """The message for the watch itself, so it also arrives over LTE while the iPhone is off or far away."""
         aps = {k: v for k, v in payload["aps"].items() if k != "mutable-content"} | {"content-available": 1}
         if kind == "record_chat": aps["category"] = "RJ_CHAT"
         status, reason = self.app.apns.deliver(user_id, watch["device_token"], watch["environment"], {k: v for k, v in payload.items() if k != "rj_image"} | {"aps": aps},
             topic=WATCH_BUNDLE_ID, push_type="alert", expiration=int(time.time()) + (300 if alarm else 86400))
-        if status == "410" or reason in {"BadDeviceToken", "Unregistered"}:
-            with self.app.database.connect() as db:
-                db.execute("DELETE FROM watch_devices WHERE device_token=?", (watch["device_token"],))
-                if reason != "BadDeviceToken":  # RJ Love was removed from the watch
-                    for table in ("watch_state", "watch_check"): db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
+        self.forget_watch(user_id, watch, status, reason)
         return status == "200"
+
+    def forget_watch(self, user_id, watch, status, reason):
+        if status != "410" and reason not in {"BadDeviceToken", "Unregistered"}: return False
+        with self.app.database.connect() as db:
+            db.execute("DELETE FROM watch_devices WHERE device_token=?", (watch["device_token"],))
+            if reason != "BadDeviceToken":  # RJ Love was removed from the watch
+                for table in ("watch_state", "watch_check"): db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
+        return True
 
     def image_url(self, event, user_id):
         note_id = event.get("payload", {}).get("note_id")
@@ -6581,7 +6617,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         return value
 
     def current_user(self) -> str:
-        return self.app.authenticate(self.headers.get("Authorization"))
+        user_id = self.app.authenticate(self.headers.get("Authorization"))
+        if self.headers.get("X-RJ-Device") != "watch": self.app.notification_hub.iphone_seen[user_id] = time.monotonic()
+        return user_id
 
     def route(self) -> tuple[str, list[str], dict[str, list[str]]]:
         parsed = urlparse(self.path)
@@ -6712,6 +6750,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if not self.app.user_by_id(user_id) or not hmac.compare_digest(self.app.notes.token(user_id).encode(), token.encode()):
                 raise APIError(404, "not_found", "Nicht gefunden.")
             self.app.life.seen(user_id, confirmed=len(parts) == 5 and parts[3] == "delivered", answered=parts[3:] == ["alive"])
+            if self.command == "POST" and (parts[3:] == ["alive"] or len(parts) == 5 and parts[3] == "delivered"): self.app.notification_hub.iphone_seen[user_id] = time.monotonic()
             if parts[3:] == ["alive"] and self.command == "POST":
                 self.read_json(); self.send_empty(); return True
             if parts[3:] == ["feed"] and self.command == "GET":

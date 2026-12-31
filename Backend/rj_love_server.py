@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import binascii
 import gzip
+import collections
 import contextlib
 import datetime as dt
 import math
@@ -37,6 +38,7 @@ import os
 from pathlib import Path
 import secrets
 import signal
+import socket
 import sqlite3
 import ssl
 import subprocess
@@ -55,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.9.0"
+APP_VERSION = "13.10.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -489,6 +491,11 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS scheduled_messages (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, payload TEXT NOT NULL, start_local TEXT NOT NULL, timezone TEXT NOT NULL, repeat TEXT NOT NULL, days TEXT NOT NULL, until TEXT, next_at TEXT NOT NULL, paused INTEGER NOT NULL, state TEXT NOT NULL, problem TEXT NOT NULL, last_sent_at TEXT, sent_count INTEGER NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE INDEX IF NOT EXISTS scheduled_due ON scheduled_messages(state,paused,next_at)",
                 "CREATE TABLE IF NOT EXISTS surprises (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, target_id TEXT NOT NULL, effect TEXT NOT NULL, text TEXT NOT NULL, color TEXT, not_before TEXT, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, seen_at TEXT, revision INTEGER NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS guarded_media (record_id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, owner_id TEXT NOT NULL, mode TEXT NOT NULL, opened_at TEXT, delete_at TEXT, gone_at TEXT, captures INTEGER NOT NULL DEFAULT 0)",
+                "CREATE INDEX IF NOT EXISTS guarded_asset ON guarded_media(asset_id)",
+                "CREATE TABLE IF NOT EXISTS call_tokens (user_id TEXT NOT NULL, device TEXT NOT NULL, token TEXT NOT NULL, environment TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,device))",
+                "CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, caller_id TEXT NOT NULL, callee_id TEXT NOT NULL, created_at TEXT NOT NULL, answered_at TEXT, ended_at TEXT, reason TEXT NOT NULL DEFAULT '')",
+                "CREATE INDEX IF NOT EXISTS call_time ON calls(created_at)",
                 "CREATE TABLE IF NOT EXISTS fart_receipts (clip_id TEXT NOT NULL, user_id TEXT NOT NULL, delivered_at TEXT, heard_at TEXT, PRIMARY KEY(clip_id,user_id))",
             ): db.execute(statement)
             # From here on it is known what reached the other one. Older farts stay without a claim about them.
@@ -946,7 +953,7 @@ class APNSProvider:
                 if second[0] == "200":
                     status, reason = second
                     with self.app.database.connect() as db:
-                        for table, column in (("devices", "device_token"), ("watch_devices", "device_token"), ("radio_members", "token"), ("widget_tokens", "token")):
+                        for table, column in (("devices", "device_token"), ("watch_devices", "device_token"), ("radio_members", "token"), ("widget_tokens", "token"), ("call_tokens", "token")):
                             db.execute(f"UPDATE {table} SET environment=? WHERE {column}=?", (other, device_token))
             if status == "200":
                 self.record(user_id, push_type, "accepted", "Apple APNs hat die Nachricht angenommen. Das ist noch keine Ausführungsbestätigung des iPhones.")
@@ -1415,6 +1422,8 @@ class NotificationHub:
             target = "walkie"
         elif kind == "daily_answer":
             target = "question"
+        elif kind == "missed_call":
+            target = "chat"
         elif kind == "photo_request_nudge":
             target = "instant"
         elif payload.get("record_id") and kind not in {"record_deleted", "record_photo_request"}:
@@ -2742,6 +2751,8 @@ class RJLoveApplication:
         self.speech = SpeechService(self)
         self.chat = ChatService(self)
         self.happenings = HappeningService(self)
+        self.guard = GuardService(self)
+        self.calls = CallService(self)
         self.finder = SearchService(self)
         self.plans = PlanService(self); self.surprises = SurpriseService(self); self.storage = StorageService(self); self.video = VideoIndex()
         self.release_lock = threading.Lock()
@@ -2921,7 +2932,9 @@ class RJLoveApplication:
                     archive.add(snapshot, arcname="rjlove_data/rjlove.sqlite3")
                     media = self.data_directory / "media"
                     if media.exists():
-                        archive.add(media, arcname="rjlove_data/media")
+                        # What may be seen only once is never copied anywhere, not even into a backup.
+                        secret = {"rjlove_data/" + str(p.resolve().relative_to(self.data_directory.resolve())) for p in self.guard.once_folders()}
+                        archive.add(media, arcname="rjlove_data/media", filter=lambda item: None if item.name in secret else item)
                     if self.config_path.exists():
                         archive.add(self.config_path, arcname=CONFIG_FILENAME)
                     details = Path(staging) / "BACKUP.json"
@@ -3461,7 +3474,7 @@ class RJLoveApplication:
                 fingerprint = self.credential_fingerprint(user)
                 row = db.execute("SELECT fingerprint FROM credential_versions WHERE user_id=?", (user["id"],)).fetchone()
                 if row is None or row["fingerprint"] != fingerprint:
-                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
+                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor", "call_tokens"):
                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (user["id"],))
                     db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user["id"], fingerprint))
 
@@ -3486,7 +3499,7 @@ class RJLoveApplication:
                 raise
             with self.database.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
-                for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
+                for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor", "call_tokens"):
                     db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
                 db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user_id, self.credential_fingerprint(user)))
 
@@ -3497,7 +3510,7 @@ class RJLoveApplication:
         expires = created + dt.timedelta(days=int(self.config["server"].get("session_days", 30)))
         with self.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
+            for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor", "call_tokens"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
             db.execute(
                 "INSERT INTO sessions(token_hash,user_id,device_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?,?)",
@@ -4452,7 +4465,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4470,6 +4483,7 @@ class RJLoveApplication:
             "SELECT 1 FROM shared_documents WHERE asset_id=?", "SELECT 1 FROM app_releases WHERE asset_id=?",
             "SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL",
             "SELECT 1 FROM chat_theme WHERE json_extract(payload,'$.asset_id')=?",
+            "SELECT 1 FROM guarded_media g JOIN records r ON r.id=g.record_id WHERE r.deleted_at IS NULL AND g.gone_at IS NULL AND g.asset_id=?",
             *(["SELECT 1 FROM scheduled_messages,json_each(json_extract(payload,'$.asset_ids')) AS a WHERE state IN ('waiting','failed') AND a.value=? LIMIT 1"] if plans else [])))
 
     def cleanup_assets(self):
@@ -4591,7 +4605,9 @@ class RJLoveApplication:
     def _life_loop(self) -> None:
         while not self._cleanup_stop.wait(10):
             with contextlib.suppress(Exception):
-                if hasattr(self, "happenings"): self.life.tick()
+                if hasattr(self, "calls"): self.life.tick()
+            with contextlib.suppress(Exception):
+                if hasattr(self, "calls"): self.guard.sweep()
             with contextlib.suppress(Exception):
                 if hasattr(self, "happenings"): self.journeys.pulse()
             with contextlib.suppress(Exception):
@@ -5489,6 +5505,7 @@ class ChatService:
         delivered = grouped(f"SELECT * FROM chat_delivered WHERE record_id IN ({marks})")
         devices = grouped(f"SELECT * FROM chat_delivered_on WHERE record_id IN ({marks}) ORDER BY device")
         heard = grouped(f"SELECT * FROM chat_heard WHERE record_id IN ({marks})")
+        guards = {r["record_id"]: r for r in db.execute(f"SELECT * FROM guarded_media WHERE record_id IN ({marks})", ids)}
         seqs = {r["record_id"]: r["seq"] for r in db.execute(f"SELECT * FROM chat_changes WHERE record_id IN ({marks})", ids)}
         result = []
         for r in rows:
@@ -5501,6 +5518,7 @@ class ChatService:
                 item["payload"] = payload
                 item["reactions"] = [{"user_id": x["user_id"], "emoji": x["emoji"], "created_at": x["created_at"], **({"super": True} if (r["id"], x["user_id"]) in supers else {})} for x in reactions.get(r["id"], [])]
                 if r["id"] in pins: item["pinned_at"] = pins[r["id"]][0]["created_at"]
+            if r["id"] in guards and not r["deleted_at"]: item["guard"] = {"opened_at": guards[r["id"]]["opened_at"], "gone_at": guards[r["id"]]["gone_at"], "captures": guards[r["id"]]["captures"]}
             for x in opened.get(r["id"], []):
                 if x["user_id"] != r["owner_id"]: item["read_at"] = x["opened_at"]
             for x in delivered.get(r["id"], []):
@@ -5569,6 +5587,8 @@ class ChatService:
                  "pinned": [r[0] for r in db.execute("SELECT p.record_id FROM chat_pins p JOIN records r ON r.id=p.record_id WHERE r.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50")]}
         # Part of what a waiting chat reacts to: going offline and coming back appear at once.
         value["offline"] = self.app.life.offline(partner) if partner else None
+        # An open chat learns of a call even when Apple's wake-up is late.
+        value["call"] = self.app.calls.hint(user_id)
         # Big reactions this person has not seen yet. They wait here until the chat is really open.
         value["supers"] = [{"record_id": r["record_id"], "emoji": r["emoji"], "at": r["created_at"]} for r in db.execute("SELECT s.* FROM chat_super s JOIN records r ON r.id=s.record_id WHERE s.user_id<>? AND s.seen_at IS NULL AND r.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 5", (user_id,))]
         value["state"] = hashlib.sha256(json_bytes(value)).hexdigest()[:16]
@@ -5758,6 +5778,7 @@ class ChatService:
         """Checks a message from a 12.0 app. Old fields keep the rules they always had."""
         old = {k: body[k] for k in ("text", "asset_ids", "media_kind", "poster_base64", "autoplay", "urgency", "reference_id", "notification_priority") if body.get(k) is not None}
         extra: dict[str, Any] = {}
+        if body.get("guarded") is not None: return self.app.guard.clean(body)
         items = body.get("attachments") or []
         if not isinstance(items, list) or len(items) > 20: raise APIError(400, "invalid_attachments", "Höchstens 20 Anhänge pro Nachricht.")
         ids, attachments = [], []
@@ -5805,6 +5826,7 @@ class ChatService:
     def send(self, handler, user_id, body):
         record_id = self.identifier(body.get("id"))
         payload = self.clean(body)
+        guarded = payload.pop("_guarded", None)
         headers = getattr(handler, "headers", None)
         if headers and headers.get("X-RJ-Device") == "watch": payload["sent_from"] = "watch"
         # Answered right from the notification, without opening RJ Love. "wrist": iOS handed on an answer given on the watch.
@@ -5828,6 +5850,7 @@ class ChatService:
                     raise APIError(409, "attachment_missing", "Ein Anhang ist noch nicht vollständig auf dem Server.")
             self.app.enforce_quota(user_id, size, 0, db)
             db.execute("INSERT INTO records(id,kind,owner_id,payload,size_bytes,created_at,updated_at,deleted_at) VALUES(?,'chat',?,?,?,?,?,NULL)", (record_id, user_id, raw, size, now, now))
+            if guarded: self.app.guard.keep(db, user_id, record_id, guarded)
             self.touch(db, record_id)
             self.typing.pop(user_id, None)
             result = self.wire(db, db.execute("SELECT * FROM records WHERE id=?", (record_id,)).fetchall())[0]
@@ -5854,6 +5877,7 @@ class ChatService:
         """What a notification and an older app say about a message without words."""
         text = (payload.get("text") or "").strip()
         if payload.get("effect") == "ink": return "Nachricht mit Geheimtinte 🤫"
+        if payload.get("guarded"): return GuardService.title(payload["guarded"])
         songs = [i for i in payload.get("attachments") or [] if ChatService.song(i)]
         items = [i for i in payload.get("attachments") or [] if i not in songs]
         parts = ["🎵 " + Path(i.get("name") or "Lied").stem for i in songs]
@@ -5912,6 +5936,7 @@ class ChatService:
             row = self.own_recent(db, user_id, record_id, "bearbeiten")
             if row["deleted_at"]: raise APIError(410, "message_deleted", "Diese Nachricht wurde bereits gelöscht.")
             payload = json.loads(row["payload"])
+            if payload.get("guarded"): raise APIError(400, "guarded_message", "Geschützte Nachrichten lassen sich nicht bearbeiten.")
             if not text and not payload.get("asset_ids") and not payload.get("place") and not payload.get("reference_id"): raise APIError(400, "empty_message", "Die Nachricht ist leer.")
             if text != (payload.get("text") or ""):
                 now = iso_now(); payload["text"] = text; payload["edited_at"] = now
@@ -5944,6 +5969,7 @@ class ChatService:
             db.execute("UPDATE records SET payload='{\"deleted\":true}',size_bytes=0,deleted_at=?,updated_at=? WHERE id=?", (now, now, record_id))
             for table in ("chat_reactions", "chat_super", "chat_pins", "chat_tags"): db.execute(f"DELETE FROM {table} WHERE record_id=?", (record_id,))
             self.forget_words(db, record_id)
+            folders += self.app.guard.erase(db, record_id)
             for asset_id in set(payload.get("asset_ids") or []):
                 asset = db.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
                 if asset and asset["owner_id"] == user_id and not self.app.asset_in_use(db, asset_id):
@@ -6093,7 +6119,7 @@ class ChatService:
             db.execute("COMMIT")
         return self.stickers(user_id)
 
-    TYPING_KINDS = ("audio", "send_photo", "send_video", "send_pdf", "send_file", "send_audio")
+    TYPING_KINDS = ("audio", "dictate", "send_photo", "send_video", "send_pdf", "send_file", "send_audio")
 
     def set_typing(self, user_id, body):
         if body.get("active") is False: self.typing.pop(user_id, None)
@@ -6151,6 +6177,10 @@ class ChatService:
             for key in ("messages", "replies"):
                 for item in answer.get(key) or []:
                     if isinstance(item, dict) and item.get("payload", {}).get("removed"): item["payload"] = self.older(item["payload"])
+        if answer and version_tuple(handler.headers.get("X-RJ-App-Version", "")) < (13, 10, 0):
+            # Older apps know neither these words nor these cards.
+            if answer.get("typing") == "dictate": answer["typing"] = "text"
+            if answer.get("events"): answer["events"] = [e for e in answer["events"] if e["kind"] != "call"]
         return answer
 
     def answer_get(self, handler, user_id, parts, query):
@@ -6168,6 +6198,7 @@ class ChatService:
             with self.app.database.connect() as db: poster = json.loads(self.existing(db, parts[3])["payload"]).get("poster_base64")
             if not poster: raise APIError(404, "no_preview", "Keine Vorschau vorhanden.")
             raw = base64.b64decode(poster); handler.push_bytes(raw, "image/png" if raw.startswith(b"\x89PNG") else "image/jpeg"); return None
+        if len(parts) == 5 and parts[2] == "messages" and parts[4] == "guarded": self.app.guard.hand_out(handler, user_id, parts[3]); return None
         raise APIError(404, "not_found", "Route nicht gefunden.")
 
     def post(self, handler, user_id, parts, body):
@@ -6181,12 +6212,402 @@ class ChatService:
         if parts[:3] == ["v1", "chat", "scheduled"]: return self.app.plans.post(handler, user_id, parts, body)
         if parts[:3] == ["v1", "chat", "surprises"]: return self.app.surprises.post(user_id, parts, body)
         if len(parts) == 5 and parts[2] == "messages":
+            if parts[4] == "guard": return self.app.guard.post(handler, user_id, parts[3], body)
             if parts[4] == "transcribe": return self.app.speech.transcribe(parts[3])
             if parts[4] == "transcript": return self.app.speech.adopt(parts[3], body)
             if parts[4] == "tags": return self.set_tags(user_id, parts[3], body)
             action = {"edit": self.edit, "react": self.react, "pin": self.pin, "super-seen": self.super_seen}.get(parts[4])
             if action: return action(user_id, parts[3], body)
         raise APIError(404, "not_found", "Route nicht gefunden.")
+
+
+class GuardService:
+    """Protected photos and short videos.
+
+    The message itself carries no medium, only a note that there is one. So nothing that reads messages (widgets, search,
+    notifications, older apps, the storage page) can ever hand it out. The bytes leave the server on one way only: to an
+    iPhone whose app knows the protection, after it asked for a short-lived permission.
+    """
+    FIRST_APP = (13, 10, 0)
+    MODES = {"once", "always"}
+    GRANT_SECONDS = 120
+    VIEW_SECONDS = 600       # "once": whatever happens on the iPhone, the file is gone this long after it was handed out
+    MAX_BYTES = 150 << 20
+    MAX_SECONDS = 61
+
+    def __init__(self, app):
+        self.app = app
+        self.lock = threading.Lock()
+        self.grants: dict[str, tuple[str, str, float]] = {}
+
+    @staticmethod
+    def title(guarded): return ("🔒 Geschütztes Video" if guarded.get("kind") == "video" else "🔒 Geschütztes Foto") + (" · einmal ansehen" if guarded.get("mode") == "once" else "")
+
+    def clean(self, body):
+        wish = body["guarded"]
+        if not isinstance(wish, dict) or wish.get("mode") not in self.MODES or wish.get("kind") not in {"image", "video"}: raise APIError(400, "invalid_guarded", "Dieser Schutz ist unbekannt.")
+        if body.get("attachments") or body.get("place") or body.get("effect"): raise APIError(400, "invalid_guarded", "Ein geschütztes Bild wird immer allein gesendet.")
+        asset_id = safe_text(wish.get("asset_id"), 64, allow_empty=False)
+        value = {"mode": wish["mode"], "kind": wish["kind"]}
+        seconds = wish.get("duration")
+        if value["kind"] == "video":
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= self.MAX_SECONDS: raise APIError(400, "invalid_guarded", "Geschützte Videos dürfen höchstens eine Minute lang sein.")
+            value["duration"] = round(float(seconds), 1)
+        # Apps from before 13.10 show these words; newer ones draw the locked card instead.
+        payload = self.app.validate_record_payload("chat", {"text": self.title(value) + ". Ansehen geht ab RJ Love 13.10 auf dem iPhone."})
+        payload["guarded"] = value; payload["_guarded"] = {"asset_id": asset_id, **value}
+        if body.get("reply_to"): payload["reply_to"] = safe_text(body["reply_to"], 64)
+        if body.get("silent") is True: payload["silent"] = True
+        return payload
+
+    def keep(self, db, user_id, record_id, guarded):
+        asset = db.execute("SELECT * FROM assets WHERE id=? AND owner_id=? AND ready=1", (guarded["asset_id"], user_id)).fetchone()
+        if not asset: raise APIError(409, "attachment_missing", "Das Bild ist noch nicht vollständig auf dem Server.")
+        if not asset["mime_type"].startswith(guarded["kind"] + "/") or asset["size_bytes"] > self.MAX_BYTES: raise APIError(400, "invalid_guarded", "Dieses Medium lässt sich nicht geschützt senden.")
+        if self.app.asset_in_use(db, asset["id"]) or db.execute("SELECT 1 FROM guarded_media WHERE asset_id=?", (asset["id"],)).fetchone(): raise APIError(409, "asset_in_use", "Dieses Medium ist schon ungeschützt geteilt.")
+        db.execute("DELETE FROM media_tickets WHERE asset_id=?", (asset["id"],))
+        db.execute("INSERT INTO guarded_media(record_id,asset_id,owner_id,mode) VALUES(?,?,?,?)", (record_id, asset["id"], user_id, guarded["mode"]))
+        with contextlib.suppress(OSError): self.app.media_path(asset["path"]).with_name("thumb.jpg").unlink()
+
+    def allowed(self, handler):
+        """Neither the watch nor an app that knows nothing of the protection."""
+        if handler.from_watch: raise APIError(403, "guarded_phone_only", "Geschützte Bilder lassen sich nur auf dem iPhone ansehen.")
+        if version_tuple(handler.headers.get("X-RJ-App-Version", "")) < self.FIRST_APP: raise APIError(426, "app_update_required", "Bitte RJ Love aktualisieren, um geschützte Bilder anzusehen.")
+
+    def row(self, db, record_id):
+        row = db.execute("SELECT g.* FROM guarded_media g JOIN records r ON r.id=g.record_id WHERE g.record_id=? AND r.deleted_at IS NULL", (record_id,)).fetchone()
+        if not row: raise APIError(404, "message_missing", "Diese Nachricht gibt es nicht mehr.")
+        return row
+
+    def post(self, handler, user_id, record_id, body):
+        self.allowed(handler)
+        action = body.get("action")
+        with self.app.database.connect() as db: row = self.row(db, record_id)
+        if action == "open":
+            if row["gone_at"] or row["mode"] == "once" and row["opened_at"]: raise APIError(410, "guarded_gone", "Dieses Bild wurde schon angesehen und ist gelöscht.")
+            if row["mode"] == "once" and row["owner_id"] == user_id: raise APIError(403, "guarded_own", "„Einmal ansehen“ gehört nur deinem Gegenüber.")
+            grant = secrets.token_urlsafe(32)
+            with self.lock:
+                now = time.monotonic(); self.grants = {k: v for k, v in self.grants.items() if v[2] > now}
+                self.grants[hashlib.sha256(grant.encode()).hexdigest()] = (record_id, user_id, now + self.GRANT_SECONDS)
+            return {"grant": grant, "seconds": self.GRANT_SECONDS}
+        if action == "close":
+            if row["mode"] == "once" and row["opened_at"] and row["owner_id"] != user_id: self.destroy([record_id])
+            return {}
+        if action == "captured":
+            # Told by the iPhone itself: a screenshot or a recording was tried. It showed nothing, but the other one may know.
+            if row["owner_id"] != user_id:
+                with self.app.database.connect() as db:
+                    db.execute("BEGIN IMMEDIATE"); db.execute("UPDATE guarded_media SET captures=captures+1 WHERE record_id=?", (record_id,)); self.app.chat.touch(db, record_id); db.execute("COMMIT")
+                self.app.chat.wake()
+            return {}
+        raise APIError(400, "invalid_action", "Das kennt der Server noch nicht.")
+
+    def hand_out(self, handler, user_id, record_id):
+        self.allowed(handler)
+        key = hashlib.sha256((handler.headers.get("X-RJ-Guard") or "").encode()).hexdigest()
+        with self.lock: grant = self.grants.get(key)
+        if not grant or grant[:2] != (record_id, user_id) or grant[2] < time.monotonic(): raise APIError(403, "guarded_expired", "Die Freigabe zum Ansehen ist abgelaufen. Bitte erneut öffnen.")
+        with self.app.database.connect() as db:
+            row = self.row(db, record_id)
+            if row["gone_at"]: raise APIError(410, "guarded_gone", "Dieses Bild wurde schon angesehen und ist gelöscht.")
+            asset = db.execute("SELECT * FROM assets WHERE id=? AND ready=1", (row["asset_id"],)).fetchone()
+        path = self.app.media_path(asset["path"]) if asset else None
+        if not path or not path.is_file(): raise APIError(410, "guarded_gone", "Dieses Bild ist nicht mehr auf dem Server.")
+        total, sent = path.stat().st_size, 0
+        # Counted as opened before the last bytes leave: breaking off at the very end does not buy a second look.
+        with path.open("rb") as file:
+            handler.send_response(200)
+            for name, value in (("Content-Type", asset["mime_type"]), ("Content-Length", str(total)), ("Cache-Control", "private, no-store"), ("X-Content-Type-Options", "nosniff")): handler.send_header(name, value)
+            handler.end_headers()
+            try:
+                while block := file.read(256 * 1024):
+                    if sent + len(block) >= total: self.opened(row, user_id, key)
+                    handler.wfile.write(block); sent += len(block)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError): handler.close_connection = True
+
+    def opened(self, row, user_id, key):
+        with self.lock: self.grants.pop(key, None)
+        if user_id == row["owner_id"]: return
+        now = utc_now()
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if row["mode"] == "once": db.execute("UPDATE guarded_media SET opened_at=COALESCE(opened_at,?),delete_at=COALESCE(delete_at,?) WHERE record_id=?", (iso(now), iso(now + dt.timedelta(seconds=self.VIEW_SECONDS)), row["record_id"]))
+            else: db.execute("UPDATE guarded_media SET opened_at=COALESCE(opened_at,?) WHERE record_id=?", (iso(now), row["record_id"]))
+            self.app.chat.touch(db, row["record_id"]); db.execute("COMMIT")
+        self.app.chat.wake()
+
+    def erase(self, db, record_id):
+        """Takes the medium of a message out of the database. Gives back the folders to delete."""
+        row = db.execute("SELECT * FROM guarded_media WHERE record_id=? AND gone_at IS NULL", (record_id,)).fetchone()
+        if not row: return []
+        asset = db.execute("SELECT * FROM assets WHERE id=?", (row["asset_id"],)).fetchone()
+        db.execute("UPDATE guarded_media SET gone_at=? WHERE record_id=?", (iso_now(), record_id))
+        db.execute("DELETE FROM media_tickets WHERE asset_id=?", (row["asset_id"],)); db.execute("DELETE FROM assets WHERE id=?", (row["asset_id"],))
+        return [self.app.media_path(asset["path"]).parent] if asset else []
+
+    def destroy(self, record_ids):
+        folders = []
+        with self.app.media_lock, self.app.database.connect() as db:
+            db.execute("PRAGMA secure_delete=ON"); db.execute("BEGIN IMMEDIATE")
+            for record_id in record_ids:
+                found = self.erase(db, record_id)
+                if found: self.app.chat.touch(db, record_id)
+                folders += found
+            db.execute("COMMIT")
+            for folder in folders: shutil.rmtree(folder, ignore_errors=True)
+        if folders: self.app.chat.wake()
+
+    def sweep(self):
+        """Also after a crash or a restart: what was seen once does not stay."""
+        with self.app.database.connect() as db: due = [r[0] for r in db.execute("SELECT record_id FROM guarded_media WHERE gone_at IS NULL AND delete_at IS NOT NULL AND delete_at<=?", (iso_now(),))]
+        if due: self.destroy(due)
+
+    def once_folders(self):
+        with self.app.database.connect() as db: paths = [r[0] for r in db.execute("SELECT a.path FROM guarded_media g JOIN assets a ON a.id=g.asset_id WHERE g.mode='once'")]
+        return [self.app.media_path(p).parent for p in paths]
+
+
+class CallService:
+    """Voice calls between the two. Both iPhones talk to this server only, so a call works in every network that reaches it.
+
+    Apple wakes a closed app through a call push, iOS itself then shows the call. The voice travels in small packets that
+    wait here in memory for a moment. Nothing that is said is ever written down; only when a call was and how long it took.
+    """
+    RING_SECONDS = 45
+    LOST_SECONDS = 25        # nothing heard from one side for so long: the call is over
+    KEEP_SECONDS = 2.5       # older sound is of no use to anybody
+    REPEAT = (6, 16)         # a wake-up nobody answered is repeated
+    WATCH_AFTER = 8          # the iPhone did not report: the watch rings
+    MAX_PACKET = 24 * 1024
+    EFFECTS = {"heart", "kiss", "confetti", "laugh", "fireworks", "hug", "stars"}
+
+    def __init__(self, app):
+        self.app = app
+        self.condition = threading.Condition()
+        self.current: dict[str, Any] | None = None
+        with app.database.connect() as db: db.execute("UPDATE calls SET ended_at=?,reason=CASE WHEN answered_at IS NULL THEN 'missed' ELSE 'lost' END WHERE ended_at IS NULL", (iso_now(),))
+
+    @staticmethod
+    def seconds(row):
+        begun, ended = parse_iso(row["answered_at"]), parse_iso(row["ended_at"])
+        return max(0, round((ended - begun).total_seconds())) if begun and ended else 0
+
+    @staticmethod
+    def other(call, user_id): return call["callee"] if user_id == call["caller"] else call["caller"]
+
+    def wire(self, call, user_id, device, after=0):
+        them = self.other(call, user_id)
+        value = {"id": call["id"], "state": call["state"], "caller_id": call["caller"], "created_at": call["created_at"], "answered_at": call["answered_at"], "reason": call["reason"], "version": call["version"],
+                 "device": call["device"].get(user_id), "partner_device": call["device"].get(them), "partner_muted": call["muted"].get(them, False), "partner_ringing": call["ringing"],
+                 "seconds": round((call["ended"] or time.monotonic()) - call["answered"], 1) if call["answered"] else 0,
+                 "effects": [{"number": n, "effect": e} for n, who, e in call["effects"] if who == them and n > after]}
+        # Only the device that really talks gets the key to the sound.
+        if call["device"].get(user_id) == device and call["state"] != "ended": value["key"] = call["keys"][user_id]
+        return value
+
+    def hint(self, user_id):
+        call = self.current
+        return {"id": call["id"], "caller_id": call["caller"], "state": call["state"]} if call and call["state"] != "ended" and user_id in (call["caller"], call["callee"]) else None
+
+    def changed(self, call):
+        call["version"] += 1; self.condition.notify_all()
+
+    @staticmethod
+    def identifier(value):
+        try: return str(uuid.UUID(value)).upper()
+        except (ValueError, TypeError, AttributeError): raise APIError(400, "invalid_id", "Die Anruf-ID ist ungültig.")
+
+    def find(self, user_id, call_id):
+        call = self.current
+        if not call or call["id"] != self.identifier(call_id) or user_id not in (call["caller"], call["callee"]): raise APIError(404, "call_missing", "Diesen Anruf gibt es nicht mehr.")
+        return call
+
+    # Routes
+
+    def post(self, handler, user_id, parts, body):
+        device, action = "watch" if handler.from_watch else "phone", parts[2] if len(parts) == 3 else ""
+        if action == "token": return self.register(user_id, device, body)
+        if action == "start": return self.start(user_id, device, body)
+        with self.condition:
+            call = self.find(user_id, body.get("id")); now = time.monotonic(); call["seen"][user_id] = now
+            if action == "answer":
+                if user_id != call["callee"]: raise APIError(403, "own_call", "Den eigenen Anruf kann man nicht annehmen.")
+                if call["state"] == "ended": raise APIError(410, "call_ended", "Der Anruf ist schon vorbei.")
+                if call["state"] == "active" and call["device"].get(user_id) != device: raise APIError(409, "call_elsewhere", "Der Anruf läuft schon auf dem anderen Gerät.")
+                if call["state"] == "ringing":
+                    call.update(state="active", answered=now, answered_at=iso_now()); call["device"][user_id] = device; call["sound"] = {k: collections.deque() for k in call["sound"]}
+                    with self.app.database.connect() as db: db.execute("UPDATE calls SET answered_at=? WHERE id=?", (call["answered_at"], call["id"]))
+                    self.changed(call)
+                result = self.wire(call, user_id, device)
+            elif action == "end":
+                # The device that never took part only stops ringing, unless somebody declined there.
+                taken = call["device"].get(user_id)
+                if call["state"] != "ended" and (taken in (None, device)):
+                    self.finish(call, "ended" if call["state"] == "active" else "cancelled" if user_id == call["caller"] else "busy" if body.get("reason") == "busy" else "declined")
+                result = self.wire(call, user_id, device)
+            elif action == "signal":
+                if type(body.get("muted")) is bool: call["muted"][user_id] = body["muted"]
+                if body.get("effect") is not None:
+                    if body["effect"] not in self.EFFECTS: raise APIError(400, "invalid_effect", "Diesen Effekt kennt der Server noch nicht.")
+                    call["number"] += 1; call["effects"] = (call["effects"] + [(call["number"], user_id, body["effect"])])[-30:]
+                self.changed(call); result = self.wire(call, user_id, device)
+            else: raise APIError(404, "not_found", "Route nicht gefunden.")
+        if call["state"] == "ended": self.settle(call)
+        return result
+
+    def get(self, handler, user_id, parts, query):
+        device = "watch" if handler.from_watch else "phone"
+        if parts == ["v1", "call", "history"]:
+            with self.app.database.connect() as db: rows = db.execute("SELECT * FROM calls WHERE ended_at IS NOT NULL ORDER BY created_at DESC LIMIT 100").fetchall()
+            return {"calls": [{"id": r["id"], "caller_id": r["caller_id"], "created_at": r["created_at"], "reason": r["reason"], "seconds": self.seconds(r)} for r in rows]}
+        if parts != ["v1", "call", "state"]: raise APIError(404, "not_found", "Route nicht gefunden.")
+        try: known, after, wait = int(query.get("version", ["-1"])[0]), int(query.get("effect", ["0"])[0]), min(20, max(0, float(query.get("wait", ["0"])[0])))
+        except ValueError: raise APIError(400, "invalid_version", "Anrufstand ungültig.")
+        deadline = time.monotonic() + wait
+        with self.condition:
+            call = self.find(user_id, query.get("id", [""])[0])
+            if user_id == call["callee"] and not call["ringing"]: call["ringing"] = True; self.changed(call)
+            while True:
+                call["seen"][user_id] = time.monotonic(); left = deadline - time.monotonic()
+                if call["version"] != known or call["state"] == "ended" or left <= 0: return self.wire(call, user_id, device, after)
+                self.condition.wait(min(left, 5))
+
+    def register(self, user_id, device, body):
+        token, environment = safe_text(body.get("token", ""), 256).lower(), body.get("environment", "production")
+        if environment not in {"sandbox", "production"} or token and not re.fullmatch(r"[0-9a-f]{32,256}", token): raise APIError(400, "invalid_call_token", "Der Anruf-Token ist ungültig.")
+        with self.app.database.connect() as db: db.execute("INSERT INTO call_tokens VALUES(?,?,?,?,?) ON CONFLICT(user_id,device) DO UPDATE SET token=CASE WHEN excluded.token='' THEN call_tokens.token ELSE excluded.token END,environment=excluded.environment,updated_at=excluded.updated_at", (user_id, device, token, environment, iso_now()))
+        return {"push_ready": self.app.apns.enabled}
+
+    def tokens(self, user_id):
+        with self.app.database.connect() as db: return {r["device"]: dict(r) for r in db.execute("SELECT * FROM call_tokens WHERE user_id=?", (user_id,))}
+
+    def start(self, user_id, device, body):
+        call_id, partner = self.identifier(body.get("id")), next(iter(self.app.partner_ids(user_id)), None)
+        if not partner: raise APIError(404, "partner_missing", "Es gibt noch keine zweite Person.")
+        known = self.tokens(partner)
+        if not known: raise APIError(409, "call_unavailable", "Anrufe klappen, sobald RJ Love auf dem anderen iPhone aktualisiert und einmal geöffnet wurde.")
+        quiet = self.app.notification_hub.quiet(partner)
+        with self.condition:
+            call = self.current
+            if call and call["state"] != "ended":
+                if call["id"] == call_id: return self.wire(call, user_id, device)
+                # Both called at the same moment: that is one call.
+                if call["state"] == "ringing" and call["callee"] == user_id: raise APIError(409, "call_incoming", "Du wirst gerade selbst angerufen.")
+                raise APIError(409, "call_busy", "Es läuft schon ein Anruf zwischen euch.")
+            if quiet["active"] and body.get("force") is not True: raise APIError(409, "partner_quiet", f"Gerade ist Ruhezeit: {quiet['label']}.")
+            now, stamp = time.monotonic(), iso_now()
+            with self.app.database.connect() as db:
+                if db.execute("SELECT 1 FROM calls WHERE id=?", (call_id,)).fetchone(): raise APIError(410, "call_ended", "Der Anruf ist schon vorbei.")
+                db.execute("INSERT INTO calls(id,caller_id,callee_id,created_at) VALUES(?,?,?,?)", (call_id, user_id, partner, stamp))
+            call = self.current = {"id": call_id, "caller": user_id, "callee": partner, "state": "ringing", "created": now, "created_at": stamp, "answered": None, "answered_at": None, "ended": None, "reason": "", "version": 1, "ringing": False,
+                "device": {user_id: device}, "keys": {k: secrets.token_urlsafe(24) for k in (user_id, partner)}, "muted": {}, "seen": {user_id: now}, "effects": [], "number": 0, "settled": False,
+                "sound": {k: collections.deque() for k in (user_id, partner)}, "count": {user_id: 0, partner: 0}}
+            result = self.wire(call, user_id, device)
+        self.app.chat.wake()
+        threading.Thread(target=self.watch, args=(call,), daemon=True).start()
+        return result
+
+    # Ringing and the end
+
+    def ring(self, call, device):
+        """One wake-up from Apple. iOS shows the call before the app has said a word."""
+        entry = self.tokens(call["callee"]).get(device)
+        if not entry or not entry["token"] or not self.app.apns.enabled: return
+        topic = (WATCH_BUNDLE_ID if device == "watch" else APP_BUNDLE_ID) + ".voip"
+        payload = {"aps": {}, "rj_call": call["id"], "rj_name": self.app.name_for(call["callee"], call["caller"]), "rj_at": call["created_at"]}
+        def work():
+            status, reason = self.app.apns.deliver(call["callee"], entry["token"], entry["environment"], payload, topic=topic, push_type="voip", expiration=int(time.time()) + self.RING_SECONDS)
+            self.app.logger.info("Anruf-Klingeln (%s): %s %s", device, status or "keine Antwort", reason)
+            if status == "410" or reason in {"BadDeviceToken", "Unregistered"}:
+                with self.app.database.connect() as db: db.execute("UPDATE call_tokens SET token='' WHERE token=?", (entry["token"],))
+        threading.Thread(target=work, daemon=True).start()
+
+    def watch(self, call):
+        """Looks after one call from the first ring to the end."""
+        try:
+            callee = call["callee"]; self.ring(call, "phone"); repeats, wrist = 0, False
+            if self.app.notification_hub.watch_alone(callee) or self.app.life.offline(callee): self.ring(call, "watch"); wrist = True
+            while True:
+                again = watch = False
+                with self.condition:
+                    self.condition.wait(1); now = time.monotonic(); age = now - call["created"]
+                    if call["state"] == "ended": break
+                    if call["state"] == "ringing":
+                        if age > self.RING_SECONDS: self.finish(call, "missed")
+                        elif now - call["seen"][call["caller"]] > self.LOST_SECONDS: self.finish(call, "cancelled")
+                        elif not call["ringing"]:
+                            if repeats < len(self.REPEAT) and age > self.REPEAT[repeats]: repeats += 1; again = True
+                            if not wrist and age > self.WATCH_AFTER: wrist = watch = True
+                    elif any(now - call["seen"].get(k, call["answered"]) > self.LOST_SECONDS for k in (call["caller"], callee)): self.finish(call, "lost")
+                if again: self.ring(call, "phone")
+                if watch: self.ring(call, "watch")
+        except Exception: self.app.logger.exception("Anruf konnte nicht begleitet werden")
+        finally:
+            with self.condition:
+                if call["state"] != "ended": self.finish(call, "lost")
+            self.settle(call)
+
+    def finish(self, call, reason):
+        """Under the lock."""
+        if call["state"] == "ended": return
+        call.update(state="ended", reason=reason, ended=time.monotonic()); call["sound"] = {k: collections.deque() for k in call["sound"]}
+        self.changed(call)
+
+    def settle(self, call):
+        """Once per call: the entry in the list, the card in the chat, and a word about a missed one."""
+        with self.condition:
+            if call["settled"]: return
+            call["settled"] = True
+        with self.app.database.connect() as db: db.execute("UPDATE calls SET ended_at=?,reason=? WHERE id=?", (iso_now(), call["reason"], call["id"]))
+        self.app.happenings.add(call["caller"], "call", call["id"])
+        if call["reason"] in {"missed", "cancelled"}:
+            name = (self.app.user_by_id(call["caller"]) or {"display_name": "Schatzi"})["display_name"]
+            self.app.create_event(call["callee"], "missed_call", name, "📞 Verpasster Anruf", {"call_id": call["id"]})
+        self.app.chat.wake()
+
+    # The voice. Many small requests a second, so nothing here touches the database.
+
+    def talking(self, handler, query):
+        call, key = self.current, handler.headers.get("X-RJ-Call") or ""
+        if not call or call["id"] != query.get("id", [""])[0].upper(): raise APIError(404, "call_missing", "Diesen Anruf gibt es nicht mehr.")
+        user_id = next((k for k, v in call["keys"].items() if hmac.compare_digest(v.encode(), key.encode())), None)
+        if not user_id: raise APIError(403, "call_key", "Dieser Anruf gehört zu einem anderen Gerät.")
+        if call["state"] == "ended": raise APIError(410, "call_ended", "Der Anruf ist vorbei.")
+        return call, user_id
+
+    def receive(self, handler, query):
+        try: length = int(handler.headers.get("Content-Length", "0"))
+        except ValueError: length = 0
+        call, user_id = self.talking(handler, query)
+        if not 0 < length <= self.MAX_PACKET: raise APIError(413, "invalid_audio", "Dieses Tonstück ist leer oder zu groß.")
+        data = handler.rfile.read(length)
+        if len(data) != length: raise APIError(400, "incomplete_upload", "Upload unterbrochen.")
+        with self.condition:
+            now = time.monotonic(); call["seen"][user_id] = now
+            if call["state"] == "active":
+                lane = call["sound"][user_id]; call["count"][user_id] += 1; lane.append((call["count"][user_id], now, data))
+                while lane and now - lane[0][1] > self.KEEP_SECONDS: lane.popleft()
+                self.condition.notify_all()
+        handler.send_empty()
+
+    def deliver(self, handler, query):
+        call, user_id = self.talking(handler, query); them = self.other(call, user_id)
+        try: after, wait = int(query.get("after", ["0"])[0]), min(10, max(0, float(query.get("wait", ["0"])[0])))
+        except ValueError: raise APIError(400, "invalid_after", "Tonposition ungültig.")
+        deadline = time.monotonic() + wait
+        with self.condition:
+            while True:
+                call["seen"][user_id] = time.monotonic()
+                if call["state"] == "ended": raise APIError(410, "call_ended", "Der Anruf ist vorbei.")
+                fresh = [p for p in call["sound"][them] if p[0] > after]; left = deadline - time.monotonic()
+                if fresh or left <= 0: break
+                self.condition.wait(min(left, 5))
+        handler.send_response(200)
+        for name, value in (("Content-Type", "application/octet-stream"), ("X-RJ-Next", str(fresh[-1][0] if fresh else after)), ("Cache-Control", "no-store")): handler.send_header(name, value)
+        data = b"".join(p[2] for p in fresh); handler.send_header("Content-Length", str(len(data)))
+        try: handler.end_headers(); handler.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError): handler.close_connection = True
 
 
 class PlanService:
@@ -6776,7 +7197,7 @@ class HappeningService:
     messages, so apps before 13.0 neither see nor count them. Nothing from before the update is added.
     """
     RECORDS = {"moment", "instant", "photo_request", "calendar", "reminder", "milestone", "wish", "coupon", "gratitude", "checkin", "ritual", "poop", "diary", "note"}
-    KINDS = RECORDS | {"fart", "heart", "lovenote", "question", "document"}
+    KINDS = RECORDS | {"fart", "heart", "lovenote", "question", "document", "call"}
     TOGETHER = {"heart": 1800, "moment": 900, "document": 900, "instant": 900, "reminder": 900, "wish": 900, "calendar": 900}  # seconds
     FIELDS = ("title", "text", "message", "caption", "emoji", "start_at", "due_at", "completed", "media_kind", "rating", "recurrence", "entry_type", "day")
     LIMIT = 400
@@ -6848,6 +7269,9 @@ class HappeningService:
         elif refs and kind == "lovenote":
             note = db.execute("SELECT id,kind,signal,caption,image IS NOT NULL picture FROM love_notes WHERE id=?", (refs[-1],)).fetchone()
             details = {"note_kind": note["kind"], "emoji": note["signal"], "text": note["caption"], "picture": bool(note["picture"])} if note else None
+        elif refs and kind == "call":
+            call = db.execute("SELECT * FROM calls WHERE id=?", (refs[-1],)).fetchone()
+            details = {"reason": call["reason"], "seconds": CallService.seconds(call)} if call else None
         elif refs and kind == "document":
             rows = [db.execute("SELECT d.id,COALESCE(n.filename,a.filename) name FROM shared_documents d JOIN assets a ON a.id=d.asset_id LEFT JOIN document_names n ON n.document_id=d.id WHERE upper(d.id)=?", (r,)).fetchone() for r in refs]
             rows = [r for r in rows if r]
@@ -7763,6 +8187,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         return self.server.app  # type: ignore[attr-defined]
 
     def log_message(self, fmt: str, *args: Any) -> None:
+        if getattr(self, "path", "").startswith("/v1/call/audio"): return  # many a second while two people talk
         if self.path.startswith(("/cinema-media/", "/cinema-oauth/")): return
         message=fmt % args
         message=re.sub(r"/(bark|push-image|push-ack|push-integration)(?:/[^ ?\"]*)?(?:\?[^ \"]*)?", r"/\1/[redacted]", message)
@@ -7831,6 +8256,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
 
     def setup(self) -> None:
         super().setup(); self.rfile = BodyReader(self.rfile)
+        # Small answers leave at once, a call depends on it. A phone that already hung up is no error.
+        with contextlib.suppress(OSError): self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, True)
 
     def handle_one_request(self) -> None:
         """An unread body would be taken for the beginning of the next request on the same connection."""
@@ -8139,7 +8566,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         self.send_json(200 if ok else 502, {"code": 200 if ok else 502, "message": "success" if ok else "Bark delivery failed; check server push status"}); return True
 
 
-    QUIET_PATHS = ("/v1/radio", "/v1/cinema", "/v1/chat/typing", "/v1/chat/hearing", "/v1/chat/stickers", "/v1/live-activities", "/v1/nearby", "/v1/auth", "/v1/speech", "/v1/devices", "/v1/live-location", "/bark")
+    QUIET_PATHS = ("/v1/radio", "/v1/call", "/v1/cinema", "/v1/chat/typing", "/v1/chat/hearing", "/v1/chat/stickers", "/v1/live-activities", "/v1/nearby", "/v1/auth", "/v1/speech", "/v1/devices", "/v1/live-location", "/bark")
 
     def told(self) -> None:
         """Whatever this request changed: the waiting chats look at once. One place, so nothing can be forgotten."""
@@ -8159,6 +8586,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.app.cinema.stream(self,stream_parts[2],stream_parts[3] if len(stream_parts)==4 else None); return
             if path.startswith("/v1/cinema/"):
                 self.send_json(200, self.app.cinema.get(self.current_user(), path, query)); return
+            if path == "/v1/call/audio": self.app.calls.deliver(self, query); return
+            if parts[:2] == ["v1", "call"]:
+                self.send_json(200, self.app.calls.get(self, self.current_user(), parts, query)); return
             if path == "/v1/settings":
                 self.send_json(200,self.app.settings(self.current_user()));return
             if path == "/v1/documents":
@@ -8289,7 +8719,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self._logout()
                 return
 
+            if path == "/v1/call/audio": self.app.calls.receive(self, query); return
             user_id = self.current_user()
+            if parts[:2] == ["v1","call"]:
+                self.send_json(200,self.app.calls.post(self,user_id,parts,self.read_json()));return
             if parts[:2] == ["v1","chat"]:
                 self.send_json(200,self.app.chat.post(self,user_id,parts,self.read_json()));return
             if path == "/v1/speech":
@@ -8729,6 +9162,9 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
 
     def _authorized_asset(self,asset_id,user_id=None,public=False):
         row=self._asset_row(asset_id)
+        # Protected media leave the server only through GuardService, whoever asks and with whatever app.
+        with self.app.database.connect() as db:
+            if db.execute("SELECT 1 FROM guarded_media WHERE asset_id=?",(asset_id,)).fetchone():raise APIError(404,"asset_missing","Dieses Medium ist geschützt.")
         if not public and row["owner_id"]!=user_id:
             with self.app.database.connect() as db:
                 shared=self._asset_shared(db,asset_id,user_id)
@@ -9523,7 +9959,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
-            for table in ("devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
+            for table in ("devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor", "call_tokens"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
         self.send_empty()
 
@@ -10389,7 +10825,7 @@ def main() -> int:
                                 if not password.startswith("scrypt$"):
                                     old["password"] = app.encode_password(password)
                                 with app.database.connect() as db:
-                                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
+                                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor", "call_tokens"):
                                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (old["id"],))
                         app.save_config()
                     app.synchronize_credential_versions()

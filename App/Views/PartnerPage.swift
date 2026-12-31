@@ -33,7 +33,7 @@ private struct PartnerHead: View {
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         VStack(spacing: 5) {
-            Button { suggesting = true } label: { PartnerAvatar(name: name, size: 104).background { SkyHalo(size: 104) }.overlay(alignment: .bottomTrailing) { if app.partner?.presence?.offline != nil { OfflineBadge(size: 32).offset(x: -1, y: -1) } } }.buttonStyle(.lovePress).padding(.bottom, 5).accessibilityHint("Profilbild vorschlagen").accessibilityIdentifier("partner-avatar")
+            Button { suggesting = true } label: { PartnerAvatar(name: name, size: 104).background { SkyHalo(size: 104) }.overlay(alignment: .bottomTrailing) { OfflineBadge.of(app.partner?.presence, size: 32).offset(x: -1, y: -1) } }.buttonStyle(.lovePress).padding(.bottom, 5).accessibilityHint("Profilbild vorschlagen").accessibilityIdentifier("partner-avatar")
             if app.features?.nicknameEnabled == true || NicknameEditor.preview {
                 Button { naming = true } label: { HStack(spacing: 7) { Text(name).font(.loveDisplay(30, weight: .bold)).multilineTextAlignment(.center); Image(systemName: "pencil").font(.subheadline.weight(.bold)).foregroundStyle(.tertiary) }.padding(.leading, 21).contentShape(Rectangle()) }
                     .buttonStyle(.lovePress).accessibilityLabel(name + ", Spitznamen ändern").accessibilityIdentifier("partner-nickname")
@@ -119,7 +119,7 @@ private struct PartnerPhone: View {
     private var watchWords: String {
         guard let watch = presence?.watch else { return "Nicht verbunden" }
         let missing = watch.check?.rights.filter { $0.answer == "no" }.map(\.id) ?? []
-        return (watch.apart == true ? watch.words : "Verbunden") + (missing.isEmpty ? "" : " · nicht erlaubt: " + missing.joined(separator: ", "))
+        return (watch.online == true ? "Gerade online" : watch.apart == true ? watch.words : "Verbunden") + (watch.networkWords.map { " · " + $0 } ?? "") + (missing.isEmpty ? "" : " · nicht erlaubt: " + missing.joined(separator: ", "))
     }
     var body: some View {
         LoveGroup("Gerade eben") {
@@ -231,15 +231,26 @@ struct PartnerSeenLine: View {
     @Environment(AppState.self) private var app
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { line in
-            let words = Self.words(typing: typing, activity: app.partner.flatMap { app.activity[$0.id] }, now: line.date), live = typing != nil || words == "online", away = live ? nil : app.partner?.presence?.offline.map { OfflineText.words($0, now: line.date) }
+            let look = look(line.date)
             ZStack {
                 HStack(spacing: 5) {
-                    if live { Circle().fill(.green).frame(width: 7, height: 7) }
-                    if away != nil { Image(systemName: OfflineText.symbol).imageScale(.small).fontWeight(.bold) }
-                    Text(away ?? words)
-                }.foregroundStyle(live ? AnyShapeStyle(Color.green) : away != nil ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary)).lineLimit(1).fixedSize().id(away ?? words).transition(.blurReplace)
-            }.animation(.smooth(duration: 0.35), value: away ?? words)
+                    if look.live { Circle().fill(.green).frame(width: 7, height: 7) }
+                    if let symbol = look.symbol { Image(systemName: symbol).imageScale(.small).fontWeight(.bold) }
+                    Text(look.words)
+                }.foregroundStyle(look.tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).lineLimit(1).fixedSize().id(look.words).transition(.blurReplace)
+            }.animation(.smooth(duration: 0.35), value: look.words)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("partner-seen")
+    }
+    private struct Look { var words: String; var symbol: String?; var tint: Color?; var live = false }
+    /// One thing at a time, the most telling first.
+    private func look(_ now: Date) -> Look {
+        let words = Self.words(typing: typing, activity: app.partner.flatMap { app.activity[$0.id] }, now: now), presence = app.partner?.presence
+        if typing != nil || words == "online" { return Look(words: words, tint: .green, live: true) }
+        if presence?.watch?.online == true { return Look(words: "online auf der Uhr", symbol: "applewatch", tint: .green) }
+        if presence?.watchOnly == true { return Look(words: "nur über die Uhr erreichbar", symbol: "applewatch", tint: LovePalette.cyan) }
+        if let offline = presence?.offline { return Look(words: OfflineText.words(offline, now: now), symbol: OfflineText.symbol, tint: .red) }
+        if presence?.driving != nil { return Look(words: "fährt gerade Auto", symbol: "car.fill", tint: LovePalette.blue) }
+        return Look(words: words)
     }
     static func words(typing: String?, activity: PartnerActivity?, now: Date) -> String {
         switch typing {

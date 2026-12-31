@@ -107,11 +107,15 @@ extension Array where Element: Hashable { func uniqued() -> [Element] { var seen
 struct ChatInfoSheet: View {
     let message: ChatMessage
     let partner: String
+    @ViewBuilder private var arrivals: some View {
+        if let at = message.deliveredOn?["phone"] { line("Auf dem iPhone", at, "iphone") }
+        if let at = message.deliveredOn?["watch"] { line("Auf der Apple Watch", at, "applewatch") }
+    }
     private func line(_ title: String, _ text: String?, _ symbol: String) -> some View { LabeledContent { Text(text.flatMap(ChatClock.date).map { $0.formatted(.dateTime.day().month().year().hour().minute().second()) } ?? "Noch nicht").monospacedDigit() } label: { Label(title, systemImage: symbol) } }
     var body: some View {
         NavigationStack {
             List {
-                Section { line("Gesendet", message.createdAt, "paperplane"); if message.payload.fromWatch { LabeledContent { Text("Apple Watch") } label: { Label("Von", systemImage: "applewatch") } }; if message.ownerID == ChatStore.shared.me { line("Zugestellt", message.deliveredAt ?? message.readAt, "checkmark"); line("Gelesen", message.readAt, "eye") }; if message.payload.editedAt != nil { line("Bearbeitet", message.payload.editedAt, "pencil") }; if message.pinnedAt != nil { line("Angeheftet", message.pinnedAt, "pin") } }
+                Section { line("Gesendet", message.createdAt, "paperplane"); if message.payload.fromWatch { LabeledContent { Text("Apple Watch") } label: { Label("Von", systemImage: "applewatch") } }; if message.ownerID == ChatStore.shared.me { if message.reached.isEmpty { line("Zugestellt", message.deliveredAt ?? message.readAt, "checkmark") } else { arrivals }; line("Gelesen", message.readAt, "eye") }; if message.payload.editedAt != nil { line("Bearbeitet", message.payload.editedAt, "pencil") }; if message.pinnedAt != nil { line("Angeheftet", message.pinnedAt, "pin") } }
                 if !message.reactions.isEmpty { Section("Reaktionen") { ForEach(message.reactions, id: \.userID) { LabeledContent($0.userID == ChatStore.shared.me ? "Du" : partner, value: $0.emoji) } } }
                 if message.ownerID == ChatStore.shared.me { Section { Text("Eigene Nachrichten lassen sich bis 1 Stunde nach dem Senden bearbeiten oder für beide löschen.").font(.footnote).foregroundStyle(.secondary) } }
             }.navigationTitle("Info").navigationBarTitleDisplayMode(.inline)

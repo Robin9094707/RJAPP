@@ -22,9 +22,12 @@ struct WatchPartner: View {
         .navigationTitle(model.name).navigationBarTitleDisplayMode(.inline)
     }
     private var state: String {
+        if model.presence?.watch?.online == true, !model.active { return "Gerade auf der Uhr online" }
+        if model.presence?.watchOnly == true { return "Nur über die Uhr erreichbar" }
         if let offline = model.presence?.offline { return offline.empty ? "Akku leer" + since(offline.since) : "Offline" + since(offline.since) }
         if let rest = model.presence?.rest { return "Hat Ruhe bis " + rest.until.formatted(date: .omitted, time: .shortened) }
         if model.presence?.focused == true { return "Hat den Fokus an" }
+        if model.presence?.driving != nil { return "Fährt gerade Auto" }
         return model.active ? "Gerade in RJ Love" : model.glance.distance.map { "Entfernung: " + $0 } ?? "Alles in Ordnung"
     }
     private func since(_ text: String?) -> String { text?.rjDate.map { " seit " + $0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened) } ?? "" }
@@ -49,8 +52,8 @@ struct WatchPartner: View {
         guard let value = model.presence else { return [] }
         var list: [Fact] = []
         if let battery = value.batteryLevel { list.append(Fact(id: value.batteryState == "charging" ? "Lädt" : value.lowPowerMode == true ? "Stromsparen" : "Akku", value: "\(battery) %", symbol: value.batteryState == "charging" ? "battery.100percent.bolt" : battery <= 20 ? "battery.25percent" : "battery.75percent", tint: WatchBattery.tint(battery, charging: value.batteryState == "charging"))) }
-        if let net = value.wifiName ?? value.networkDetail ?? value.networkType.map({ $0 == "wifi" ? "WLAN" : $0 == "cellular" ? "Mobilfunk" : $0 }) { list.append(Fact(id: "Netz", value: net, symbol: value.wifiName != nil ? "wifi" : "antenna.radiowaves.left.and.right", tint: LovePalette.blue)) }
-        if let watch = value.watch, watch.apart != true { list.append(Fact(id: "Apple Watch", value: "Verbunden", symbol: "applewatch", tint: LovePalette.pink)) }
+        if let net = value.wifiName ?? value.networkDetail ?? value.networkType.map({ $0 == "offline" ? "Kein Netz" : $0 == "wifi" ? "WLAN" : $0 == "cellular" ? "Mobilfunk" : $0 }) { list.append(Fact(id: "Netz", value: net, symbol: value.wifiName != nil ? "wifi" : "antenna.radiowaves.left.and.right", tint: LovePalette.blue)) }
+        if let watch = value.watch, watch.apart != true || watch.online == true || watch.only == true { list.append(Fact(id: "Apple Watch", value: watch.networkWords ?? (watch.apart != true ? "Verbunden" : "Online"), symbol: "applewatch", tint: LovePalette.pink)) }
         if let motion = value.motion, motion != "Unbekannt" { list.append(Fact(id: "Bewegung", value: MotionPresentation.title(motion), symbol: MotionPresentation.symbol(motion), tint: LovePalette.cyan)) }
         if let steps = value.steps { list.append(Fact(id: "Schritte", value: steps.formatted(.number.locale(Locale(identifier: "de_DE"))), symbol: "shoeprints.fill", tint: LovePalette.coral)) }
         if let sleep = value.sleepMinutes, sleep > 0 { list.append(Fact(id: "Schlaf", value: "\(sleep / 60) h \(sleep % 60) min", symbol: "bed.double.fill", tint: LovePalette.violet)) }

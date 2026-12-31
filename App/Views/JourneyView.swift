@@ -213,7 +213,7 @@ struct TripDetailView: View {
                 HStack(spacing: 12) {
                     LoveIcon(symbol: trip.symbol, tint: TripStyle.tint(trip), size: 46)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(trip.open ? "\(name) ist gerade unterwegs" : trip.title).font(.title3.bold())
+                        Text(trip.open ? trip.mode == "car" ? "\(name) fährt gerade Auto" : "\(name) ist gerade unterwegs" : trip.title).font(.title3.bold())
                         Text(trip.started.formatted(.dateTime.weekday(.wide).day().month(.wide)) + ", " + JourneyText.time(trip.started) + (trip.open ? " – jetzt" : " – " + JourneyText.time(trip.ended))).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -223,6 +223,10 @@ struct TripDetailView: View {
                     if trip.mode != "walk" {
                         LoveMetric(title: "Im Schnitt", value: JourneyText.speed(trip.averageSpeed), symbol: "gauge.with.dots.needle.33percent", tint: LovePalette.cyan)
                         LoveMetric(title: "Höchstens", value: JourneyText.speed(trip.maxSpeed), symbol: "gauge.with.dots.needle.67percent", tint: LovePalette.coral)
+                    }
+                    if let words = trip.flowWords, let stood = trip.stood {
+                        LoveMetric(title: "Verkehr", value: words, symbol: trip.flow == "good" ? "checkmark.circle.fill" : "car.2.fill", tint: trip.flow == "good" ? .green : .orange)
+                        LoveMetric(title: "Gestanden", value: stood < 60 ? "Kaum" : JourneyText.duration(TimeInterval(stood)), symbol: "pause.circle.fill", tint: LovePalette.pink)
                     }
                 }
                 VStack(alignment: .leading, spacing: 14) {
@@ -267,7 +271,7 @@ struct JourneySettingsView: View {
         NavigationStack {
             Form {
                 Section { Toggle("Meine Wege aufzeichnen", isOn: $model.settings.enabled) } footer: { Text("Ihr seht gegenseitig besuchte Orte und Fahrten. Aufgezeichnet wird nur, solange du deinen Standort teilst. Ausgeschaltet sieht \(app.partner?.displayName ?? "Schatzi") auch deine bisherigen Wege nicht mehr.") }
-                Section { Toggle("Fahrten von \(app.partner?.displayName ?? "Schatzi") melden", isOn: $model.settings.driveAlerts) } footer: { Text("Du bekommst eine Mitteilung beim Losfahren und beim Ankommen.") }
+                Section { Toggle("Fahrten von \(app.partner?.displayName ?? "Schatzi") melden", isOn: $model.settings.driveAlerts) } footer: { Text("Du bekommst eine Mitteilung, sobald eine Autofahrt sicher erkannt ist, und nach dem Ankommen mit Strecke, Dauer und Verkehr.") }
                 Section { Picker("Aufbewahren", selection: $model.settings.retentionDays) { ForEach([7, 30, 90, 180, 365, 730], id: \.self) { Text($0 == 7 ? "7 Tage" : $0 == 30 ? "1 Monat" : $0 == 365 ? "1 Jahr" : $0 == 730 ? "2 Jahre" : "\($0 / 30) Monate").tag($0) } } } footer: { Text("Ältere eigene Wege löscht euer Server von selbst.") }
                 Section { Button("Alle meine Wege löschen", role: .destructive) { deleting = true } }
                 Section("So bleibt der Akku voll") { Text("In Ruhe nutzt RJ Love nur WLAN und Funkmasten. Erst wenn der Bewegungssensor merkt, dass du losgehst oder losfährst, wird genau gemessen.").font(.footnote).foregroundStyle(.secondary) }

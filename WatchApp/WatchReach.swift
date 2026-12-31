@@ -32,7 +32,7 @@ import WidgetKit
     // MARK: Together or apart
 
     /// The iPhone answered or took something: both are together.
-    func met() { patience?.cancel(); pinged = nil; lost = false; apart = false; if said { Task { await report() } } }
+    func met() { WatchNet.shared.near = true; patience?.cancel(); pinged = nil; lost = false; apart = false; if said { Task { await report() } } }
 
     /// While the app is on screen. A short gap is normal, so it only counts after a while.
     func look() {
@@ -43,12 +43,12 @@ import WidgetKit
             // Clearly gone counts after some twenty seconds. Mere silence needs longer, and the letter must still lie here.
             var gone = 0, silent = 0
             while gone < 3, silent < 4 {
-                switch await ask() { case true?: met(); return; case false?: gone += 1; case nil: silent += 1 }
+                switch await ask() { case true?: met(); return; case false?: WatchNet.shared.near = false; gone += 1; case nil: silent += 1 }
                 if gone < 3, silent < 4 { try? await Task.sleep(for: .seconds(10)) }
                 guard !Task.isCancelled, WKApplication.shared().applicationState == .active else { return }
             }
             guard !Task.isCancelled, gone == 3 || open || lost else { return }
-            apart = true; await report()
+            WatchNet.shared.near = false; apart = true; await report()
         }
     }
     /// "Reachable" alone can be out of date, so the iPhone has to answer. nil: neither a yes nor a clear no.

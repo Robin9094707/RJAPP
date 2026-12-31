@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.4.1)
+# RJ Love – Datenschutz und Datenflüsse (App 13.5.0)
+
+**Neu in 13.5.0:** Beide sehen, ob eine Nachricht auf dem iPhone oder der Uhr angekommen ist, ob RJ Love auf der Uhr offen ist und ob sie LTE, WLAN oder das iPhone nutzt. Die Verbindungsart bleibt nur im Arbeitsspeicher des Servers. Aus den vorhandenen Fahrtpunkten wird zusätzlich die Standzeit berechnet; neue Ortsdaten entstehen nicht.
 
 **Neu in 13.4.1:** Ist eine Uhr verbunden, sehen beide davon: wann sie sich zuletzt gemeldet hat, ihren Akku, die Versionen von watchOS und RJ Love und ob Mitteilungen, Standort, Bewegung und Mikrofon dort erlaubt sind. Der Server behält nur den neuesten Stand und löscht ihn beim Abmelden. An Nachrichten von der Uhr merkt er sich, dass sie von dort kamen.
 

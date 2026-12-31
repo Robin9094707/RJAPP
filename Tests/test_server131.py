@@ -41,8 +41,9 @@ class Server131Tests(unittest.TestCase):
 
     def test_unconfirmed_message_proves_it_quickly_and_any_sign_ends_it(self):
         self.begin(); self.later(200); self.app.life.pushed(self.b)
-        self.later(170); self.assertIsNone(self.away())
-        self.later(20); found = self.away(); self.assertTrue(found['sure'])
+        self.later(30); self.assertIsNone(self.away())
+        self.later(15); self.assertFalse(self.away()['sure'])
+        self.later(145); found = self.away(); self.assertTrue(found['sure'])
         self.assertEqual(found['since'], server.iso(self.app.life.states[self.b]['seen']))
         state = self.call('/v1/chat', 0); self.assertTrue(state['offline']['sure'])
         self.assertTrue(self.call('/v1/bootstrap', 0)['partners'][0]['presence']['offline']['sure'])
@@ -102,8 +103,8 @@ class Server131Tests(unittest.TestCase):
 
     def test_nobody_watching_means_no_questions_and_a_restart_is_not_their_fault(self):
         self.begin(); self.later(5000); self.app.life.tick(); self.assertEqual(self.probes(), [])
-        self.app.life.pushed(self.b); self.app.life.started = self.clock; self.later(200); self.assertIsNone(self.away())
-        self.later(200); self.assertTrue(self.away())
+        self.app.life.pushed(self.b); self.app.life.started = self.clock; self.later(30); self.assertIsNone(self.away())
+        self.later(400); self.assertTrue(self.away()['sure'])
 
     def test_signs_survive_a_restart(self):
         self.begin(); again = server.LifeSigns(self.app)

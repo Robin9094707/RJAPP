@@ -38,7 +38,7 @@ class WatchTests(base.PlanTests.__mro__[1]):
         self.assertEqual((phone, phone_topic, watch, watch_topic), (PHONE_TOKEN, 'de.rj.love', WATCH_TOKEN, WATCH))
         self.assertEqual((first['aps']['mutable-content'], 'category' in first['aps']), (1, False))
         self.assertEqual((second['aps']['category'], second['aps']['content-available'], 'mutable-content' in second['aps']), ('RJ_CHAT', 1, False))
-        self.assertEqual((first['aps']['alert'], first['rj_url'], first['rj_delivered']), (second['aps']['alert'], second['rj_url'], second['rj_delivered']))
+        self.assertEqual((first['aps']['alert'], first['rj_url'], first['rj_delivered'] + '?device=watch'), (second['aps']['alert'], second['rj_url'], second['rj_delivered']))
         self.phone()  # the iPhone registers at every start
         self.assertEqual(self.known(), [WATCH_TOKEN])
 

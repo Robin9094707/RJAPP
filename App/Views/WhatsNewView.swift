@@ -13,6 +13,12 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "watch-only", symbol: "applewatch.radiowaves.left.and.right", tint: LovePalette.cyan, title: "iPhone aus? Uhr da?",
+                        detail: "Ein stilles iPhone fällt jetzt schneller auf. Antwortet nur noch die Uhr, steht das im Chat, mit ihrem Akku und LTE oder WLAN."),
+        WhatsNewFeature(id: "reached", symbol: "iphone.and.arrow.forward", tint: LovePalette.pink, title: "Wo ist es angekommen?",
+                        detail: "Ganz klein unter deiner Nachricht: ein iPhone, eine Uhr oder beides."),
+        WhatsNewFeature(id: "drive", symbol: "car.fill", tint: LovePalette.blue, title: "Fährt gerade Auto",
+                        detail: "Fahrten werden schneller und sicherer erkannt. Danach siehst du Strecke, Dauer, Schnitt und wie der Verkehr war."),
         WhatsNewFeature(id: "watch-linked", symbol: "checkmark.applewatch", tint: LovePalette.pink, title: "Ist die Uhr verbunden?",
                         detail: "Ein Uhr-Symbol im Chat zeigt es. Im Profil unter „Apple Watch“ seht ihr beide, was auf euren Uhren erlaubt ist."),
         WhatsNewFeature(id: "from-watch", symbol: "message.fill", tint: LovePalette.cyan, title: "Per Apple Watch gesendet",
@@ -142,7 +148,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.4.1").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.5.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

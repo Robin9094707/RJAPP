@@ -26,7 +26,7 @@ import UIKit
     static func enrich(_ p: inout PresencePayload) {
         p.batteryLevel=17;p.lowPowerMode=true;p.focused=true;p.networkType="cellular";p.networkDetail="5G";p.linkQuality="moderate";p.motion="Auto";p.speed=14
         p.locationSharing=true;p.latitude=51.2277;p.longitude=6.7735;p.horizontalAccuracy=12;p.locationTimestamp=Date.now.addingTimeInterval(-20).rjISO8601
-        p.radioPauseUntil=Date.now.addingTimeInterval(5400).rjISO8601;p.radioPauseMessage="Bin kurz im Kino 🍿";p.appVersion="13.4.1";p.iosVersion="27.3";p.thermal="fair";p.deviceName="iPhone"
+        p.radioPauseUntil=Date.now.addingTimeInterval(5400).rjISO8601;p.radioPauseMessage="Bin kurz im Kino 🍿";p.appVersion="13.5.0";p.iosVersion="27.3";p.thermal="fair";p.deviceName="iPhone"
         var permissions=PhonePermissions();permissions.outputVolume=0.35;permissions.focusAllowed=true;p.permissions=permissions
         p.audio=AudioPresence(kind:"airpods_pro",name:"AirPods Pro",playing:true,volume:0.55,limit:0.4,limitOn:true);p.music=MusicPresence(title:"Unser Lied",artist:"Die Lieblingsband",source:"Apple Music")
     }
@@ -52,7 +52,7 @@ import UIKit
             PlaceVisit(id:"v3",latitude:lake.0,longitude:lake.1,accuracy:70,name:"Café am See",arrivedAt:at(4),departedAt:at(0),open:true)],
           trips:[
             Trip(id:"t1",mode:"walk",startedAt:at(7),endedAt:at(6.4),distance:2300,maxSpeed:1.9,startLatitude:home.0,startLongitude:home.1,endLatitude:park.0,endLongitude:park.1,startName:"Zuhause",endName:"Stadtpark",open:false,track:way(home,park,7,6.4,1.4)),
-            Trip(id:"t2",mode:"car",startedAt:at(4.5),endedAt:at(4),distance:7400,maxSpeed:22,startLatitude:park.0,startLongitude:park.1,endLatitude:lake.0,endLongitude:lake.1,startName:"Stadtpark",endName:"Café am See",open:false,track:way(park,lake,4.5,4,19))])
+            Trip(id:"t2",mode:"car",startedAt:at(4.5),endedAt:at(4),distance:7400,maxSpeed:22,startLatitude:park.0,startLongitude:park.1,endLatitude:lake.0,endLongitude:lake.1,startName:"Stadtpark",endName:"Café am See",open:false,track:way(park,lake,4.5,4,19),stood:190,flow:"some")])
     }
     static func notes() -> [LoveNote] {
         [LoveNote(id:"n1",senderID:"partner",targetID:"me",kind:"drawing",signal:nil,caption:"Für dich",createdAt:Date.now.addingTimeInterval(-300).rjISO8601,seenAt:nil,hasImage:true,senderName:"Sonne"),

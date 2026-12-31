@@ -61,4 +61,6 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Marker in einer SwiftUI-`Map` bekommen auf der Uhr keine `@Environment`-Objekte, die App stürzt sonst ab. `WatchFace` nutzt deshalb `WatchModel.shared`.
 - Was ins Chatfenster gelegt wird (Plus-Menü), nie nach fester Bildschirmhöhe auslegen: `ScrollView` mit gemessener Höhe, sonst liegt es bei manchen iPhones unter der Kopfzeile.
 - „Per Apple Watch gesendet“ (`sent_from`) setzt der Server anhand von `X-RJ-Device: watch`, nie die App im Inhalt.
+- Auf watchOS 26 (Ultra 1, dafür den Simulator 26.5 nehmen) verhält sich die Chatliste anders als auf 27: Leiste erst überlagern, dann `ignoresSafeArea` für beide; beim ersten Füllen nicht nachscrollen, sonst bleibt der Chat leer.
+- `LifeSigns` trennt iPhone und Uhr (`seen` und `watch_seen`): Eine Anfrage der Uhr ist nie ein Lebenszeichen des iPhones. Zustellung je Gerät steht in `chat_delivered_on`.
 - Apple stimmt eigene Mitteilungen von iPhone und Uhr nicht zuverlässig ab. Wer sie bekommt, entscheidet deshalb `reach_watch` im Server; nie wieder einfach an beide senden.

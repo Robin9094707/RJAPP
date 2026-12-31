@@ -139,12 +139,14 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     var pinnedAt: String?
     var readAt: String?
     var deliveredAt: String?
+    /// Where it arrived: "phone", "watch" or both, with the time. From server 13.5.0 on.
+    var deliveredOn: [String: String]?
     var hasPoster: Bool
     /// Parsed once; lists sort and group by it all the time.
     let date: Date
     enum CodingKeys: String, CodingKey {
         case id, seq, payload, deleted, reactions
-        case ownerID = "owner_id", createdAt = "created_at", updatedAt = "updated_at", pinnedAt = "pinned_at", readAt = "read_at", deliveredAt = "delivered_at", hasPoster = "has_poster"
+        case ownerID = "owner_id", createdAt = "created_at", updatedAt = "updated_at", pinnedAt = "pinned_at", readAt = "read_at", deliveredAt = "delivered_at", deliveredOn = "delivered_on", hasPoster = "has_poster"
     }
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -159,6 +161,7 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         pinnedAt = try box.decodeIfPresent(String.self, forKey: .pinnedAt)
         readAt = try box.decodeIfPresent(String.self, forKey: .readAt)
         deliveredAt = try box.decodeIfPresent(String.self, forKey: .deliveredAt)
+        deliveredOn = try? box.decodeIfPresent([String: String].self, forKey: .deliveredOn)
         hasPoster = try box.decodeIfPresent(Bool.self, forKey: .hasPoster) ?? false
         date = ChatClock.date(createdAt) ?? .distantPast
     }
@@ -167,6 +170,8 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         createdAt = ChatClock.text(date); updatedAt = createdAt; seq = 0; self.deleted = deleted
         self.pinnedAt = pinnedAt; self.readAt = readAt; self.deliveredAt = deliveredAt; hasPoster = false
     }
+    /// Symbols of the devices it reached, the iPhone first.
+    var reached: [String] { [("phone", "iphone"), ("watch", "applewatch")].filter { deliveredOn?[$0.0] != nil }.map(\.1) }
     static func < (a: ChatMessage, b: ChatMessage) -> Bool { a.createdAt == b.createdAt ? a.id < b.id : a.date == b.date ? a.createdAt < b.createdAt : a.date < b.date }
 }
 

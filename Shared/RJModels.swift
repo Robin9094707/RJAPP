@@ -63,6 +63,11 @@ struct PresencePayload: Codable, Hashable, Sendable {
     /// No connection at all, as far as the server can tell. Sent from server 13.1.0 on.
     var offline: Offline?
     struct Offline: Codable, Hashable, Sendable { var since: String?; var sure: Bool?; var reason: String?; var empty: Bool { reason == "battery" } }
+    /// A drive that is certain and still going on. Sent from server 13.5.0 on.
+    var driving: Driving?
+    struct Driving: Codable, Hashable, Sendable { var tripID: String?; var since: String?; enum CodingKeys: String, CodingKey { case since, tripID = "trip_id" } }
+    /// The iPhone does not answer, but the watch does.
+    var watchOnly: Bool { offline != nil && watch?.only == true }
     /// What the Apple Watch reports about itself. Sent from server 13.4.0 on.
     var watch: Watch?
     struct Watch: Codable, Hashable, Sendable {
@@ -71,6 +76,10 @@ struct PresencePayload: Codable, Hashable, Sendable {
         var source: String?; var choice: String?
         /// From server 13.4.1 on: the last sign of life, and what is allowed on the watch.
         var seen: String?; var check: Check?
+        /// From server 13.5.0 on: RJ Love is open on the watch, how it reaches the server, and whether only the watch still answers.
+        var online: Bool?; var network: String?; var only: Bool?
+        var networkWords: String? { switch network { case "cellular": "LTE"; case "wifi": "WLAN"; case "phone": "über iPhone"; default: nil } }
+        var networkSymbol: String { network == "cellular" ? "antenna.radiowaves.left.and.right" : network == "phone" ? "iphone" : "wifi" }
         struct Check: Codable, Hashable, Sendable {
             var notifications, location, motion, microphone: String?
             var version, system: String?
@@ -89,7 +98,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         }
         var alone: Bool { apart == true && worn == true }
         var leftBehind: Bool { apart == true && worn != true }
-        var symbol: String { apart != true ? "applewatch" : alone ? "applewatch.radiowaves.left.and.right" : "applewatch.slash" }
+        var symbol: String { apart != true || online == true ? "applewatch" : alone ? "applewatch.radiowaves.left.and.right" : "applewatch.slash" }
         var words: String { apart != true ? "Apple Watch verbunden" : alone ? "Nur mit der Uhr unterwegs" : "Ohne Uhr unterwegs" }
     }
     /// Radio break of up to eight hours, with the words for the other person.
@@ -128,7 +137,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline, watch
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline, watch, driving
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version", iosVersion = "ios_version", thermal, linkQuality = "link_quality"

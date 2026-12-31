@@ -390,7 +390,7 @@ struct ChatRow: Identifiable, Equatable {
             let ends = after.map { $0.ownerID != message.ownerID || $0.date.timeIntervalSince(message.date) > 120 || !Calendar.current.isDate($0.date, inSameDayAs: message.date) || between(message.date, $0.date) } ?? true
             var row = ChatRow(id: shownAs[message.id] ?? message.id, kind: .message, message: message, first: pause || interrupted || before?.ownerID != message.ownerID || gap > 120, last: ends, outgoing: outgoing)
             if message.id == lastRead, let read = message.readAt.flatMap(ChatClock.date) { row.status = "Gelesen " + Self.when(read) }
-            else if message.id == lastMine?.id { row.status = message.deliveredAt != nil ? "Zugestellt" : app?.partner?.presence?.offline != nil ? "Eingereiht · wartet auf \(app?.partner?.displayName ?? "Schatzi")" : "Gesendet" }
+            else if message.id == lastMine?.id { row.status = message.deliveredAt != nil ? "Zugestellt" : app?.partner?.presence?.offline != nil && app?.partner?.presence?.watchOnly != true ? "Eingereiht · wartet auf \(app?.partner?.displayName ?? "Schatzi")" : "Gesendet" }
             result.append(row); shown = message.date
         }
         if !hasNewer { place(before: nil) }

@@ -109,7 +109,7 @@ struct ChatRowView: View, Equatable {
             if message.payload.fromWatch, !message.deleted { ChatFromWatch() }
             if mine, message.payload.silent == true, !message.deleted { Image(systemName: "bell.slash.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityLabel("Still gesendet").accessibilityIdentifier("chat-silent") }
             if row.outgoing != nil { sending(message) }
-            else if let status = row.status { Text(status).font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6).contentTransition(.opacity).accessibilityIdentifier("chat-status") }
+            else if let status = row.status { ChatDelivery(status: status, symbols: message.deliveredAt == nil && message.readAt == nil ? [] : message.reached) }
         }
         .padding(.top, message.reactions.isEmpty || message.deleted ? 0 : 17)
         .padding(.top, row.first ? 7 : 0)
@@ -643,6 +643,19 @@ struct TypingBubble: View {
 }
 
 /// Below a message that came from the wrist. Nothing stands below the ones from an iPhone.
+/// "Zugestellt", and very small beside it where: iPhone, watch or both.
+private struct ChatDelivery: View {
+    let status: String
+    let symbols: [String]
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(status).contentTransition(.opacity)
+            if !symbols.isEmpty { HStack(spacing: 2) { ForEach(symbols, id: \.self) { Image(systemName: $0).transition(.scale(scale: 0.4).combined(with: .opacity)) } }.font(.system(size: 9.5, weight: .semibold)).opacity(0.8) }
+        }
+        .font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6).animation(.smooth(duration: 0.3), value: symbols)
+        .accessibilityElement(children: .ignore).accessibilityLabel(status + (symbols.isEmpty ? "" : ", auf " + symbols.map { $0 == "iphone" ? "iPhone" : "Apple Watch" }.joined(separator: " und "))).accessibilityIdentifier("chat-status")
+    }
+}
 private struct ChatFromWatch: View {
     var body: some View {
         HStack(spacing: 3) { Image(systemName: "applewatch").font(.system(size: 10, weight: .semibold)); Text("Per Apple Watch gesendet") }

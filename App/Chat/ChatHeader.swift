@@ -54,13 +54,13 @@ struct ChatHeader: View {
         Button(action: open) {
             VStack(spacing: 5) {
                 PartnerAvatar(name: name, size: nameInFront ? 54 : 48).zIndex(nameInFront ? 0 : 1)
-                    .overlay(alignment: .bottomTrailing) { if online, presence?.offline != nil { OfflineBadge().offset(x: 3, y: 2) } }
+                    .overlay(alignment: .bottomTrailing) { if online { OfflineBadge.of(presence).offset(x: 3, y: 2) } }
                     .overlay(alignment: .topTrailing) { ChatStatusBubble(words: presence?.ownWords) }
                 VStack(spacing: 0) {
                     HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) }
                     PartnerSeenLine(typing: typing).font(.caption.weight(.medium))
                 }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.vertical, nameInFront ? 6 : 5).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 25, style: .continuous)).padding(.top, nameInFront ? -11 : 0)
-                if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date) } }
+                if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date, onWatch: app.partnerOnWatch) } }
                 else { Label("Keine Verbindung", systemImage: OfflineText.symbol).font(.caption2.weight(.semibold)).foregroundStyle(.red).padding(.vertical, 2).transition(.opacity) }
             }
             .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil).offset(y: nameInFront ? -21 : -24) }
@@ -112,6 +112,8 @@ private struct Hugging: ViewModifier {
 struct ChatStatusStrip: View {
     let presence: PresencePayload?
     let now: Date
+    /// The watch is in use, or the only thing that still answers: then its own values count.
+    var onWatch = false
     private var level: Int { presence?.batteryLevel ?? 0 }
     private var charging: Bool { presence?.batteryState == "charging" || presence?.batteryState == "full" }
     var body: some View {
@@ -122,7 +124,18 @@ struct ChatStatusStrip: View {
             symbols
         }.font(.caption2.weight(.semibold)).foregroundStyle(.secondary).dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(maxWidth: 350)
     }
-    private var symbols: some View {
+    @ViewBuilder private var symbols: some View { if onWatch, let watch = presence?.watch { wrist(watch) } else { phone } }
+    private func wrist(_ watch: PresencePayload.Watch) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: "applewatch").foregroundStyle(LovePalette.cyan).accessibilityLabel("Apple Watch")
+            if let level = watch.battery ?? watch.check?.battery {
+                HStack(spacing: 4) { ChatBattery(level: level, charging: watch.check?.charging == true, saving: false); Text("\(level) %").monospacedDigit() }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("Akku der Uhr \(level) Prozent")
+            }
+            if let words = watch.networkWords { HStack(spacing: 3) { Image(systemName: watch.networkSymbol); Text(words) }.accessibilityElement(children: .combine) }
+        }.fixedSize().accessibilityIdentifier("watch-strip")
+    }
+    private var phone: some View {
         HStack(spacing: 11) {
             if presence?.batteryLevel != nil {
                 HStack(spacing: 4) { ChatBattery(level: level, charging: charging, saving: presence?.lowPowerMode == true); Text("\(level) %").monospacedDigit() }

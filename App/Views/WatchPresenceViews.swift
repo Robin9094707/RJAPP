@@ -73,6 +73,7 @@ struct WatchCheckRows: View {
         if let watch {
             if let check = watch.check {
                 ForEach(check.rights) { row($0) }
+                if let words = watch.networkWords { LabeledContent("Verbindung", value: words) }
                 facts(check)
                 if check.rights.contains(where: { !$0.fine && $0.answer != "none" }) { hint }
             } else {
@@ -91,6 +92,7 @@ struct WatchCheckRows: View {
     }
     static func seen(_ watch: PresencePayload.Watch?) -> String? {
         guard let watch else { return nil }
+        if watch.online == true { return "RJ Love ist dort gerade offen" }
         guard let date = watch.seen?.rjDate else { return "RJ Love läuft auf der Uhr" }
         return "Zuletzt gemeldet " + (date.timeIntervalSinceNow > -90 ? "gerade eben" : date.formatted(.relative(presentation: .named)))
     }

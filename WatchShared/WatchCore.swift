@@ -69,6 +69,20 @@ struct WatchGlance: Codable, Equatable {
 }
 
 /// Talks to the server directly from the wrist, with the sign-in the iPhone handed over.
+/// How the last request travelled. Told to the server so the other one sees "LTE" or "WLAN".
+final class WatchNet: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = WatchNet()
+    private let lock = NSLock()
+    private var cellular: Bool?, beside = false
+    /// The iPhone is close by, so the watch usually borrows its connection.
+    var near: Bool { get { lock.withLock { beside } } set { lock.withLock { beside = newValue } } }
+    var kind: String? { lock.withLock { cellular.map { $0 ? "cellular" : beside ? "phone" : "wifi" } } }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let last = metrics.transactionMetrics.last(where: { $0.resourceFetchType == .networkLoad }) else { return }
+        lock.withLock { cellular = last.isCellular }
+    }
+}
+
 struct WatchAPI: Sendable {
     let account: ChatAccess.Account
     init?(_ account: ChatAccess.Account? = ChatAccess.load()) { guard let account else { return nil }; self.account = account }
@@ -85,12 +99,13 @@ struct WatchAPI: Sendable {
         if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }; parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B") }
         guard let url = parts.url else { throw ChatSendError.signedOut }
         var call = URLRequest(url: url); call.httpMethod = method; call.httpBody = body
-        call.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.4.1", forHTTPHeaderField: "X-RJ-App-Version")
+        call.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.5.0", forHTTPHeaderField: "X-RJ-App-Version")
         call.setValue("5", forHTTPHeaderField: "X-RJ-Protocol"); call.setValue("watch", forHTTPHeaderField: "X-RJ-Device")
+        if let kind = WatchNet.shared.kind { call.setValue(kind, forHTTPHeaderField: "X-RJ-Network") }
         call.setValue("Bearer " + account.token, forHTTPHeaderField: "Authorization")
         if body != nil { call.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type") }
         do {
-            let (data, answer) = try await Self.session.data(for: call)
+            let (data, answer) = try await Self.session.data(for: call, delegate: WatchNet.shared)
             guard let code = (answer as? HTTPURLResponse)?.statusCode else { throw ChatSendError.offline("") }
             guard (200..<300).contains(code) else { throw ChatSendError.refused(code, (try? JSONDecoder().decode(Failure.self, from: data))?.message ?? "Serverfehler (HTTP \(code)).") }
             return data

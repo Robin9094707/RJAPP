@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.4.1)
+# RJ Love – aktuelle Funktionen (App 13.5.0)
+
+## Stand 13.5.0
+- „Offline“ fällt nach etwa einer Minute auf, wenn eine Nachricht unbestätigt bleibt oder die offene App plötzlich verstummt; sicher ist es nach drei Minuten.
+- Online auf der Uhr, mit Akku und LTE, WLAN oder „über iPhone“. Ist nur die Uhr da, steht das im Chat.
+- Kleine Symbole unter „Zugestellt“ und „Gelesen“: iPhone, Apple Watch oder beide.
+- Autofahrten: frühere, sichere Erkennung, „fährt gerade Auto“ im Chat, Meldung danach mit Strecke, Dauer, Schnitt und Verkehr.
 
 ## Stand 13.4.1
 

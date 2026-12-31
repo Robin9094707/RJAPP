@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.4.2"
+APP_VERSION = "13.5.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -455,6 +455,7 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS chat_reactions (record_id TEXT NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
                 "CREATE TABLE IF NOT EXISTS chat_pins (record_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS chat_delivered (record_id TEXT NOT NULL, user_id TEXT NOT NULL, delivered_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
+                "CREATE TABLE IF NOT EXISTS chat_delivered_on (record_id TEXT NOT NULL, user_id TEXT NOT NULL, device TEXT NOT NULL, delivered_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id,device))",
                 "CREATE TABLE IF NOT EXISTS chat_theme (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS speech_settings (id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS chat_tags (record_id TEXT NOT NULL, tag TEXT NOT NULL, user_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(record_id,tag))",
@@ -1583,6 +1584,7 @@ class NotificationHub:
         """The message for the watch itself, so it also arrives over LTE while the iPhone is off or far away."""
         aps = {k: v for k, v in payload["aps"].items() if k != "mutable-content"} | {"content-available": 1}
         if kind == "record_chat": aps["category"] = "RJ_CHAT"
+        if payload.get("rj_delivered"): payload = payload | {"rj_delivered": payload["rj_delivered"] + "?device=watch"}
         status, reason = self.app.apns.deliver(user_id, watch["device_token"], watch["environment"], {k: v for k, v in payload.items() if k != "rj_image"} | {"aps": aps},
             topic=WATCH_BUNDLE_ID, push_type="alert", expiration=int(time.time()) + (300 if alarm else 86400))
         self.forget_watch(user_id, watch, status, reason)
@@ -1736,6 +1738,7 @@ class JourneyService:
     """Timeline of visited places and trips for both people, built from the positions they share anyway."""
     STAY_SECONDS = 300      # standing still this long ends a trip
     STAY_RADIUS = 130
+    PARKED_SECONDS = 120    # whoever walks after a drive has parked
     LEAVE_RADIUS = 150
     MERGE_SECONDS = 240     # a red light or a short stop is not a place
     MAX_ACCURACY = 1500
@@ -1851,7 +1854,7 @@ class JourneyService:
         stayed = (parse_iso(visit["departed_at"]) - parse_iso(visit["arrived_at"])).total_seconds()
         previous = db.execute("SELECT * FROM trips WHERE user_id=? AND open=0 ORDER BY ended_at DESC LIMIT 1", (user_id,)).fetchone()
         gap = (p["at"] - parse_iso(previous["ended_at"])).total_seconds() if previous else 1e9
-        if previous and stayed < self.STAY_SECONDS and gap < self.STAY_SECONDS + self.MERGE_SECONDS and previous["ended_at"] <= visit["arrived_at"]:
+        if previous and stayed < self.STAY_SECONDS and gap < self.STAY_SECONDS + self.MERGE_SECONDS and previous["ended_at"] <= visit["arrived_at"] and json.loads(previous["votes"]).get("foot", 0) < 2:
             db.execute("DELETE FROM place_visits WHERE id=?", (visit["id"],))
             db.execute("UPDATE trips SET open=1 WHERE id=?", (previous["id"],)); return previous["id"]
         # The true start is the last moment at the place, unless nothing was measured for a long time.
@@ -1869,13 +1872,18 @@ class JourneyService:
         if p["mode"]: votes[p["mode"]] = votes.get(p["mode"], 0) + 1
         fast = votes.get("fast", 0) + (1 if speed is not None and speed > 9 and p["acc"] <= 200 else 0)
         votes["fast"] = fast
+        if p["mode"] == "walk" and (speed or 0) < 4: votes["foot"] = votes.get("foot", 0) + 1
+        elif p["mode"] == "car" or (speed or 0) > 6: votes["foot"] = 0
         ridden = votes.get("bike", 0)
         mode = "car" if votes.get("car", 0) > ridden and (fast >= 1 or votes["car"] >= 3) or fast >= 3 and ridden < fast else "bike" if ridden > votes.get("walk", 0) else "walk"
         top = max(trip["max_speed"], speed if speed is not None and p["acc"] <= 100 else 0)
         db.execute("UPDATE trips SET mode=?,ended_at=?,distance_m=distance_m+?,max_speed=?,end_latitude=?,end_longitude=?,votes=? WHERE id=?",
                    (mode, self._iso(p["at"]), step if step > min(60, p["acc"]) or (speed or 0) > 1 else 0, top, p["lat"], p["lon"], json.dumps(votes), trip_id))
         fresh = (utc_now() - p["at"]).total_seconds() < 600
-        if mode == "car" and not trip["announced"] and trip["distance_m"] + step > 500:
+        # Sensor and speed agree: then a short way is enough. Otherwise it takes longer until anything is said.
+        car, far = votes.get("car", 0), trip["distance_m"] + step
+        certain = car >= 2 and fast >= 2 and far > 250 or (car >= 3 or fast >= 3 or car >= 1 and fast >= 2) and far > 500 or fast >= 1 and far > 1500
+        if mode == "car" and not trip["announced"] and certain:
             db.execute("UPDATE trips SET announced=? WHERE id=?", (1 if fresh else 2, trip_id))
             if fresh: events.append(("start", trip_id))
 
@@ -1888,8 +1896,9 @@ class JourneyService:
             if distance_m(end["latitude"], end["longitude"], row["latitude"], row["longitude"]) > max(self.STAY_RADIUS, min(300, end["accuracy"])): break
             first = row
         since = parse_iso(first["at"])
-        if (now - since).total_seconds() < self.STAY_SECONDS: return
         trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+        parked = trip["mode"] == "car" and json.loads(trip["votes"]).get("foot", 0) >= 2
+        if (now - since).total_seconds() < (self.PARKED_SECONDS if parked else self.STAY_SECONDS): return
         near = [r for r in rows if r["at"] >= first["at"]]
         best = min(near, key=lambda r: r["accuracy"])
         for row in near: db.execute("UPDATE journey_points SET trip_id=NULL WHERE user_id=? AND at=? AND at>?", (user_id, row["at"], first["at"]))
@@ -1939,11 +1948,34 @@ class JourneyService:
                 if not self.settings(target)["drive_alerts"]: continue
                 if kind == "start":
                     origin = f" Losgefahren bei {trip['start_name']}." if trip["start_name"] else ""
-                    self.app.create_event(target, "drive_started", f"🚗 {name} ist mit dem Auto unterwegs", "Du kannst die Fahrt live auf der Karte verfolgen." + origin, {"trip_id": trip_id})
+                    self.app.create_event(target, "drive_started", f"🚗 {name} fährt gerade Auto", "Du kannst die Fahrt live auf der Karte verfolgen." + origin, {"trip_id": trip_id})
                 else:
                     minutes = max(1, round((parse_iso(trip["ended_at"]) - parse_iso(trip["started_at"])).total_seconds() / 60))
                     where = f" bei {trip['end_name']}" if trip["end_name"] else ""
-                    self.app.create_event(target, "drive_ended", f"🏁 {name} ist angekommen", f"Gut angekommen{where} · {self.km(trip['distance_m'])} in {minutes} Min.", {"trip_id": trip_id})
+                    pace = round(trip["distance_m"] / 1000 / (minutes / 60))
+                    with self.app.database.connect() as db: flow = self.flow(trip, db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at", (trip_id,)).fetchall())
+                    how = {"good": " · gut durchgekommen", "some": " · etwas Verkehr", "slow": " · viel Stop-and-go"}.get(flow.get("flow"), "")
+                    self.app.create_event(target, "drive_ended", f"🏁 {name} hat eine Fahrt abgeschlossen", f"Angekommen{where}. {self.km(trip['distance_m'])} in {minutes} Min. · Ø {pace} km/h{how}", {"trip_id": trip_id})
+
+    @staticmethod
+    def flow(trip, rows):
+        """How well the way went: the time spent standing on a drive, seen from the gaps between the positions."""
+        if trip["mode"] != "car" or len(rows) < 6: return {}
+        stood = 0.0
+        for a, b in zip(rows, rows[1:]):
+            seconds = (parse_iso(b[4]) - parse_iso(a[4])).total_seconds()
+            # Long gaps are a lost signal, not a traffic light.
+            if 15 <= seconds <= 600 and distance_m(a[0], a[1], b[0], b[1]) / seconds < 1.2: stood += seconds
+        whole = (parse_iso(rows[-1][4]) - parse_iso(rows[0][4])).total_seconds()
+        if whole < 180: return {}
+        return {"stood": round(stood), "flow": "good" if stood / whole < 0.1 else "some" if stood / whole < 0.28 else "slow"}
+
+    def driving(self, user_id):
+        """A drive that is certain and still going on."""
+        with self.app.database.connect() as db:
+            trip = db.execute("SELECT id,started_at,ended_at FROM trips WHERE user_id=? AND open=1 AND mode='car' AND announced>0 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
+        if not trip or (utc_now() - parse_iso(trip["ended_at"])).total_seconds() > 420 or not self.settings(user_id)["enabled"]: return None
+        return {"trip_id": trip["id"], "since": trip["started_at"]}
 
     @staticmethod
     def _thin(rows, limit):
@@ -1959,6 +1991,7 @@ class JourneyService:
             budget = max(20, min(400, 12000 // max(1, len(trips))))
             for trip in trips:
                 rows = db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at", (trip["id"],)).fetchall()
+                trip |= self.flow(trip, rows)
                 trip["track"] = [[round(r[0], 6), round(r[1], 6), round(r[2]), round(r[3], 1) if r[3] is not None else None, r[4]] for r in self._thin(rows, budget)]
             now = iso_now()
         for row in visits + trips: row["open"] = bool(row["open"])
@@ -2128,6 +2161,7 @@ class RJLoveApplication:
         self._cleanup_thread.start()
         self.push_limiter = LoginLimiter(120)
         self.life = LifeSigns(self)
+        threading.Thread(target=self._life_loop, daemon=True).start()
         self.surroundings = Surroundings(self)
         self.notification_hub = NotificationHub(self)
         self.cinema = CinemaService(self)
@@ -2984,7 +3018,7 @@ class RJLoveApplication:
                 with self.database.connect() as db:
                     activities = db.execute("SELECT * FROM live_activities").fetchall()
                 for activity in activities:
-                    snapshot = self.bootstrap(activity["user_id"])
+                    snapshot = self.bootstrap(activity["user_id"], watch=None)
                     partner = snapshot["partners"][0]
                     presence = partner.get("presence") or {}
                     updated = parse_iso(presence.get("updated_at"))
@@ -3017,7 +3051,7 @@ class RJLoveApplication:
     def send_ntfy(self, user_id: str, event: dict[str, Any]) -> None:
         self.notification_hub.send_ntfy(user_id, event)
 
-    def authenticate(self, authorization: str | None) -> str:
+    def authenticate(self, authorization: str | None, watch: bool = False) -> str:
         if not authorization or not authorization.startswith("Bearer "):
             raise APIError(HTTPStatus.UNAUTHORIZED, "authentication_required", "Bitte erneut anmelden.")
         token = authorization[7:].strip()
@@ -3032,7 +3066,7 @@ class RJLoveApplication:
                     db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
                 raise APIError(HTTPStatus.UNAUTHORIZED, "session_expired", "Die Sitzung ist abgelaufen.")
             db.execute("UPDATE sessions SET last_seen_at=? WHERE token_hash=?", (iso_now(), token_hash))
-        self.life.seen(str(row["user_id"]))
+        if not watch: self.life.seen(str(row["user_id"]))
         return str(row["user_id"])
 
     def local_day(self) -> str:
@@ -3687,6 +3721,7 @@ class RJLoveApplication:
             check, before = self.watch_check(body.get("check")), db.execute("SELECT payload FROM watch_check WHERE user_id=?", (user_id,)).fetchone()
             if check: db.execute("INSERT INTO watch_check VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (user_id, json.dumps(check), iso_now()))
             db.execute("COMMIT")
+        self.life.parted(user_id, state["apart"])
         if state != old or check and (not before or json.loads(before[0]) != check): self.chat.wake()
         return {"sharing": sharing, "check": bool(check)}
 
@@ -3695,6 +3730,12 @@ class RJLoveApplication:
         for user in self.config["users"]:
             away = self.life.offline(user["id"])
             if away: presences.setdefault(user["id"], {})["offline"] = away
+            if "watch" in (value := presences.get(user["id"]) or {}):
+                live = self.life.watch(user["id"])
+                if "seen" in live: live["seen"] = max(live["seen"], value["watch"].get("seen") or "")
+                value["watch"] |= live
+            ride = self.journeys.driving(user["id"])
+            if ride: presences.setdefault(user["id"], {})["driving"] = ride
             quiet = self.notification_hub.quiet(user["id"])
             if quiet["active"]: presences.setdefault(user["id"], {})["quiet"] = {"label": quiet["label"], "until": quiet["until"]}
 
@@ -3709,7 +3750,7 @@ class RJLoveApplication:
             return self.public_user(user) | named | avatars.get(key, {}) | ({"avatar_suggestion": suggestions[key]} if key in suggestions else {})
         return {"me": one(self.user_by_id(user_id)), "partners": [one(u) for u in self.config["users"] if u["id"] != user_id]}
 
-    def bootstrap(self, user_id: str, compact_media=False, modern_chat=False) -> dict[str, Any]:
+    def bootstrap(self, user_id: str, compact_media=False, modern_chat=False, watch=False) -> dict[str, Any]:
         day = self.local_day()
         self.expire_photo_requests()
         with self.database.connect() as db:
@@ -3747,9 +3788,10 @@ class RJLoveApplication:
         chats=[r for r in records if r["kind"]=="chat"]
         if not modern_chat:
             for record in chats: record["payload"]=self.chat.legacy(record["payload"])
-        self.chat.delivered(user_id,record_ids=[r["id"] for r in chats if r["owner_id"]!=user_id][:60])
+        # Without a device nobody fetched this (a Live Activity is drawn on the server), so nothing has arrived anywhere.
+        if watch is not None: self.chat.delivered(user_id,record_ids=[r["id"] for r in chats if r["owner_id"]!=user_id][:60],watch=watch)
         farts=self.list_farts()
-        self.farts_reached(user_id,[f["id"] for f in farts if f.get("tracked") and not f.get("delivered_at")])
+        if watch is not None: self.farts_reached(user_id,[f["id"] for f in farts if f.get("tracked") and not f.get("delivered_at")])
         commands = [
             {
                 "id": row["id"], "owner_id": row["owner_id"], "target_id": row["target_id"],
@@ -3931,12 +3973,15 @@ class RJLoveApplication:
             # "Nachricht wurde gelöscht" stays in the chat; it holds no content any more.
             db.execute("DELETE FROM records WHERE deleted_at IS NOT NULL AND deleted_at < ? AND NOT (kind='chat' AND COALESCE(json_extract(payload,'$.deleted'),0)=1)", (old_events.isoformat(),))
 
+    def _life_loop(self) -> None:
+        while not self._cleanup_stop.wait(10):
+            with contextlib.suppress(Exception):
+                if hasattr(self, "happenings"): self.life.tick()
+
     def _cleanup_loop(self) -> None:
         while not self._cleanup_stop.wait(60):
             with contextlib.suppress(Exception):
                 if hasattr(self, "journeys"): self.journeys.tick()
-            with contextlib.suppress(Exception):
-                if hasattr(self, "happenings"): self.life.tick()
             with contextlib.suppress(Exception):
                 self.cleanup()
                 self.configure_push_automatically()
@@ -3960,18 +4005,23 @@ class LifeSigns:
     iOS lets no app send a steady heartbeat from the background. Silence alone therefore proves nothing.
     Somebody counts as offline only when something should have come back and did not:
     a message Apple accepted that the iPhone never confirmed, or silent questions it normally answers."""
-    MESSAGE_WAIT = 180      # a delivered notification confirms itself within seconds
+    MESSAGE_SOON = 40       # a delivered notification confirms itself within seconds: first "wohl offline" …
+    MESSAGE_WAIT = 180      # … and after this long it is certain
     MESSAGE_SILENCE = 300
     PROBE_AFTER = 480       # quiet for this long: ask once
     PROBE_GAP = 210
     PROBE_REST = 1200       # after an answer iOS deserves a rest, it allows only a few silent wakes an hour
     SILENCE = 900
+    OPEN_SILENCE = 50       # an open app speaks at least every 30 seconds
+    PROBE_WAIT = 40
+    APART_GAP = 60
+    WATCH_OPEN = 35         # the open app on the watch asks again at least every 25 seconds
     WATCHED = 150
 
     def __init__(self, app):
         self.app, self.lock, self.started = app, threading.Lock(), utc_now()
         self.now = utc_now
-        self.states, self.saved, self.shown = {}, {}, {}
+        self.states, self.saved, self.shown, self.watches = {}, {}, {}, {}
         with app.database.connect() as db:
             sessions = {r[0]: parse_iso(r[1]) for r in db.execute("SELECT user_id,max(last_seen_at) FROM sessions GROUP BY user_id")}
             rows = {r["user_id"]: r for r in db.execute("SELECT * FROM life_signs")}
@@ -4002,6 +4052,37 @@ class LifeSigns:
                 db.execute("INSERT INTO life_signs VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET seen_at=excluded.seen_at,confirmed_at=excluded.confirmed_at,answered_at=excluded.answered_at", (user_id, *values))
         if back: self.tell()
 
+    def watch_seen(self, user_id, *, open=False, network=None):
+        """The watch speaks for itself only: it never counts as a sign of the iPhone."""
+        now = self.now()
+        with self.lock:
+            before = dict(self.watches.get(user_id) or {}); watch = self.watches.setdefault(user_id, {})
+            watch["seen"] = now
+            if open: watch["open"] = now + dt.timedelta(seconds=self.WATCH_OPEN)
+            if network in {"wifi", "cellular", "phone"}: watch["network"] = network
+            fresh = open and not (before.get("open") and before["open"] > now) or watch.get("network") != before.get("network")
+        if fresh: self.tell()
+
+    def watch(self, user_id):
+        """Is the app open on the watch, how does it reach us, and is it all that is left of this person?"""
+        with self.lock:
+            watch, state = dict(self.watches.get(user_id) or {}), dict(self.state(user_id))
+        if not watch: return {}
+        now, online = self.now(), False
+        if watch.get("open"): online = watch["open"] > now
+        value = {"online": online}
+        if not online: value["seen"] = iso(watch["seen"])
+        if (now - watch["seen"]).total_seconds() < 1800 and watch.get("network"): value["network"] = watch["network"]
+        # The iPhone is silent although it should answer, and the watch was heard after it.
+        if self.shown.get(user_id) and (now - watch["seen"]).total_seconds() < 1800 and state["seen"] and watch["seen"] > state["seen"]:
+            value["only"] = True
+            if value.get("network") == "phone": del value["network"]  # hardly through an iPhone that is silent
+        return value
+
+    def parted(self, user_id, apart):
+        """The watch does not find its iPhone. That alone proves nothing, but it is worth asking the iPhone at once."""
+        with self.lock: self.state(user_id)["apart"] = apart
+
     def activity(self, user_id, mode):
         with self.lock: self.state(user_id)["open"] = mode == "foreground"
         if mode == "foreground": self.tick()
@@ -4022,15 +4103,18 @@ class LifeSigns:
             silence = (now - max(seen, self.started)).total_seconds()
             recently = lambda stamp: stamp is not None and (now - stamp).days < 30
             sure = state["message"] is not None and (now - state["message"]).total_seconds() >= self.MESSAGE_WAIT and silence >= self.MESSAGE_SILENCE and recently(state["confirmed"])
-            missed = len([p for p in state["probes"] if (now - p).total_seconds() >= 90])
-            likely = missed >= 2 and silence >= self.SILENCE and recently(state["answered"])
-            # The chat was open and simply fell silent: one unanswered question is enough then.
-            likely = likely or state["open"] and missed >= 1 and silence >= self.SILENCE
-            if not sure and not likely: return None
+            soon = state["message"] is not None and min(silence, (now - state["message"]).total_seconds()) >= self.MESSAGE_SOON and recently(state["confirmed"])
+            missed = lambda age: len([p for p in state["probes"] if (now - p).total_seconds() >= age])
+            likely = missed(90) >= 2 and silence >= self.SILENCE and recently(state["answered"])
+            # The app was open and fell silent without saying goodbye: one unanswered question is enough then.
+            likely = likely or state["open"] and missed(self.PROBE_WAIT) >= 1 and silence >= self.OPEN_SILENCE and recently(state["answered"])
+            # The watch does not find it either: two questions, but without the long wait.
+            likely = likely or state.get("apart") and missed(self.PROBE_WAIT) >= 2 and recently(state["answered"])
+            if not sure and not soon and not likely: return None
         presence = self.presence(user_id)
-        if sure and (presence.get("permissions") or {}).get("notifications") is False: sure = False
+        if (presence.get("permissions") or {}).get("notifications") is False: sure = soon = False
         # In Low Power Mode iOS holds silent questions back.
-        if not sure and (not likely or presence.get("low_power_mode") is True): return None
+        if not sure and not soon and (not likely or presence.get("low_power_mode") is True): return None
         with self.lock:
             if self.state(user_id)["seen"] != seen: return None
             self.shown[user_id] = True
@@ -4047,17 +4131,20 @@ class LifeSigns:
         now = self.now()
         for user in self.app.config["users"]:
             user_id = user["id"]
+            was = self.shown.get(user_id, False)
+            if bool(self.offline(user_id)) != was: self.tell()
             with self.lock:
-                watched = any((s := self.states.get(p)) and s["seen"] and (now - s["seen"]).total_seconds() < self.WATCHED for p in self.app.partner_ids(user_id))
+                last = lambda p: max((s for s in ((self.states.get(p) or {}).get("seen"), (self.watches.get(p) or {}).get("seen")) if s), default=None)
+                watched = any((s := last(p)) and (now - s).total_seconds() < self.WATCHED for p in self.app.partner_ids(user_id))
                 state = self.state(user_id)
                 if not watched or state["seen"] is None or len(state["probes"]) >= 6: continue
                 silence = (now - max(state["seen"], self.started)).total_seconds()
                 rested = state["answered"] is None or (now - state["answered"]).total_seconds() >= self.PROBE_REST
                 gap = (now - state["probes"][-1]).total_seconds() if state["probes"] else 1e9
-                if silence < self.PROBE_AFTER or not rested or gap < (120 if silence > 2700 else self.PROBE_GAP): continue
+                # An open app that falls silent, or a watch that misses its iPhone: worth a question right away.
+                urgent = silence >= self.OPEN_SILENCE and len(state["probes"]) < 3 and (state["open"] and gap >= self.APART_GAP or state.get("apart") and rested and gap >= self.APART_GAP)
+                if not urgent and (silence < self.PROBE_AFTER or not rested or gap < (120 if silence > 2700 else self.PROBE_GAP)): continue
             self.probe(user_id)
-            was = self.shown.get(user_id, False)
-            if bool(self.offline(user_id)) != was: self.tell()
 
     def probe(self, user_id):
         if not self.app.apns.enabled: return
@@ -4367,6 +4454,7 @@ class ChatService:
         opened = grouped(f"SELECT * FROM opened_records WHERE record_id IN ({marks})")
         pins = grouped(f"SELECT * FROM chat_pins WHERE record_id IN ({marks})")
         delivered = grouped(f"SELECT * FROM chat_delivered WHERE record_id IN ({marks})")
+        devices = grouped(f"SELECT * FROM chat_delivered_on WHERE record_id IN ({marks}) ORDER BY device")
         seqs = {r["record_id"]: r["seq"] for r in db.execute(f"SELECT * FROM chat_changes WHERE record_id IN ({marks})", ids)}
         result = []
         for r in rows:
@@ -4383,6 +4471,8 @@ class ChatService:
                 if x["user_id"] != r["owner_id"]: item["read_at"] = x["opened_at"]
             for x in delivered.get(r["id"], []):
                 if x["user_id"] != r["owner_id"]: item["delivered_at"] = x["delivered_at"]
+            where = {x["device"]: x["delivered_at"] for x in devices.get(r["id"], []) if x["user_id"] != r["owner_id"]}
+            if where: item["delivered_on"] = where
             result.append(item)
         return result
 
@@ -4394,7 +4484,7 @@ class ChatService:
         if not row: raise APIError(404, "message_missing", "Diese Nachricht gibt es nicht mehr.")
         return row["created_at"], row["id"]
 
-    def page(self, user_id, query):
+    def page(self, user_id, query, watch=False):
         def one(name): return query.get(name, [None])[0]
         try: limit = min(100, max(1, int(one("limit") or 40)))
         except ValueError: raise APIError(400, "invalid_page", "Seitengröße ungültig.")
@@ -4423,7 +4513,7 @@ class ChatService:
             state = self.state(db, user_id)
             events = self.app.happenings.between(db, user_id, messages, older, newer, self.anchor(db, one("newer"))[0] if one("newer") else None, self.anchor(db, one("before"))[0] if one("before") and not one("newer") and not one("around") else None) if one("events") else []
             parts = self.live(db, user_id) if one("live") else {}
-        self.delivered(user_id, messages)
+        self.delivered(user_id, messages, watch=watch)
         self.app.farts_reached(user_id, [e["refs"][-1] for e in events if e["kind"] == "fart" and e.get("refs") and (e["details"].get("clip") or {}).get("tracked") and not e["details"]["clip"].get("delivered_at")])
         return {"messages": messages, "replies": replies, "has_older": older, "has_newer": newer, "seq": seq, "server_time": iso_now(), **({"events": events} if one("events") else {}), **({"live": {k: v for k, (_, v) in parts.items()}, "live_marks": {k: mark for k, (mark, _) in parts.items()}} if parts else {}), **state}
 
@@ -4486,7 +4576,7 @@ class ChatService:
                                one("SELECT max(updated_at) FROM surroundings"), bool(app.speech.key())]))
         return parts
 
-    def changes(self, user_id, query):
+    def changes(self, user_id, query, watch=False):
         try: after = max(0, int(query.get("after", ["0"])[0])); wait = min(self.WAIT_SECONDS, max(0, int(query.get("wait", ["0"])[0])))
         except (ValueError, TypeError): raise APIError(400, "invalid_after", "Chatposition ungültig.")
         known, deadline = query.get("state", [""])[0], time.monotonic() + wait
@@ -4518,22 +4608,24 @@ class ChatService:
             if rows or events or reset or fresh or (known and state["state"] != known) or left <= 0: break
             with self.condition:
                 if self.version == version: self.condition.wait(min(left, 2 if state["typing"] else 5))
-        self.delivered(user_id, messages)
+        self.delivered(user_id, messages, watch=watch)
         if events: self.app.farts_reached(user_id, [e["refs"][-1] for e in events if e["kind"] == "fart" and e.get("refs")])
         news = {"live": fresh, "live_marks": {k: mark for k, (mark, _) in parts.items()}} if wants else {}
         return {"messages": messages, "replies": replies, "seq": rows[-1]["s"] if more else seq, "more": more, "reset": reset, "server_time": iso_now(), **({"events": events} if cards else {}), **news, **state}
 
-    def delivered(self, user_id, messages=None, *, record_ids=None):
-        """Remembers what reached an iPhone. Only new messages count, so opening an old chat writes nothing."""
-        if record_ids is None: record_ids = [m["id"] for m in messages or [] if m["owner_id"] != user_id and not m.get("deleted") and not m.get("delivered_at") and not m.get("read_at")]
+    def delivered(self, user_id, messages=None, *, record_ids=None, watch=False):
+        """Remembers what reached the iPhone or the watch. Only new messages count, so opening an old chat writes nothing."""
+        device, recent = "watch" if watch else "phone", iso(utc_now() - dt.timedelta(days=1))
+        if record_ids is None: record_ids = [m["id"] for m in messages or [] if m["owner_id"] != user_id and not m.get("deleted") and not m.get("read_at") and (not m.get("delivered_at") or m["created_at"] > recent and device not in m.get("delivered_on", {}))]
         if not record_ids: return
         with self.app.database.connect() as db:
             floor = self.unread_floor(db)
-            fresh = [i for i in record_ids[:400] if db.execute("SELECT 1 FROM records WHERE id=? AND kind='chat' AND deleted_at IS NULL AND owner_id<>? AND created_at>? AND NOT EXISTS(SELECT 1 FROM chat_delivered WHERE record_id=records.id AND user_id=?)", (i, user_id, floor, user_id)).fetchone()]
+            fresh = [i for i in record_ids[:400] if db.execute("SELECT 1 FROM records WHERE id=? AND kind='chat' AND deleted_at IS NULL AND owner_id<>? AND created_at>? AND (NOT EXISTS(SELECT 1 FROM chat_delivered WHERE record_id=records.id AND user_id=?) OR created_at>? AND NOT EXISTS(SELECT 1 FROM opened_records WHERE record_id=records.id AND user_id=?) AND NOT EXISTS(SELECT 1 FROM chat_delivered_on WHERE record_id=records.id AND user_id=? AND device=?))", (i, user_id, floor, user_id, recent, user_id, user_id, device)).fetchone()]
             if not fresh: return
             db.execute("BEGIN IMMEDIATE")
             for i in fresh:
-                if db.execute("INSERT OR IGNORE INTO chat_delivered VALUES(?,?,?)", (i, user_id, iso_now())).rowcount: self.touch(db, i)
+                first = db.execute("INSERT OR IGNORE INTO chat_delivered VALUES(?,?,?)", (i, user_id, iso_now())).rowcount
+                if db.execute("INSERT OR IGNORE INTO chat_delivered_on VALUES(?,?,?,?)", (i, user_id, device, iso_now())).rowcount or first: self.touch(db, i)
             db.execute("COMMIT")
         self.wake()
 
@@ -4917,7 +5009,7 @@ class ChatService:
                 raw = self.app.plans.poster(user_id, parts[3]); handler.push_bytes(raw, "image/png" if raw.startswith(b"\x89PNG") else "image/jpeg"); return None
             return self.app.plans.get(user_id, parts)
         if parts == ["v1", "chat", "surprises"]: return self.app.surprises.list(user_id)
-        if parts == ["v1", "chat"]: return self.changes(user_id, query) if "after" in query else self.page(user_id, query)
+        if parts == ["v1", "chat"]: return self.changes(user_id, query, handler.from_watch) if "after" in query else self.page(user_id, query, handler.from_watch)
         if parts == ["v1", "chat", "search"]: return self.search(query)
         if parts == ["v1", "chat", "shared"]: return self.shared(query)
         if parts == ["v1", "chat", "tags"]: return self.tags(query)
@@ -6617,9 +6709,17 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         return value
 
     def current_user(self) -> str:
-        user_id = self.app.authenticate(self.headers.get("Authorization"))
-        if self.headers.get("X-RJ-Device") != "watch": self.app.notification_hub.iphone_seen[user_id] = time.monotonic()
+        watch = self.from_watch
+        user_id = self.app.authenticate(self.headers.get("Authorization"), watch)
+        if watch:
+            # Only the open app waits for changes; a short look for the watch face does not.
+            address = urlparse(self.path)
+            self.app.life.watch_seen(user_id, open=address.path == "/v1/chat" and "after=" in address.query, network=self.headers.get("X-RJ-Network"))
+        else: self.app.notification_hub.iphone_seen[user_id] = time.monotonic()
         return user_id
+
+    @property
+    def from_watch(self) -> bool: return self.headers.get("X-RJ-Device") == "watch"
 
     def route(self) -> tuple[str, list[str], dict[str, list[str]]]:
         parsed = urlparse(self.path)
@@ -6749,8 +6849,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             user_id, token = parts[1:3]
             if not self.app.user_by_id(user_id) or not hmac.compare_digest(self.app.notes.token(user_id).encode(), token.encode()):
                 raise APIError(404, "not_found", "Nicht gefunden.")
-            self.app.life.seen(user_id, confirmed=len(parts) == 5 and parts[3] == "delivered", answered=parts[3:] == ["alive"])
-            if self.command == "POST" and (parts[3:] == ["alive"] or len(parts) == 5 and parts[3] == "delivered"): self.app.notification_hub.iphone_seen[user_id] = time.monotonic()
+            on_watch = query.get("device") == ["watch"]
+            if on_watch: self.app.life.watch_seen(user_id)
+            else: self.app.life.seen(user_id, confirmed=len(parts) == 5 and parts[3] == "delivered", answered=parts[3:] == ["alive"])
+            if not on_watch and self.command == "POST" and (parts[3:] == ["alive"] or len(parts) == 5 and parts[3] == "delivered"): self.app.notification_hub.iphone_seen[user_id] = time.monotonic()
             if parts[3:] == ["alive"] and self.command == "POST":
                 self.read_json(); self.send_empty(); return True
             if parts[3:] == ["feed"] and self.command == "GET":
@@ -6761,7 +6863,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if parts[3:] == ["token"] and self.command == "POST":
                 body = self.read_json(); self.app.notes.register(user_id, body.get("token"), body.get("environment", "production")); self.send_empty(); return True
             if len(parts) == 5 and parts[3] == "delivered" and self.command == "POST":
-                self.read_json(); self.app.chat.delivered(user_id, record_ids=[parts[4]]); self.app.farts_reached(user_id, [parts[4]]); self.send_empty(); return True
+                self.read_json(); self.app.chat.delivered(user_id, record_ids=[parts[4]], watch=on_watch); self.app.farts_reached(user_id, [parts[4]]); self.send_empty(); return True
             if parts[3:] == ["signal"] and self.command == "POST":
                 self.app.push_limiter.check("signal:" + user_id); self.app.push_limiter.fail("signal:" + user_id)
                 body = self.read_json(); self.send_json(201, self.app.notes.add(user_id, {"kind": "signal", "signal": body.get("signal"), "id": body.get("id")})); return True
@@ -6979,7 +7081,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ready": not issues and devices > 0, "issues": issues, "bundle_id": self.app.config["apns"].get("bundle_id", ""), "registered_devices": devices, "attempts": attempts, "automatic_setup": self.app.push_setup_status})
                 return
             if path == "/v1/bootstrap":
-                self.send_json(HTTPStatus.OK, self.app.bootstrap(self.current_user(), compact_media=version_tuple(self.headers.get("X-RJ-App-Version","")) >= (3,9,2), modern_chat=version_tuple(self.headers.get("X-RJ-App-Version","")) >= (12,0,0)))
+                self.send_json(HTTPStatus.OK, self.app.bootstrap(self.current_user(), compact_media=version_tuple(self.headers.get("X-RJ-App-Version","")) >= (3,9,2), modern_chat=version_tuple(self.headers.get("X-RJ-App-Version","")) >= (12,0,0), watch=self.from_watch))
                 return
             if len(parts)==4 and parts[:2]==["v1","farts"] and parts[3]=="comments":
                 self.current_user()

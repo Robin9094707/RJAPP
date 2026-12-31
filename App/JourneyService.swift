@@ -29,8 +29,11 @@ struct Trip: Codable, Hashable, Identifiable, Sendable {
     let startLatitude: Double, startLongitude: Double, endLatitude: Double, endLongitude: Double
     var startName: String?, endName: String?
     let open: Bool, track: [TrackPoint]
+    /// Seconds spent standing, and how it went altogether: good, some or slow. From server 13.5.0 on, drives only.
+    var stood: Int? = nil, flow: String? = nil
+    var flowWords: String? { switch flow { case "good": "Gut durch"; case "some": "Etwas Verkehr"; case "slow": "Stop-and-go"; default: nil } }
     enum CodingKeys: String, CodingKey {
-        case id, mode, open, track; case startedAt = "started_at", endedAt = "ended_at", distance = "distance_m", maxSpeed = "max_speed"
+        case id, mode, open, track, stood, flow; case startedAt = "started_at", endedAt = "ended_at", distance = "distance_m", maxSpeed = "max_speed"
         case startLatitude = "start_latitude", startLongitude = "start_longitude", endLatitude = "end_latitude", endLongitude = "end_longitude", startName = "start_name", endName = "end_name"
     }
     var started: Date { startedAt.rjDate ?? .distantPast }

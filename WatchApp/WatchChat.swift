@@ -19,13 +19,14 @@ struct WatchChat: View {
                     if model.rows.isEmpty { Text(model.loaded ? "Noch keine Nachrichten.\nSchreib das Erste." : "Lädt …").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 30) }
                     ForEach(model.rows) { row in WatchRowView(row: row, theme: model.theme, choose: { chosen = $0 }, show: { picture = $0 }).equatable() }
                     if model.typing != nil { WatchTyping(kind: model.typing).transition(.scale(scale: 0.7, anchor: .bottomLeading).combined(with: .opacity)) }
-                    Color.clear.frame(height: 50)
-                }.padding(.horizontal, 2)
+                }.padding(.horizontal, 2).padding(.bottom, 50)
             }
-            .defaultScrollAnchor(.bottom).scrollPosition($position).ignoresSafeArea(edges: .bottom)
+            // Filled for the first time: a fresh list begins at its end. watchOS 26 otherwise shows nothing until you scroll.
+            .defaultScrollAnchor(.bottom).scrollPosition($position).id(model.rows.isEmpty)
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.containerSize.height > $0.contentSize.height - 90 } action: { _, now in if Date.now.timeIntervalSince(moved) > 0.6 { atEnd = now } }
-            .onChange(of: model.rows) { if atEnd { follow() } }.onChange(of: model.typing) { if atEnd { follow() } }
-        .overlay(alignment: .bottom) { bar.ignoresSafeArea(edges: .bottom) }
+            .onChange(of: model.rows) { old, _ in if atEnd, !old.isEmpty { follow() } }.onChange(of: model.typing) { if atEnd { follow() } }
+        // First the bar, then the full height for both: on watchOS 26 a bar laid over it afterwards stays above the rounded edge.
+        .overlay(alignment: .bottom) { bar }.ignoresSafeArea(edges: .bottom)
         .overlay { if let rain { WatchRain(effect: rain.effect, start: rain.start).ignoresSafeArea() } }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button { model.path.append(.partner) } label: { WatchFace(size: 30) }.buttonStyle(.plain).accessibilityLabel("Profil von \(model.name)") }
@@ -40,7 +41,11 @@ struct WatchChat: View {
     }
     private func follow() {
         moved = .now
-        Task { try? await Task.sleep(for: .milliseconds(60)); withAnimation(.smooth(duration: 0.25)) { position.scrollTo(edge: .bottom) } }
+        Task {
+            try? await Task.sleep(for: .milliseconds(60)); withAnimation(.smooth(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+            // The height of a new row is only known once it is there: then the last bit, so nothing stays under the bar.
+            try? await Task.sleep(for: .milliseconds(400)); moved = .now; withAnimation(.smooth(duration: 0.2)) { position = ScrollPosition(edge: .bottom) }
+        }
     }
     /// Always in reach: speak, write, or answer with one tap.
     private var bar: some View {
@@ -119,7 +124,12 @@ struct WatchBubble: View {
             if message.deleted { Text("Nachricht gelöscht").font(.footnote.italic()).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.vertical, 6).overlay(WatchBubbleShape(mine: mine, tail: last).stroke(.white.opacity(0.18))) }
             else { content.padding(.bottom, message.reactions.isEmpty ? 0 : 11).overlay(alignment: mine ? .bottomLeading : .bottomTrailing) { reactions } }
             if message.payload.fromWatch, !message.deleted { Label("Per Apple Watch", systemImage: "applewatch").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.secondary) }
-            if let status { Text(status + (message.payload.editedAt != nil ? " · Bearbeitet" : "")).font(.system(size: 11)).foregroundStyle(.secondary).contentTransition(.opacity) }
+            if let status {
+                HStack(spacing: 3) {
+                    Text(status + (message.payload.editedAt != nil ? " · Bearbeitet" : "")).contentTransition(.opacity)
+                    ForEach(message.reached, id: \.self) { Image(systemName: $0).font(.system(size: 9, weight: .semibold)).accessibilityLabel($0 == "iphone" ? "auf dem iPhone" : "auf der Apple Watch") }
+                }.font(.system(size: 11)).foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading).padding(mine ? .leading : .trailing, 20).padding(.bottom, last ? 5 : 0)
     }

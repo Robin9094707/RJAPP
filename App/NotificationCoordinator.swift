@@ -136,6 +136,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 try? await APIClient.saved()?.acknowledgePushAlarm(id: job)
                 completionHandler(); return
             }
+            // A reminder of a photo wish leads straight to the camera, also after "Jetzt nicht".
+            if opened, info["rj_event_kind"] as? String == "photo_request_nudge" { InstantCamera.warm(); AppState.wishTapped = .now }
             if opened, let url { AppDelegate.openedURL = url; NotificationCenter.default.post(name: .rjNotificationOpened, object: nil) }
             _ = await BackgroundDeliveryService.shared.run(source: response.actionIdentifier == "RJ_SCHEDULE_WAKE" ? "Mitteilungsaktion ohne App-Oberfläche" : "Mitteilung geöffnet")
             completionHandler()

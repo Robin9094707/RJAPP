@@ -1,0 +1,4 @@
+rj-camera.caf: Kamera-Klicken für den Fotowunsch.
+Grundlage: „Camera Shutter Sound“ von A Clock in the Kingdom (Aufnahme einer echten Spiegelreflexkamera),
+https://archive.org/details/CameraShutterSound, in der Fassung von themightyglider,
+https://opengameart.org/node/73696. Beide CC0 1.0 (gemeinfrei). Das Aufziehen dahinter ist aus derselben Aufnahme gebaut.

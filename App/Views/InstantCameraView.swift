@@ -1,133 +1,306 @@
+import AudioToolbox
 import AVFoundation
 import SwiftUI
 import UIKit
 
-final class InstantCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelegate,@unchecked Sendable {
-    let session=AVCaptureSession()
-    private let output=AVCapturePhotoOutput()
-    private let queue=DispatchQueue(label:"eu.rjlove.instant-camera")
-    @Published var photo:Data?
-    @Published var error:String?
-    @Published var running=false
+/// The front camera for a photo wish. One camera for the whole app, so it can be warm before its screen appears.
+final class InstantCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
+    static let shared = InstantCamera()
+    let session = AVCaptureSession()
+    private let output = AVCapturePhotoOutput()
+    private let queue = DispatchQueue(label: "eu.rjlove.instant-camera", qos: .userInteractive)
+    private var device: AVCaptureDevice?
+    private var wanted = false, taking = false
+    /// Ready to send: turned upright and small enough. Everything slow has already happened away from the screen.
+    @Published var photo: Data?
+    @Published var error: String?
+    @Published var running = false
+    /// The shutter falls. The picture itself follows a moment later.
+    @Published var snapped = false
+    private(set) var poster: Data?
+
+    /// Turned on as soon as a wish is known, not only when its screen is there. Nobody took over: off again.
+    @MainActor static func warm() {
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
+        InstantClock.shared.begin(); shared.reset(); shared.run()
+        Task { try? await Task.sleep(for: .seconds(6)); if !InstantCameraView.visible { shared.stop() } }
+    }
+    @MainActor func reset() { photo = nil; error = nil; snapped = false; poster = nil }
     func start() async {
         guard !Task.isCancelled else { return }
-        guard await AVCaptureDevice.requestAccess(for:.video) else{await MainActor.run{self.error="Die Kamera ist nicht freigegeben. Du kannst den Fotowunsch später beantworten."};return}
+        guard await AVCaptureDevice.requestAccess(for: .video) else {
+            await MainActor.run { self.error = "Die Kamera ist nicht freigegeben. Du kannst den Fotowunsch später beantworten." }; return
+        }
         guard !Task.isCancelled else { return }
-        queue.async{
+        run()
+    }
+    private func run() {
+        queue.async {
+            self.wanted = true
             do {
-                if self.session.inputs.isEmpty {
-                    self.session.beginConfiguration();defer{self.session.commitConfiguration()};self.session.sessionPreset = .photo
-                    guard let camera=AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.front) else{throw MediaError.unreadable}
-                    let input=try AVCaptureDeviceInput(device:camera)
-                    guard self.session.canAddInput(input),self.session.canAddOutput(self.output) else{throw MediaError.unreadable}
-                    self.session.addInput(input);self.session.addOutput(self.output)
-                }
-                self.session.startRunning();DispatchQueue.main.async{self.running=self.session.isRunning}
-            }catch{DispatchQueue.main.async{self.error=error.localizedDescription}}
+                try self.configure()
+                if !self.session.isRunning { self.session.startRunning() }
+                let live = self.session.isRunning
+                DispatchQueue.main.async { InstantClock.shared.note(.live); self.running = live }
+            } catch { DispatchQueue.main.async { self.error = error.localizedDescription } }
         }
     }
-    func capture(){queue.async{guard self.session.isRunning else{return};self.output.capturePhoto(with:AVCapturePhotoSettings(format:[AVVideoCodecKey:AVVideoCodecType.jpeg]),delegate:self)}}
-    func stop(){queue.async{if self.session.isRunning{self.session.stopRunning()};DispatchQueue.main.async{self.running=false}}}
-    func photoOutput(_ output:AVCapturePhotoOutput,didFinishProcessingPhoto photo:AVCapturePhoto,error:Error?) {
+    private func configure() throws {
+        guard session.inputs.isEmpty else { return }
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else { throw InstantCameraError.missing }
+        let input = try AVCaptureDeviceInput(device: camera)
+        session.beginConfiguration(); defer { session.commitConfiguration() }
+        session.sessionPreset = .photo
+        guard session.canAddInput(input), session.canAddOutput(output) else { throw InstantCameraError.missing }
+        session.addInput(input); session.addOutput(output); device = camera
+        output.maxPhotoQualityPrioritization = .balanced
+        if output.isZeroShutterLagSupported { output.isZeroShutterLagEnabled = true }
+        if output.isResponsiveCaptureSupported { output.isResponsiveCaptureEnabled = true }
+    }
+    /// Takes the picture as soon as the exposure has settled, after a third of a second at the latest.
+    func capture() {
+        queue.async {
+            guard self.wanted, self.session.isRunning, !self.taking else { return }
+            self.taking = true; let limit = Date.now.addingTimeInterval(0.35)
+            Thread.sleep(forTimeInterval: 0.06)
+            while self.device?.isAdjustingExposure == true, Date.now < limit { Thread.sleep(forTimeInterval: 0.02) }
+            let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+            settings.photoQualityPrioritization = .balanced
+            // RJ Love clicks itself. Where the sound of the system is required by law, it stays.
+            if self.output.isShutterSoundSuppressionSupported { settings.isShutterSoundSuppressionEnabled = true }
+            self.output.capturePhoto(with: settings, delegate: self)
+        }
+    }
+    func stop() {
+        queue.async {
+            self.wanted = false; self.taking = false
+            if self.session.isRunning { self.session.stopRunning() }
+            DispatchQueue.main.async { self.running = false }
+        }
+    }
+    func photoOutput(_ output: AVCapturePhotoOutput, willCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+        DispatchQueue.main.async { InstantClock.shared.note(.shutter); self.snapped = true; CameraClick.play() }
+    }
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         let jpeg = photo.fileDataRepresentation().flatMap { MediaPicker.Coordinator.cameraJPEG($0) }
+        let small = jpeg.flatMap { MediaPicker.Coordinator.poster($0) }
+        queue.async { self.taking = false }
         DispatchQueue.main.async {
             if let error { self.error = error.localizedDescription }
-            else if let jpeg { self.photo = jpeg }
+            else if let jpeg { self.poster = small; InstantClock.shared.note(.picture); self.photo = jpeg }
             else { self.error = MediaError.unreadable.localizedDescription }
         }
     }
+    #if DEBUG
+    @MainActor func pretend(_ data: Data?) { reset(); snapped = true; CameraClick.play(); poster = data; photo = data }
+    #endif
 }
-private final class CameraPreviewHost:UIView {
-    override class var layerClass:AnyClass {AVCaptureVideoPreviewLayer.self}
-    var preview:AVCaptureVideoPreviewLayer{layer as! AVCaptureVideoPreviewLayer}
+private enum InstantCameraError: LocalizedError { case missing; var errorDescription: String? { "Die Frontkamera ist gerade nicht verfügbar. Bitte versuch es gleich noch einmal." } }
+
+/// How long the camera really took on this iPhone. Stays on the device and is shown under "Unser BeReal".
+@MainActor @Observable final class InstantClock {
+    enum Step: String { case live, shutter, picture }
+    static let shared = InstantClock()
+    @ObservationIgnored private var begun = Date.distantPast
+    private(set) var last = UserDefaults.standard.dictionary(forKey: "rjlove.instant-times") as? [String: Double] ?? [:]
+    func begin() { if Date.now.timeIntervalSince(begun) > 8 { begun = .now } }
+    func note(_ step: Step) {
+        let time = Date.now.timeIntervalSince(begun); guard time < 8 else { return }
+        if step == .live { last = [:] }
+        if last[step.rawValue] == nil { last[step.rawValue] = time }
+        if step == .picture { UserDefaults.standard.set(last, forKey: "rjlove.instant-times"); begun = .distantPast }
+    }
+    var line: String? {
+        guard let live = last["live"], let shutter = last["shutter"] else { return nil }
+        let text = { (value: Double) in value.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "de_DE"))) + " s" }
+        return "Zuletzt: Kamera nach \(text(live)), Foto nach \(text(shutter))"
+    }
 }
-private struct InstantCameraPreview:UIViewRepresentable {
-    let camera:InstantCamera
-    func makeUIView(context:Context)->CameraPreviewHost {let view=CameraPreviewHost();view.preview.session=camera.session;view.preview.videoGravity = .resizeAspectFill;return view}
-    func updateUIView(_ uiView:CameraPreviewHost,context:Context){}
+
+/// A real shutter with a little winding wheel behind it. Quiet when the iPhone is muted. Source: rj-camera.txt.
+@MainActor enum CameraClick {
+    private static let sound: SystemSoundID = {
+        var id: SystemSoundID = 0
+        if let url = Bundle.main.url(forResource: "rj-camera", withExtension: "caf") { AudioServicesCreateSystemSoundID(url as CFURL, &id) }
+        return id
+    }()
+    static func prepare() { _ = sound }
+    static func play() { AudioServicesPlaySystemSound(sound); Haptics.impact(.rigid) }
 }
+
+private final class CameraPreviewHost: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+}
+private struct InstantCameraPreview: UIViewRepresentable {
+    let camera: InstantCamera
+    func makeUIView(context: Context) -> CameraPreviewHost {
+        let view = CameraPreviewHost(); view.preview.session = camera.session; view.preview.videoGravity = .resizeAspectFill; return view
+    }
+    func updateUIView(_ uiView: CameraPreviewHost, context: Context) {}
+}
+
+/// Six blades around a hole. `open` 1 shows everything, 0 is closed.
+private struct Iris: Shape {
+    var open: CGFloat
+    var animatableData: CGFloat { get { open } set { open = newValue } }
+    func path(in rect: CGRect) -> Path {
+        let reach = hypot(rect.width, rect.height) * 0.62, radius = reach * open, turn = (1 - open) * 1.3
+        let middle = CGPoint(x: rect.midX, y: rect.midY)
+        let corner = { (index: Int, size: CGFloat, extra: CGFloat) -> CGPoint in
+            let angle = CGFloat(index) * .pi / 3 + turn + extra; return CGPoint(x: middle.x + cos(angle) * size, y: middle.y + sin(angle) * size)
+        }
+        var path = Path()
+        for index in 0..<6 {
+            path.move(to: corner(index, radius, 0)); path.addLine(to: corner(index + 1, radius, 0))
+            path.addLine(to: corner(index + 1, reach * 2.2, 0.5)); path.addLine(to: corner(index, reach * 2.2, 0.5)); path.closeSubpath()
+        }
+        return path
+    }
+}
+
 struct InstantCameraView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
+    @MainActor static var visible = false
     let request: SharedRecord
-    @StateObject private var camera = InstantCamera()
+    @ObservedObject private var camera = InstantCamera.shared
     @State private var cancelled = false
     @State private var captured = false
     @State private var sending = false
     @State private var capturedAt = Date.now
-    @State private var latitude:Double?
-    @State private var longitude:Double?
+    @State private var latitude: Double?
+    @State private var longitude: Double?
     @State private var uploadTask: Task<Void, Never>?
     @State private var uploadedAsset: String?
-    @State private var requestVerified=false
     @State private var error: String?
+    @State private var picture: UIImage?
+    @State private var iris: CGFloat = 1
+    @State private var printed = false
+    @State private var developed = false
+    @State private var developedAt = Date.distantFuture
+    @State private var gone = false
     private var prompt: String { request.payload.title?.isEmpty == false ? request.payload.title! : "Bitte lächeln 🥰" }
+    private var partner: String { app.partner?.displayName ?? "dein Lieblingsmensch" }
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                Text(prompt).font(.system(size: 30, weight: .bold, design: .rounded)).multilineTextAlignment(.center).accessibilityIdentifier("instant-prompt")
-                Text("Ein Foto nur für deinen Lieblingsmenschen").font(.subheadline).foregroundStyle(.secondary)
-                ZStack {
-                    if let data = camera.photo, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit() }
-                    else { InstantCameraPreview(camera: camera) }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(RoundedRectangle(cornerRadius: 28))
-                if sending {
-                    ProgressView(value: MediaTransfer.shared.progress)
-                    Text("Wird gesendet …").font(.caption).accessibilityIdentifier("instant-sending")
-                }
-                if let error = error ?? camera.error {
-                    Text(error).font(.footnote).foregroundStyle(.orange)
-                    if camera.photo != nil { Button("Foto erneut senden") { beginUpload() }.buttonStyle(.borderedProminent) }
-                    else {Button("Fotowunsch erneut prüfen"){Task{await verifyRequestAndStart()}}.buttonStyle(.bordered)}
-                } else {
-                    Text("Sobald die sichtbare Kamera bereit ist, wird ein Foto aufgenommen und direkt geteilt. Du kannst es später unter Unser Jetzt zurückrufen.").font(.footnote).foregroundStyle(.secondary)
-                }
-                Button(sending ? "Upload abbrechen" : "Jetzt nicht", role: .cancel) { skip() }.buttonStyle(.bordered)
-            }.padding(20).background(LoveBackground()).navigationTitle("Bitte lächeln").navigationBarTitleDisplayMode(.inline)
-        }.interactiveDismissDisabled()
-            .task {
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("--preview-instant-camera") {
-                    captured = true; camera.photo = PreviewFixtures.media().poster; return
-                }
-                #endif
-                app.location.requestPhotoLocation()
-                await verifyRequestAndStart()
-            }
-            .onAppear { cancelled = false }
-            .onChange(of: camera.running) { _, _ in advanceCamera() }
-            .task(id: camera.photo != nil) {
-                if camera.photo != nil { camera.stop(); advanceCamera() }
-            }
-            .onChange(of: phase) { _, value in
-                if value != .active { camera.stop() }
-                else { resumeVisibleCamera() }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in resumeVisibleCamera() }
-            .onDisappear { cancelled = true; uploadTask?.cancel(); camera.stop() }
-    }
-    private func verifyRequestAndStart() async {
-        error=nil
-        do {
-            let state=try await app.refreshPhotoRequests()
-            guard state.incoming.contains(where:{$0.id==request.id}),!cancelled else{camera.stop();dismiss();return}
-            requestVerified=true;await camera.start()
-        }catch{self.error="Fotowunsch konnte nicht geprüft werden: "+error.localizedDescription}
-    }
-    private func advanceCamera() {
-        guard !cancelled, UIApplication.shared.applicationState == .active else { return }
-        if camera.photo != nil { beginUpload() }
-        else if camera.running, !captured {
-            captured = true; capturedAt = .now
-            if let coordinate=app.location.freshPhotoCoordinate { latitude=coordinate.latitude;longitude=coordinate.longitude }
-            camera.capture()
+        GeometryReader { space in
+            ZStack {
+                Color.black
+                if camera.photo == nil || !printed { live(space.size) }
+                if let picture { Image(uiImage: picture).resizable().scaledToFill().frame(width: space.size.width, height: space.size.height).blur(radius: 40, opaque: true).opacity(developed ? 0.45 : 0).accessibilityHidden(true) }
+                if let picture { print(picture, in: space.size) }
+                Iris(open: iris).fill(Color(white: 0.09)).overlay { Iris(open: iris).stroke(Color.white.opacity(0.16), lineWidth: 1) }
+                    .opacity(iris < 1 ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
+            }.frame(width: space.size.width, height: space.size.height).clipped()
         }
+        .ignoresSafeArea()
+        .overlay(alignment: .top) { title }
+        .overlay(alignment: .bottom) { controls }
+        .environment(\.colorScheme, .dark).statusBarHidden()
+        .interactiveDismissDisabled()
+        .task {
+            CameraClick.prepare()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--preview-instant-camera") {
+                captured = true; try? await Task.sleep(for: .seconds(1)); camera.pretend(PreviewFixtures.media().poster); return
+            }
+            #endif
+            app.location.requestPhotoLocation()
+            // Camera and question at the same time: whether the wish still stands decides about sending, not about the picture.
+            async let ready: Void = camera.start()
+            await verify(); await ready
+        }
+        .onAppear { Self.visible = true; cancelled = false; InstantClock.shared.begin(); if camera.running { advance() } else { camera.reset() } }
+        .onChange(of: camera.running) { _, _ in advance() }
+        .onChange(of: camera.snapped) { _, value in if value { shut() } }
+        .onChange(of: camera.photo) { _, value in if value != nil { camera.stop(); show(); beginUpload() } }
+        .onChange(of: phase) { _, value in if value != .active { if camera.photo == nil { camera.stop() } } else { resume() } }
+        .onDisappear { Self.visible = false; cancelled = true; uploadTask?.cancel(); camera.stop(); camera.reset() }
     }
-    private func resumeVisibleCamera() {
-        guard !cancelled,requestVerified else { return }
+
+    private func live(_ size: CGSize) -> some View {
+        InstantCameraPreview(camera: camera).frame(width: size.width, height: size.height)
+            .opacity(camera.running ? 1 : 0).animation(.easeOut(duration: 0.15), value: camera.running)
+            .overlay { if !camera.running, camera.error == nil, picture == nil { Image(systemName: "camera.aperture").font(.system(size: 64, weight: .thin)).foregroundStyle(.white.opacity(0.5)).symbolEffect(.rotate, isActive: !still) } }
+            .accessibilityLabel("Kameravorschau")
+    }
+    /// The picture comes out on paper, develops and flies off.
+    private func print(_ image: UIImage, in size: CGSize) -> some View {
+        let width = min(size.width * 0.76, size.height * 0.46)
+        return VStack(spacing: 0) {
+            Image(uiImage: image).resizable().scaledToFill().frame(width: width - 28, height: (width - 28) * 1.16).clipped()
+                .saturation(developed ? 1 : 0.05).contrast(developed ? 1 : 0.45).brightness(developed ? 0 : 0.28).blur(radius: developed ? 0 : 5)
+                .overlay { Color(red: 0.80, green: 0.87, blue: 0.86).opacity(developed ? 0 : 0.72) }
+                .clipShape(RoundedRectangle(cornerRadius: 4)).padding(.top, 14)
+            HStack(spacing: 6) {
+                Text(prompt).font(.custom("Noteworthy-Bold", size: 17)).lineLimit(1).minimumScaleFactor(0.6)
+                Image(systemName: "heart.fill").font(.caption).foregroundStyle(LovePalette.pink)
+            }.foregroundStyle(Color(white: 0.2)).padding(.horizontal, 16).frame(height: 58)
+        }
+        .frame(width: width).background(Color(red: 0.985, green: 0.975, blue: 0.955), in: RoundedRectangle(cornerRadius: 8, style: .continuous)).compositingGroup()
+        .shadow(color: .black.opacity(0.5), radius: 26, y: 16)
+        .rotation3DEffect(.degrees(printed || still ? 0 : 32), axis: (x: 1, y: 0, z: 0))
+        .rotationEffect(.degrees(still ? 0 : gone ? 14 : printed ? -3 : 0))
+        .scaleEffect(gone ? 0.35 : 1)
+        .offset(x: gone && !still ? size.width * 0.35 : 0, y: still ? 0 : gone ? -size.height : printed ? 0 : size.height * 0.75)
+        .opacity(still && (!printed || gone) ? 0 : 1)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Dein Foto").accessibilityIdentifier("instant-picture")
+    }
+    private var title: some View {
+        VStack(spacing: 4) {
+            Text(prompt).font(.system(.title2, design: .rounded, weight: .bold)).multilineTextAlignment(.center).accessibilityIdentifier("instant-prompt")
+            Text("Für \(partner)").font(.subheadline).foregroundStyle(.white.opacity(0.75))
+        }.foregroundStyle(.white).padding(.horizontal, 22).padding(.vertical, 12)
+            .glassEffect(.regular.tint(.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 26, style: .continuous)).padding(.horizontal, 24).padding(.top, 12)
+    }
+    private var controls: some View {
+        VStack(spacing: 12) {
+            if let error = error ?? camera.error {
+                Text(error).font(.footnote).foregroundStyle(.white).multilineTextAlignment(.center).padding(14).glassEffect(.regular.tint(.orange.opacity(0.3)), in: RoundedRectangle(cornerRadius: 20))
+                if camera.photo != nil { Button("Foto erneut senden") { beginUpload() }.buttonStyle(.glassProminent).tint(LovePalette.pink) }
+                else { Button("Noch einmal versuchen") { self.error = nil; camera.reset(); captured = false; Task { async let ready: Void = camera.start(); await verify(); await ready } }.buttonStyle(.glassProminent).tint(LovePalette.pink) }
+            } else if sending {
+                Label(gone ? "Gesendet" : "Wird gesendet …", systemImage: gone ? "checkmark" : "paperplane.fill").font(.subheadline.weight(.semibold)).contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11).glassEffect(.regular, in: Capsule()).accessibilityIdentifier("instant-sending")
+            }
+            if !gone {
+                Button(role: .cancel) { skip() } label: { Text(sending ? "Doch nicht senden" : "Jetzt nicht").font(.body.weight(.medium)).padding(.horizontal, 10).padding(.vertical, 4) }
+                    .buttonStyle(.glass).tint(.white)
+            }
+            Text("Das Foto entsteht und geht sofort. Unter „Unser BeReal“ kannst du es zurückrufen.").font(.caption2).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+        }.padding(.horizontal, 28).padding(.bottom, 18)
+    }
+
+    private func shut() {
+        guard !still else { return }
+        withAnimation(.easeIn(duration: 0.09)) { iris = 0 } completion: { withAnimation(.easeOut(duration: 0.24)) { iris = 1 } }
+    }
+    private func show() {
+        guard let data = camera.photo else { return }
+        picture = UIImage(data: data)?.preparingForDisplay() ?? UIImage(data: data); developedAt = Date.now.addingTimeInterval(still ? 0.6 : 1.3)
+        withAnimation(still ? .easeIn(duration: 0.2) : .spring(duration: 0.55, bounce: 0.22).delay(0.05)) { printed = true }
+        withAnimation(.easeInOut(duration: still ? 0.3 : 1.05).delay(0.2)) { developed = true }
+    }
+    private func verify() async {
+        do {
+            let state = try await app.refreshPhotoRequests()
+            if !cancelled, !state.incoming.contains(where: { $0.id == request.id }), !gone, !app.records.contains(where: { $0.payload.requestID == request.id }) { cancelled = true; uploadTask?.cancel(); camera.stop(); dismiss() }
+        } catch { if camera.photo == nil, camera.error == nil, !camera.running { self.error = "Fotowunsch konnte nicht geprüft werden: " + error.localizedDescription } }
+    }
+    private func advance() {
+        guard !cancelled, UIApplication.shared.applicationState == .active, camera.running, camera.photo == nil, !captured else { return }
+        captured = true; capturedAt = .now
+        if let coordinate = app.location.freshPhotoCoordinate { latitude = coordinate.latitude; longitude = coordinate.longitude }
+        camera.capture()
+    }
+    private func resume() {
+        guard !cancelled else { return }
         if camera.photo != nil { beginUpload() }
-        else { captured = false; Task { await camera.start(); advanceCamera() } }
+        else if !camera.running { captured = false; Task { await camera.start(); advance() } }
+        else { advance() }
     }
     private func skip() {
         cancelled = true
@@ -135,104 +308,35 @@ struct InstantCameraView: View {
         uploadTask?.cancel(); camera.stop(); dismiss()
     }
     private func beginUpload() {
-        guard !cancelled, !sending, UIApplication.shared.applicationState == .active, let original = camera.photo else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-instant-camera") { sending = true; Task { try? await Task.sleep(for: .seconds(2.6)); await fly() }; return }
+        #endif
+        guard !cancelled, !sending, UIApplication.shared.applicationState == .active, let data = camera.photo else { return }
         sending = true; error = nil
+        let poster = camera.poster
         uploadTask = Task {
-            defer { sending = false }
             do {
-                try Task.checkCancellation()
-                guard let data = MediaPicker.Coordinator.cameraJPEG(original) else { throw MediaError.unreadable }
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
                 try data.write(to: file, options: .completeFileProtection)
                 defer { try? FileManager.default.removeItem(at: file) }
-                let poster = MediaPicker.Coordinator.poster(data)
                 if uploadedAsset == nil {
                     uploadedAsset = try await MediaTransfer.shared.upload(SelectedMedia(files: [file], mimeTypes: ["image/jpeg"], kind: "image", capturedAt: capturedAt, poster: poster), api: app.api).first
                 }
                 try Task.checkCancellation()
-                guard !cancelled, let id = uploadedAsset else { return }
-                let photo = try await app.api.replyToPhotoRequest(id: request.id, assetID: id, caption: prompt, poster: poster, capturedAt: capturedAt,latitude:latitude,longitude:longitude)
+                guard !cancelled, let id = uploadedAsset else { sending = false; return }
+                let photo = try await app.api.replyToPhotoRequest(id: request.id, assetID: id, caption: prompt, poster: poster, capturedAt: capturedAt, latitude: latitude, longitude: longitude)
+                await fly()
                 app.receiveInstantPhoto(photo, requestID: request.id)
                 dismiss()
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch { sending = false; if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
-}
-struct InstantGalleryView:View {
-    @Environment(AppState.self) private var app
-    @State private var creating=false
-    @State private var title="Bitte lächeln, nur für mich 💗"
-    @State private var sendingRequest=false
-    @State private var sent=false
-    @State private var requestID=UUID().uuidString
-    @State private var deleting:SharedRecord?
-    @State private var editing:SharedRecord?
-    @State private var selectedDay=Date.now
-    @State private var recalling:SharedRecord?
-    @State private var nudged=false
-    private var photos:[SharedRecord]{app.records.filter{$0.kind == .instant}.sorted{(JournalDates.date($0) ?? .distantPast)>(JournalDates.date($1) ?? .distantPast)}}
-    private var dayPhotos:[SharedRecord]{photos.filter{Calendar.current.isDate(JournalDates.date($0) ?? .distantPast,inSameDayAs:selectedDay)}}
-    private var requests:[SharedRecord]{app.records.filter{$0.kind == .photo_request && $0.payload.targetID==app.me?.id && $0.payload.completed != true}}
-    var body:some View {
-        ScrollView {LazyVStack(alignment:.leading,spacing:22) {
-            introduction
-            if let request=app.outgoingPhotoRequest {outgoingCard(request)}
-            VStack(alignment:.leading,spacing:10) {
-                HStack{Label("Euer Fotokalender",systemImage:"calendar").font(.headline);Spacer();Button("Heute"){selectedDay = .now}}
-                PhotoCalendarView(selection:$selectedDay,photos:photos)
-                Text("Die rosa Zahl zeigt eure BeReal-Fotos an diesem Tag. Maßgeblich ist die gespeicherte Aufnahmezeit.").font(.caption).foregroundStyle(.secondary)
-            }.loveCard()
-            HStack(alignment:.firstTextBaseline) {
-                VStack(alignment:.leading,spacing:5) {Text(selectedDay.formatted(.dateTime.weekday(.wide))).font(.caption.bold()).foregroundStyle(LovePalette.pink);Text(selectedDay.formatted(date:.long,time:.omitted)).font(.title2.bold())}
-                Spacer();Text("\(dayPhotos.count) Fotos").font(.caption.bold()).foregroundStyle(.secondary)
-            }
-            NavigationLink{SharedJournalView(initialDay:selectedDay)}label:{Label("Diesen Tag gemeinsam ansehen",systemImage:"sparkles.rectangle.stack.fill").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
-            if dayPhotos.isEmpty {ContentUnavailableView("Platz für euer echtes Leben",systemImage:"camera.on.rectangle",description:Text("An diesem Tag gibt es noch kein BeReal. Auch die leisen Tage gehören zu euch."))}
-            ForEach(dayPhotos){photo in photoCard(photo)}
-            if !requests.isEmpty {DisclosureGroup("Offene Fotowünsche · \(requests.count)") {ForEach(requests){request in
-                HStack{Text(request.payload.title ?? "Ein Fotowunsch").font(.subheadline);Spacer();if request.payload.targetID==app.me?.id{Button("Beantworten"){UserDefaults.standard.removeObject(forKey:"rjlove.photo-skip."+request.id);app.pendingPhotoRequest=request}}else{Image(systemName:"clock").foregroundStyle(.secondary)}}.padding(.vertical,8)
-            }}.loveCard()}
-        }.padding(20)}.background(LoveBackground()).chatReturn().navigationTitle("Unser BeReal").navigationBarTitleDisplayMode(.inline)
-        .sheet(item:$editing){MomentMetadataEditor(record:$0)}
-        .alert("Ein Foto für dich",isPresented:$creating){TextField("Fotowunsch",text:$title);Button("Wünschen"){sendingRequest=true;Task{if await app.requestPhoto(title:title,id:requestID){sent=true};requestID=UUID().uuidString;sendingRequest=false}};Button("Abbrechen",role:.cancel){}}
-        .confirmationDialog("Fotowunsch zurückrufen?",isPresented:Binding(get:{recalling != nil},set:{if !$0{recalling=nil}}),titleVisibility:.visible){Button("Fotowunsch zurückrufen",role:.destructive){if let request=recalling{Task{_ = await app.recallPhotoRequest(request)}};recalling=nil};Button("Behalten",role:.cancel){recalling=nil}}message:{Text("Dein Gegenüber kann diesen Wunsch danach nicht mehr beantworten. Ein bereits fertig gesendetes Foto wird nicht gelöscht.")}
-        .alert("Foto für beide zurückrufen?",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}})){Button("Zurückrufen",role:.destructive){if let photo=deleting{Task{_ = await app.deleteRecord(photo)}};deleting=nil};Button("Abbrechen",role:.cancel){deleting=nil}}
-        .task{await app.loadRecordArchive(kind:.instant);_ = try? await app.refreshPhotoRequests()}
-        .refreshable{_ = await app.syncNow(showErrors:false);await app.loadRecordArchive(kind:.instant)}
-    }
-    private var introduction:some View {
-        VStack(alignment:.leading,spacing:16) {
-            LoveEyebrow(text:"Echte Augenblicke. Unser kleines Leben.")
-            HStack{Text("Ein Tag. Ein Blick.\nGanz viel wir.").font(.system(size:33,weight: .bold, design: .rounded));Spacer(minLength:0);Image(systemName:"camera.on.rectangle.fill").font(.system(size:46)).foregroundStyle(LovePalette.pink.gradient)}
-            Text("Blättert durch eure Tage und findet das Lächeln dazwischen. Ein Fotowunsch öffnet beim Gegenüber die sichtbare Kamera, wenn die App geöffnet und die Funktion erlaubt ist.").font(.subheadline).foregroundStyle(.secondary)
-            Button(sendingRequest ? "Wird gewünscht …":"Ein Foto wünschen",systemImage:"camera.badge.ellipsis"){creating=true}.disabled(sendingRequest || app.sendingPhotoRequest || app.outgoingPhotoRequest != nil || app.recallingPhotoRequest).buttonStyle(.borderedProminent).controlSize(.large)
-            if sent,app.outgoingPhotoRequest != nil {Label("Fotowunsch gesendet",systemImage:"checkmark.circle.fill").foregroundStyle(.green).accessibilityIdentifier("photo-request-sent")}
-        }.loveCard()
-    }
-    private func outgoingCard(_ request:SharedRecord)->some View {
-        VStack(alignment:.leading,spacing:16){
-            HStack(spacing:12){LoveIcon(symbol:"paperplane.fill",tint:LovePalette.violet);VStack(alignment:.leading,spacing:4){Text("Dein Fotowunsch wartet").font(.headline);Text("Bei "+(app.partner?.displayName ?? "deinem Lieblingsmenschen")).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"clock").foregroundStyle(LovePalette.violet)}
-            Text(request.payload.title ?? "Bitte lächeln").font(.system(.title3,design: .rounded).weight(.semibold))
-            if let date=request.createdAt.rjDate{Text("Gesendet "+date.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)}
-            Text("Ein Wunsch nach dem anderen. Sobald das Foto da ist, du zurückrufst oder der Wunsch nach 12 Stunden abläuft, kannst du einen neuen senden.").font(.subheadline).foregroundStyle(.secondary)
-            if let expiry=request.createdAt.rjDate?.addingTimeInterval(12*3600) {Label("Läuft "+expiry.formatted(.relative(presentation:.named))+" ab",systemImage:"hourglass").font(.caption).foregroundStyle(.secondary)}
-            HStack(spacing:10){
-                Button(app.nudgingPhotoRequest ? "Erinnert …":"Sanft erinnern",systemImage:"bell.badge"){Task{if await app.nudgePhotoRequest(request){nudged=true}}}.buttonStyle(.borderedProminent).tint(LovePalette.violet).disabled(app.nudgingPhotoRequest || nudged)
-                Button(app.recallingPhotoRequest ? "Wird zurückgerufen …":"Zurückrufen",systemImage:"arrow.uturn.backward"){recalling=request}.buttonStyle(.bordered).disabled(app.recallingPhotoRequest).accessibilityIdentifier("photo-request-recall")
-            }
-            if nudged {Label("Erinnerung gesendet. Dein Lieblingsmensch bekommt eine Mitteilung.",systemImage:"checkmark.circle.fill").font(.caption).foregroundStyle(.green)}
-        }.loveCard().accessibilityIdentifier("outgoing-photo-request")
-    }
-    private func photoCard(_ photo:SharedRecord)->some View {
-        VStack(alignment:.leading,spacing:14) {
-            HStack{PartnerAvatar(name:photo.ownerID==app.me?.id ? app.me?.displayName ?? "Du":app.partner?.displayName ?? "Dein Lieblingsmensch",size:34,mine:photo.ownerID==app.me?.id);VStack(alignment:.leading){Text(photo.ownerID==app.me?.id ? "Dein Jetzt":"Ein Blick von "+(app.partner?.displayName ?? "deinem Lieblingsmenschen")).font(.subheadline.bold());if let date=JournalDates.date(photo){Text(date.formatted(date:.omitted,time:.shortened)).font(.caption).foregroundStyle(.secondary)}};Spacer();if photo.ownerID==app.me?.id{Menu{Button("Beschreiben",systemImage:"pencil"){editing=photo};Button("Foto zurückrufen",systemImage:"trash",role:.destructive){deleting=photo}}label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("BeReal verwalten")}}
-            MediaAttachmentView(record:photo)
-            Text(photo.payload.caption?.isEmpty == false ? photo.payload.caption!:"Unser Jetzt").font(.system(.title3,design: .rounded).weight(.semibold)).accessibilityIdentifier("instant-photo-caption")
-            PhotoPlaceView(payload:photo.payload)
-            if photo.ownerID==app.me?.id {
-                let seen=app.openedRecords.first{$0.recordID==photo.id && $0.userID != photo.ownerID}?.openedAt.rjDate
-                Label(seen.map{"Angesehen "+$0.formatted(date:.abbreviated,time:.shortened)} ?? "Noch nicht angesehen",systemImage:seen==nil ? "eye.slash":"eye.fill").font(.caption.weight(.medium)).foregroundStyle(seen==nil ? Color.secondary:Color.blue)
-            }
-        }.loveCard().onScrollVisibilityChange(threshold:0.5){visible in if visible,photo.ownerID != app.me?.id{app.sawInstant(photo.id)}}
+    /// Never before the picture has developed: everybody should see what is on its way.
+    private func fly() async {
+        let wait = developedAt.timeIntervalSinceNow
+        if wait > 0 { try? await Task.sleep(for: .seconds(min(wait, 2))) }
+        Haptics.success()
+        withAnimation(still ? .easeOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.1)) { gone = true }
+        try? await Task.sleep(for: .milliseconds(still ? 250 : 430))
     }
 }

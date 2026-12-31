@@ -83,7 +83,8 @@ final class AppState {
     var activeSince = Date.now
     private var eveningPresentedDay=Date.now
     var pendingSweet: SharedRecord?
-    var pendingPhotoRequest: SharedRecord?
+    /// The camera warms up the moment a wish is about to open.
+    var pendingPhotoRequest: SharedRecord? { didSet { if let pendingPhotoRequest, pendingPhotoRequest.id != oldValue?.id { InstantCamera.warm() } } }
     private(set) var sendingPhotoRequest=false
     private(set) var recallingPhotoRequest=false
     var outgoingPhotoRequest:SharedRecord? {records.first{$0.kind == .photo_request && $0.ownerID==me?.id && $0.payload.completed != true}}
@@ -188,6 +189,7 @@ final class AppState {
         #endif
         if phase == .restoring { restoreSession() }
         acceptQuickCaptureRequest()
+        hurryPhotoWish()
         guard UIApplication.shared.applicationState == .active, !activating else { return }
         activating = true; defer { activating = false }
         acceptQuickCaptureRequest()
@@ -413,7 +415,7 @@ final class AppState {
             deletedRecordIDs.formUnion(deleted)
             let history=records.filter{archiveKinds.contains($0.kind) && !snapshotIDs.contains($0.id) && !deletedRecordIDs.contains($0.id)}
             keep(\.records, snapshot.records.filter { !deletedRecordIDs.contains($0.id) } + history)
-            dismissRecalledPhotoRequest()
+            dismissRecalledPhotoRequest(); hurryPhotoWish(ask: false)
             let clips: [FartClip]
             if fartArchiveVisible { clips = try await syncAPI.loadFartArchive() }
             else { clips = snapshot.farts ?? [] }
@@ -736,11 +738,46 @@ final class AppState {
         set {updateOfferedVersion=newValue;updateOfferedDay=WidgetSharedStore.localDayStamp()}
     }
     @ObservationIgnored private var askingSiri = false
+    /// Nothing else lies over the chat and nobody wants to be left alone.
+    private var nothingAbove: Bool {
+        notificationDestination == nil && pendingNotificationRoute == nil && UIApplication.shared.applicationState == .active && !showingChangelog && !showingSearch && !showingWake
+            && !showingStatus && !showingHealthUpgrade && !showingDiagnosis && !showingPermissionReminder && !showingUpdate && !showingInvite && !showingEvening
+            && myStatus?.isQuiet != true && !setupJourney.presented && !showingFartRecorder && pendingSweet == nil && pendingPhotoRequest == nil
+    }
+    private var openPhotoWish: SharedRecord? {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey:"rjlove.instant-enabled") == nil || defaults.bool(forKey:"rjlove.instant-enabled") else { return nil }
+        return incomingPhotoRequests.first { !Self.photoRequestSkipped($0.id) }
+    }
+    @ObservationIgnored private var hurrying = false
+    /// Somebody tapped the reminder of a photo wish.
+    nonisolated(unsafe) static var wishTapped = Date.distantPast
+    /// Straight to the camera; the gallery only when no wish is open any more.
+    private func answerPhotoWish() {
+        incomingPhotoRequests.forEach { UserDefaults.standard.removeObject(forKey: "rjlove.photo-skip." + $0.id) }
+        if let wish = incomingPhotoRequests.first { pendingPhotoRequest = wish; return }
+        Task {
+            _ = try? await refreshPhotoRequests()
+            if let wish = incomingPhotoRequests.first { pendingPhotoRequest = wish } else { InstantCamera.shared.stop(); open(.instant) }
+        }
+    }
+    /// A photo wish opens the camera at once. The full sync takes seconds, this question only one short answer.
+    func hurryPhotoWish(ask: Bool = true) {
+        guard phase == .authenticated, !hurrying, nothingAbove, setupJourney.finished, UserDefaults.standard.string(forKey:"rjlove.changelog-seen") == RJVersion.app else { return }
+        if let wish = openPhotoWish { pendingPhotoRequest = wish; return }
+        guard ask else { return }
+        hurrying = true
+        Task {
+            defer { hurrying = false }
+            guard (try? await refreshPhotoRequests()) != nil, nothingAbove, let wish = openPhotoWish else { return }
+            pendingPhotoRequest = wish
+        }
+    }
     func offerForegroundMoments() {
         guard !askingSiri else { return }
         if pendingQuickCapture != nil { acceptQuickCaptureRequest(); return }
         presentPendingNotification()
-        guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingSearch, !showingWake, !showingStatus, !showingHealthUpgrade, !showingDiagnosis, !showingPermissionReminder, !showingUpdate, !showingInvite, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
+        guard nothingAbove else { return }
         // A new iPhone goes through the setup first; nothing else may take its place.
         guard setupJourney.finished || ProcessInfo.processInfo.arguments.contains("--preview") else { return }
         let defaults = UserDefaults.standard
@@ -764,9 +801,7 @@ final class AppState {
         if defaults.object(forKey:"rjlove.sweet-autoplay") == nil || defaults.bool(forKey:"rjlove.sweet-autoplay") {
             pendingSweet = records.filter { $0.kind == .chat && $0.ownerID != me?.id && $0.payload.autoplay == true }.sorted { $0.createdAt < $1.createdAt }.first { record in !openedRecords.contains { $0.recordID == record.id && $0.userID == me?.id } && !defaults.bool(forKey:"rjlove.opened."+record.id) }
         }
-        if pendingSweet == nil, defaults.object(forKey:"rjlove.instant-enabled") == nil || defaults.bool(forKey:"rjlove.instant-enabled") {
-            pendingPhotoRequest = records.first { $0.kind == .photo_request && $0.payload.targetID == me?.id && $0.payload.completed != true && !Self.photoRequestSkipped($0.id) }
-        }
+        if pendingSweet == nil { pendingPhotoRequest = openPhotoWish }
         if pendingSweet==nil,pendingPhotoRequest==nil,path.isEmpty,Date.now.timeIntervalSince(activeSince)<20,(UserDefaults.standard.string(forKey:"rjlove.chat-draft") ?? "").isEmpty,
            UserDefaults.standard.object(forKey:"rjlove.evening-auto") == nil || UserDefaults.standard.bool(forKey:"rjlove.evening-auto"),
            Calendar.current.component(.hour,from:.now)>=19,
@@ -1101,7 +1136,8 @@ final class AppState {
         showingSearch=false; showingUpdate=false; showingInvite=false; showingRadio=false
         // Whole pages open in the stack, a single post lies above it.
         let pages: [String: HomeQuickAction] = ["home": .home, "partner": .partner, "planner": .planner, "moments": .moments, "farts": .studio, "poop": .poop, "countdowns": .countdowns, "question": .question, "instant": .instant, "feed": .feed]
-        if route.target == "chat" { chatJump = route.identifier; openChat() }
+        if route.target == "instant", Date.now.timeIntervalSince(Self.wishTapped) < 30 { Self.wishTapped = .distantPast; answerPhotoWish() }
+        else if route.target == "chat" { chatJump = route.identifier; openChat() }
         else if route.target == "alarms" { jump(.partner); path = [.setting(.delivery)] }
         else if let page = pages[route.target], route.identifier == nil { jump(page) }
         else { notificationDestination = route }

@@ -6,7 +6,7 @@ extension AppState {
         switch kind {
         case "chat": if let id { chatJump = id }; openChat()
         case "fart": studioFocus = id; open(.studio)
-        case "heart": showingSearch = false; notificationDestination = nil; open(.home)
+        case "heart": showingSearch = false; notificationDestination = nil; open(AppPlace.hearts)
         case "lovenote": open(.loveNotes)
         case "question": open(.question)
         case "visit": open(.timeline)

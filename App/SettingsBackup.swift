@@ -132,7 +132,6 @@ extension APIClient {
         ChatStore.shared.reloadPreferences()
         AICompanion.shared.reloadPreferences()
         let open=defaults.bool(forKey:"rjlove.radio-always-open");if RadioService.shared.alwaysOpen != open {RadioService.shared.alwaysOpen=open}
-        let start=AppState.savedStartPage();if app.startPage != start {app.startPage=start}
     }
 }
 

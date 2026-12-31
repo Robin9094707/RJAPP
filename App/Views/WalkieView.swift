@@ -326,38 +326,3 @@ private struct WalkieWave: View {
     }
 }
 
-/// Compact home card: unheard count, last message and a quick way in.
-struct WalkieHomeCard: View {
-    @Environment(AppState.self) private var app
-    @State private var walkie = WalkieService.shared
-    var compact = false
-    var body: some View {
-        NavigationLink { WalkieView() } label: {
-            HStack(spacing: 14) {
-                LoveIcon(symbol: "antenna.radiowaves.left.and.right", tint: LovePalette.pink, size: compact ? 40 : 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Funk").font(.headline).foregroundStyle(.primary)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                }
-                Spacer(minLength: 0)
-                if !walkie.unheard.isEmpty {
-                    Text("\(walkie.unheard.count)").font(.caption.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 8).padding(.vertical, 3).background(LovePalette.pink, in: Capsule())
-                }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(compact ? 14 : 18)
-            .loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.tileRadius + 2, style: .continuous))
-        }
-        .buttonStyle(.lovePress)
-        .task { walkie.attach(app) }
-    }
-    private var subtitle: String {
-        if !walkie.unheard.isEmpty { return walkie.unheard.count == 1 ? "Eine neue Nachricht wartet auf dich" : "\(walkie.unheard.count) neue Nachrichten warten" }
-        if let last = walkie.messages.last, let date = last.createdAt.rjDate {
-            return (last.senderID == app.me?.id ? "Du hast gefunkt · " : "Zuletzt gehört · ") + date.formatted(.relative(presentation: .named))
-        }
-        return RadioService.shared.enabled ? "Live-Funk ist an" : "Gedrückt halten und sprechen"
-    }
-}

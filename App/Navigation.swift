@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Every page that can lie on top of the start page.
+/// Every page that can lie on top of the chat.
 enum AppPlace: Hashable {
     case action(HomeQuickAction)
     case setting(SettingsPage)
@@ -11,32 +11,20 @@ enum AppPlace: Hashable {
     case surprises
     case serverStorage
     case care
+    case hearts
 }
 
 extension AppState {
-    static let startKey = "rjlove.start-page"
-    /// What may be the first page. The chat is the default, also after updating from a version with tabs.
-    static let startPages: [HomeQuickAction] = [.messenger, .home, .experience, .studio, .map, .moments, .together, .diary, .walkie, .cinema, .groupChat, .aiChat]
-    static func savedStartPage() -> HomeQuickAction {
-        UserDefaults.standard.string(forKey: startKey).flatMap(HomeQuickAction.init(rawValue:)).flatMap { startPages.contains($0) ? $0 : nil } ?? .messenger
-    }
-    func choose(start: HomeQuickAction) {
-        guard start != startPage else { return }
-        UserDefaults.standard.set(start.rawValue, forKey: Self.startKey)
-        // The page you are on stays; only what lies beneath it changes.
-        startPage = start
-    }
-
-    var chatIsStart: Bool { startPage == .messenger }
+    /// The chat is the only start since 13.10. Older versions kept another page under this key, which the backup still carries.
     /// The chat is what you see right now, with nothing above it.
-    var chatOnTop: Bool { path.isEmpty ? chatIsStart : path.last == .action(.messenger) }
+    var chatOnTop: Bool { path.isEmpty }
 
     /// Opens a page above what is there, or goes back to it when it is already open.
     func open(_ action: HomeQuickAction) {
         switch action {
         case .recordFart: openFartRecorder()
         case .status: showingStatus = true
-        case .messenger: openChat()
+        case .messenger, .home: openChat()
         case .wake: dismissEverything(); showingWake = true
         default: open(.action(action))
         }
@@ -46,24 +34,23 @@ extension AppState {
         // Several rows lead here; they open what lies above the pages.
         case .setting(.news): dismissEverything(); showingChangelog = true; return
         case .setting(.setup): dismissEverything(); setupJourney.presented = true; return
-        case .action(let action) where [.recordFart, .status, .messenger, .wake].contains(action): open(action); return
+        case .action(let action) where [.recordFart, .status, .messenger, .home, .wake].contains(action): open(action); return
         default: break
         }
         dismissEverything()
-        if place == .action(startPage) { go([]) }
-        else if let index = path.firstIndex(of: place) { go(Array(path.prefix(through: index))) }
+        if let index = path.firstIndex(of: place) { go(Array(path.prefix(through: index))) }
         else { path.append(place) }
     }
     /// For links from outside: one page directly above the start, however deep you were before.
     func jump(_ action: HomeQuickAction) {
-        if [.status, .recordFart, .messenger, .wake].contains(action) { open(action); return }
+        if [.status, .recordFart, .messenger, .home, .wake].contains(action) { open(action); return }
         dismissEverything()
-        go(action == startPage ? [] : [.action(action)])
+        go([.action(action)])
     }
     /// The one step back into the conversation, from everywhere.
     func openChat() {
         dismissEverything()
-        go(chatIsStart ? [] : [.action(.messenger)])
+        go([])
     }
     /// Pages opened by links inside a page do not appear in the path, so they are closed by hand when the path stays the same.
     private func go(_ goal: [AppPlace]) {
@@ -104,6 +91,7 @@ struct AppPlaceView: View {
         case .surprises: SurprisesPage()
         case .serverStorage: ServerStoragePage()
         case .care: CarePage()
+        case .hearts: HeartsPage()
         }
     }
 }
@@ -178,12 +166,12 @@ private struct GrowArrival: ViewModifier {
 extension AppState {
     /// What lies directly beneath a page.
     func below(_ place: AppPlace) -> AppPlace? {
-        guard let index = path.lastIndex(of: place) else { return path.last ?? .action(startPage) }
-        return index == 0 ? .action(startPage) : path[index - 1]
+        guard let index = path.lastIndex(of: place) else { return path.last ?? .action(.messenger) }
+        return index == 0 ? .action(.messenger) : path[index - 1]
     }
 }
 
-/// One stack: the start page, everything else above it. No tab bar.
+/// One stack: the chat, everything else above it. No tab bar.
 struct MainView: View {
     @Environment(AppState.self) private var appState
     @State private var cinema = CinemaCoordinator.shared
@@ -193,7 +181,7 @@ struct MainView: View {
         @Bindable var state = appState
         @Bindable var journey = appState.setupJourney
         NavigationStack(path: $state.path) {
-            AppPlaceView(place: .action(appState.startPage))
+            MessengerView()
                 .navigationDestination(for: AppPlace.self) { place in AppPlaceView(place: place).modifier(GrowArrival(place: place, below: appState.below(place))) }
         }
         .environment(\.growSpace, growSpace)
@@ -264,4 +252,3 @@ private struct MainCovers: ViewModifier {
             .fullScreenCover(isPresented: $journey.presented, onDismiss: { Task { _ = await appState.syncNow(showErrors: false) } }) { SetupJourneyView() }
     }
 }
-struct ChatReturnIf: ViewModifier { let on: Bool; func body(content: Content) -> some View { if on { content.chatReturn() } else { content } } }

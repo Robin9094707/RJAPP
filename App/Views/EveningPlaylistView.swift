@@ -63,7 +63,3 @@ private struct EveningNowPlayingView:View {
     }
     private func clock(_ seconds:Double)->String {let value=Int(max(0,seconds));return String(format:"%d:%02d",value/60,value%60)}
 }
-struct EveningPlayerHomeCard:View {
-    private var playback:EveningPlaylistService{.shared}
-    var body:some View {HStack(spacing:14){NavigationLink{EveningPlaylistView(initialVideo:playback.current?.isVideo ?? false)}label:{HStack{LoveIcon(symbol:"headphones",tint:LovePalette.violet);VStack(alignment:.leading,spacing:5){Text("Euer Abend läuft").font(.caption.bold()).foregroundStyle(.secondary);Text(playback.current?.title ?? "Wird vorbereitet …").font(.subheadline.bold()).lineLimit(1)}}}.buttonStyle(.lovePress);Spacer();Button{playback.toggle()}label:{Image(systemName:playback.playing ? "pause.fill":"play.fill").font(.title2)}.accessibilityLabel(playback.playing ? "Abend pausieren":"Abend fortsetzen")}.loveCard()}
-}

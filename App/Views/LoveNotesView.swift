@@ -205,27 +205,3 @@ private struct DrawingCanvas: UIViewRepresentable {
     }
 }
 
-struct LoveNotesHomeCard: View {
-    @Environment(AppState.self) private var app
-    @State private var service = LoveNotesService.shared
-    @State private var composing = false
-    var compact = false
-    private var newest: LoveNote? { service.notes.first { $0.senderID != app.me?.id } }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            NavigationLink { LoveNotesView() } label: {
-                HStack(spacing: 14) {
-                    if let newest { LoveNoteImage(note: newest).frame(width: compact ? 48 : 92, height: compact ? 48 : 92).clipShape(RoundedRectangle(cornerRadius: compact ? 14 : 20, style: .continuous)) }
-                    else { LoveIcon(symbol: "paintbrush.pointed.fill", tint: LovePalette.pink, size: compact ? 40 : 52) }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Von Herz zu Herz").font(.headline).foregroundStyle(.primary)
-                        Text(newest.map { ($0.caption?.isEmpty == false ? "„\($0.caption!)“ · " : "") + "von \($0.senderName)" } ?? "Male etwas für \(app.partner?.displayName ?? "Schatzi")").font(.subheadline).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
-                    }
-                    Spacer(minLength: 0); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if !compact { Button { composing = true } label: { Label("Etwas malen", systemImage: "paintbrush.pointed.fill").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(LovePalette.pink) }
-        }.loveCard().sheet(isPresented: $composing) { LoveNoteEditor() }
-        .onReceive(NotificationCenter.default.publisher(for: .rjLoveNoteArrived)) { _ in Task { await service.refresh(app: app) } }
-    }
-}

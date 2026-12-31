@@ -86,12 +86,3 @@ struct JournalRecordDetail:View {
     }
     private func part(_ title:String,_ value:String?)->some View {VStack(alignment:.leading,spacing:8){Text(title).font(.caption.bold()).foregroundStyle(LovePalette.violet);Text(value ?? "").textSelection(.enabled)}}
 }
-struct DailyJournalHomeCard:View {
-    @Environment(AppState.self) private var app
-    var body:some View {
-        VStack(alignment:.leading,spacing:16){
-            NavigationLink{SharedJournalView()}label:{HStack{Image(systemName:Calendar.current.component(.hour,from:.now)>=19 ? "moon.stars.fill":"sun.max.fill").font(.title2).foregroundStyle(LovePalette.pink);VStack(alignment:.leading,spacing:5){Text(Calendar.current.component(.hour,from:.now)>=19 ? "Euer Abendrückblick ist da":"Heute schreiben wir Geschichte.").font(.headline);Text("Tagesübersicht, kleine Momente und euer Feed").font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right").font(.caption)}}.buttonStyle(.lovePress)
-            HStack {NavigationLink{SharedJournalView(showFeed:true)}label:{Label("Neuigkeiten",systemImage:"sparkles.rectangle.stack")};Spacer();NavigationLink{EveningRitualView()}label:{Label("Unser Ritual",systemImage:"moon.stars")}}.font(.caption.bold()).buttonStyle(.bordered)
-        }.loveCard()
-    }
-}

@@ -42,13 +42,12 @@ struct SettingsView: View {
             if AvatarStore.shared.suggestion != nil { AvatarSuggestionCard().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
         }
         Section("Allgemein") {
-            line(.setting(.start), SettingsPage.start.title, SettingsPage.start.symbol, SettingsPage.start.tint, app.startPage.startTitle)
             Toggle(isOn: $vibration) { SettingsLine(title: "Vibration", symbol: "iphone.radiowaves.left.and.right", tint: LovePalette.coral, arrow: false) }.tint(.green).accessibilityIdentifier("settings-vibration")
             page(.backup); page(.watch)
         }
         Section("Chat") { page(.events); page(.look); page(.speech); page(.chatStorage); page(.ai) }
         Section("Freigaben & Mitteilungen") { page(.sharing); page(.privacy); page(.permissions); page(.delivery); action(.live) }
-        Section("Mein Alltag") { action(.health); action(.homeKit); action(.documents); action(.airplay); action(.home); page(.home) }
+        Section("Mein Alltag") { action(.health); action(.homeKit); action(.documents); action(.airplay) }
         Section("Konto & Server") { page(.account); page(.storage); page(.connection); page(.policy) }
         Section("App") { line(.action(.updates), "App aktualisieren", "arrow.down.app.fill", LovePalette.violet, RJVersion.app); page(.news); page(.capabilities); page(.setup) }
         Section { Button("Von diesem iPhone abmelden", role: .destructive) { logout = true }.frame(maxWidth: .infinity) } footer: { Text("RJ Love \(RJVersion.app) · Ein sicherer kleiner Platz für euch zwei.").frame(maxWidth: .infinity).padding(.top, 6) }
@@ -78,9 +77,7 @@ struct SettingsPageView: View {
     let page: SettingsPage
     var body: some View {
         switch page {
-        case .start: StartPageSettings()
         case .events: ChatEventSettings()
-        case .home: HomeEditorView(pushed: true)
         case .look: ChatLookView().chatReturn()
         case .watch: WatchSettingsView()
         case .chatStorage: ChatStorageView()
@@ -98,23 +95,6 @@ struct SettingsPageView: View {
         case .account: AccountView()
         case .setup, .news: EmptyView()  // shown full screen, see AppState.open
         }
-    }
-}
-
-extension HomeQuickAction { var startTitle: String { self == .messenger ? "Chat" : self == .home ? "Übersicht" : self == .studio ? "Furzstudio" : self == .map ? "Karte" : full } }
-
-struct StartPageSettings: View {
-    @Environment(AppState.self) private var app
-    var body: some View {
-        List {
-            Section {
-                ForEach(AppState.startPages) { page in
-                    Button { app.choose(start: page); Haptics.selection() } label: {
-                        HStack { SettingsLine(title: page.startTitle, symbol: page.symbol, tint: page.tint, arrow: false); if app.startPage == page { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(LovePalette.pink) } }
-                    }.accessibilityAddTraits(app.startPage == page ? .isSelected : []).accessibilityIdentifier("start-" + page.rawValue)
-                }
-            } footer: { Text("Gilt nur für dich und bleibt auch nach Updates so. Den Chat erreichst du auf jeder Seite über das Symbol oben rechts.") }
-        }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Womit die App startet").navigationBarTitleDisplayMode(.inline)
     }
 }
 

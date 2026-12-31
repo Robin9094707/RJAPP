@@ -10,7 +10,8 @@ struct PartnerPage: View {
             VStack(spacing: 22) {
                 PartnerHead()
                 PartnerQuick()
-                PushNotice(); PartnerNotice()
+                AttentionBanners(); PushNotice(); PartnerNotice()
+                PartnerShortcuts()
                 PartnerPlace()
                 PartnerCare()
                 PartnerPhone()
@@ -56,8 +57,9 @@ private struct PartnerPlaces: View {
         PlaceGrid("Tagebuch & Tage", [.diary, .journal, .feed, .ritual, .aiSummary])
         PlaceGrid("Planung", [.planner, .countdowns, .notes, .together, .experience, .wake])
         PlaceGrid("Kino & Zuhause", [.cinema, .playlist, .airplay, .homeKit, .documents])
-        PlaceGrid("Alltag", [.health, .poop, .home])
+        PlaceGrid("Alltag", [.health, .poop, .live])
         LoveGroup("Dieser Chat") {
+            PartnerRow("Herzen & Monate", "heart.fill", LovePalette.pink, .hearts); LoveRowDivider()
             if app.features?.nicknameEnabled == true || NicknameEditor.preview { Button { naming = true } label: { PartnerLine(title: "Spitzname", symbol: "face.smiling.inverse", tint: LovePalette.coral, detail: app.partner?.realName == nil ? nil : app.partner?.displayName) }.buttonStyle(.plain); LoveRowDivider() }
             if app.features?.scheduledEnabled == true { Button { app.open(.plans) } label: { PartnerLine(title: "Geplante Nachrichten", symbol: "calendar.badge.clock", tint: LovePalette.blue, detail: ChatStore.shared.planCount == 0 ? nil : "\(ChatStore.shared.planCount) geplant") }.buttonStyle(.plain).accessibilityIdentifier("partner-plans"); LoveRowDivider() }
             if app.features?.surprisesEnabled == true { let waiting = ChatStore.shared.surprises.filter { $0.seenAt == nil }.count; Button { app.open(.surprises) } label: { PartnerLine(title: "Überraschungen", symbol: "gift.fill", tint: LovePalette.pink, detail: waiting == 0 ? nil : waiting == 1 ? "1 wartet" : "\(waiting) warten") }.buttonStyle(.plain).accessibilityIdentifier("partner-surprises"); LoveRowDivider() }
@@ -225,7 +227,7 @@ struct PlaceGrid: View {
     }
     private func short(_ action: HomeQuickAction) -> String { switch action {
     case .studio: "Furzstudio"; case .recordFart: "Furz aufnehmen"; case .captureMoment: "Moment aufnehmen"; case .instant: "Fotowunsch & BeReal"; case .aiChat: "KI-Chat"; case .companion: "KI & Tagebuch"; case .feed: "Alle Ereignisse"
-    case .ritual: "Abendritual"; case .aiSummary: "KI-Rückblick"; case .notes: "Notizen & Kalender"; case .together: "Wünsche & Gefühle"; case .experience: "Spiele & Gutscheine"; case .home: "Übersicht"; case .airplay: "AirPlay gestalten"; case .health: "Health & Schlaf"; case .question: "Frage des Tages"
+    case .ritual: "Abendritual"; case .aiSummary: "KI-Rückblick"; case .notes: "Notizen & Kalender"; case .together: "Wünsche & Gefühle"; case .experience: "Spiele & Gutscheine"; case .airplay: "AirPlay gestalten"; case .health: "Health & Schlaf"; case .question: "Frage des Tages"
     default: action.title } }
 }
 

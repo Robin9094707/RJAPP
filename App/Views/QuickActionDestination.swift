@@ -1,39 +1,10 @@
 import SwiftUI
 
-struct HomeShortcutsView:View {
-    var shortcuts:[HomeShortcut]?=nil
-    var title="Ganz schnell bei uns"
-    var compact=false
-    @Environment(AppState.self) private var app
-    private var items:[HomeShortcut] {shortcuts ?? app.homeLayout.shortcuts}
-    var body:some View {
-        if !items.isEmpty {
-            VStack(alignment:.leading,spacing:12){
-                HStack{Text(title).font(.headline);Spacer();Text("Deine Auswahl").font(.caption2.weight(.medium)).foregroundStyle(.secondary)}
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:10){
-                    ForEach(items){shortcut in
-                        Group {
-                            Button{app.open(shortcut.action)}label:{tile(shortcut)}
-                        }.buttonStyle(.lovePress).accessibilityIdentifier("shortcut-"+shortcut.action.rawValue)
-                    }
-                }
-            }.accessibilityIdentifier("home-shortcuts")
-        }
-    }
-    private func tile(_ shortcut:HomeShortcut)->some View {
-        VStack(spacing:8){
-            LoveIcon(symbol:shortcut.action.symbol,tint:shortcut.action.tint,size:compact ? 36:44)
-            Text(shortcut.title).font(.caption.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(2).frame(minHeight:30)
-        }.frame(maxWidth:.infinity,minHeight:compact ? 44:82).padding(10)
-            .loveGlass(in:RoundedRectangle(cornerRadius:LoveMetrics.tileRadius,style:.continuous))
-    }
-}
 struct QuickActionDestination:View {
     let action:HomeQuickAction
     @Environment(AppState.self) private var app
     var body:some View {switch action {
     case .wake:WakeComposerView()
-    case .home:HomeView()
     case .together:LoveHubView()
     case .experience:ExperienceView()
     case .cinema:CinemaView()
@@ -50,7 +21,7 @@ struct QuickActionDestination:View {
     case .playlist:EveningPlaylistView()
     case .journal:SharedJournalView()
     case .feed:SharedJournalView(showFeed:true)
-    case .messenger:MessengerView()
+    case .messenger,.home:MessengerView()
     case .nearby:NearbyView()
     case .map:PartnerMapView()
     case .health:HealthDashboardView()

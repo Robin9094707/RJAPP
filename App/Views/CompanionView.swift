@@ -143,33 +143,3 @@ struct CompanionView: View {
     }
 }
 
-/// Home card: today's diary at a glance and a direct line to the companion.
-struct CompanionHomeCard: View {
-    @Environment(AppState.self) private var app
-    @State private var ai = AICompanion.shared
-    @State private var writing: DiaryEditorRoute?
-    var body: some View {
-        let today = DiaryDay.key(.now)
-        let pages = app.diaryPages(on: today)
-        VStack(alignment: .leading, spacing: 14) {
-            NavigationLink { CompanionView() } label: {
-                HStack(spacing: 14) {
-                    LoveIcon(symbol: "wand.and.sparkles", tint: LovePalette.violet, size: 46)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("KI & Tagebuch").font(.headline)
-                        Text(pages.isEmpty ? "Heute ist noch keine Seite geschrieben." : "\(pages.count) \(pages.count == 1 ? "Seite" : "Seiten") für heute").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.lovePress)
-            HStack(spacing: 10) {
-                Button { writing = DiaryEditorRoute(day: today, visibility: .shared) } label: { Label("Schreiben", systemImage: "pencil").frame(maxWidth: .infinity) }
-                NavigationLink { DiaryView() } label: { Label("Tagebuch", systemImage: "book.pages").frame(maxWidth: .infinity) }
-                NavigationLink { GroupChatView() } label: { Label("Gruppe", systemImage: "person.3").frame(maxWidth: .infinity) }
-            }.font(.caption.bold()).buttonStyle(.bordered).tint(LovePalette.violet)
-        }
-        .loveCard()
-        .sheet(item: $writing) { DiaryEditorView(route: $0) }
-    }
-}

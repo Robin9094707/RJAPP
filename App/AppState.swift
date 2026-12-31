@@ -43,7 +43,6 @@ final class AppState {
     var chatStart: String?
     var homeRevision = 0
     /// The first page and everything opened above it.
-    var startPage = AppState.savedStartPage()
     var path: [AppPlace] = []
     /// Rises when the stack has to begin anew, so that pages opened inside other pages close as well.
     var stackVersion = 0
@@ -1340,10 +1339,10 @@ extension AppState {
         for argument in ProcessInfo.processInfo.arguments {
             let value = argument.split(separator: "=", maxSplits: 1).last.map(String.init) ?? ""
             if argument.hasPrefix("--seen="), let minutes = Double(value) { activity["partner"] = PartnerActivity(foregroundAt: Date.now.addingTimeInterval(-minutes * 60).rjISO8601, foregroundEndedAt: minutes < 1 ? nil : Date.now.addingTimeInterval(-minutes * 60 + 1).rjISO8601) }
-            if argument.hasPrefix("--start="), let page = HomeQuickAction(rawValue: value) { startPage = page }
             if argument.hasPrefix("--open="), let page = HomeQuickAction(rawValue: value) { open(page) }
             if argument.hasPrefix("--setting="), let page = SettingsPage(rawValue: value) { open(.setting(page)) }
             if argument.hasPrefix("--shared"), let tab = ChatDetailsView.Tab.allCases.first(where: { $0.key == value }) { open(.shared(tab)) }
+            if argument == "--hearts" { open(AppPlace.hearts) }
             if argument == "--facts" { open(.facts) }
             if argument == "--plans" { open(.plans) }
             if argument == "--surprises" { open(.surprises) }

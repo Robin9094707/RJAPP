@@ -369,20 +369,3 @@ struct JourneySettingsView: View {
     }
 }
 
-/// Small entry on the home screen: where the partner is or was last, and the newest trip.
-struct TimelineHomeCard: View {
-    @Environment(AppState.self) private var app
-    var compact = false
-    var body: some View {
-        NavigationLink { JourneyView() } label: {
-            HStack(spacing: 14) {
-                LoveIcon(symbol: "point.bottomleft.forward.to.point.topright.scurvepath.fill", tint: LovePalette.cyan, size: compact ? 40 : 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Unsere Wege").font(.headline).foregroundStyle(.primary)
-                    Text("Orte und Fahrten von euch beiden").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(compact ? 14 : 18).loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.tileRadius + 2, style: .continuous))
-        }.buttonStyle(.lovePress)
-    }
-}

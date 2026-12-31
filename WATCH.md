@@ -9,3 +9,6 @@ Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.
 - `App/PhoneWatchLink.swift` gibt der eigenen Uhr die Anmeldung, und nur auf ihre Frage. Die Uhr meldet sich nie selbst an, denn eine Anmeldung beendet die des iPhones.
 - `WatchPush` meldet die Uhr zusätzlich für Mitteilungen an (`watch_devices`). Das System zeigt nur eine von beiden.
 - `WatchReach` erkennt, ob Uhr und iPhone getrennt sind und ob die Uhr getragen wird. Der Server entscheidet in `add_watch`, welcher Ort gilt.
+
+## Anrufe (ab 13.10.0)
+Die Uhr ruft an und nimmt an, auch ohne iPhone. Zuerst klingelt immer das iPhone; meldet es sich acht Sekunden lang nicht oder ist die Uhr allein unterwegs, klingelt die Uhr selbst. Geschützte Fotos und Videos zeigt sie nur als Hinweis.

@@ -13,6 +13,16 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "calls", symbol: "phone.fill", tint: .green, title: "Ruf doch mal an",
+                        detail: "Richtige Sprachanrufe, auch wenn das iPhone gesperrt ist. Der Hörer steht oben im Chat, und während ihr sprecht, könnt ihr euch Herzen und mehr schicken."),
+        WhatsNewFeature(id: "guarded", symbol: "lock.shield.fill", tint: LovePalette.violet, title: "Geschützte Fotos und Videos",
+                        detail: "„Einmal ansehen“ oder dauerhaft geschützt. Zu sehen ist etwas nur, solange die Frontkamera genau ein Gesicht erkennt."),
+        WhatsNewFeature(id: "fast-wish", symbol: "camera.fill", tint: LovePalette.blue, title: "Fotowunsch ohne Warten",
+                        detail: "Die Kamera ist sofort da, das Foto auch. Mit neuem Sofortbild und Kameraklicken."),
+        WhatsNewFeature(id: "chat-home", symbol: "message.fill", tint: LovePalette.pink, title: "Alles beginnt im Chat",
+                        detail: "Die alte Übersicht ist weg. Alle Funktionen findest du im Profil, oben links im Chat."),
+        WhatsNewFeature(id: "watch-calls", symbol: "applewatch", tint: LovePalette.cyan, title: "Anrufe auf der Uhr",
+                        detail: "Anrufen und annehmen geht auch auf der Apple Watch, sogar ohne iPhone in der Nähe."),
         WhatsNewFeature(id: "songs", symbol: "music.note", tint: LovePalette.pink, title: "Lieder für euch zwei",
                         detail: "Musik im Chat hat jetzt einen eigenen Player. Du siehst, was dein Schatz gerade hört und an welcher Stelle, und kannst mithören."),
         WhatsNewFeature(id: "background-audio", symbol: "lock.fill", tint: LovePalette.blue, title: "Hören geht weiter",
@@ -192,7 +202,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.9.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.10.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

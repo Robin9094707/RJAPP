@@ -1,4 +1,11 @@
-# RJ Love – aktuelle Funktionen (App 13.9.0)
+# RJ Love – aktuelle Funktionen (App 13.10.0)
+
+## Stand 13.10.0
+
+- Sprachanrufe mit CallKit auf iPhone und Apple Watch, Effekte im Gespräch, Anrufkarte im Chat und Verlauf im Profil.
+- Geschützte Fotos und Videos, einmal oder immer ansehen, nur mit genau einem Gesicht vor der Frontkamera.
+- Fotowunsch mit sofortiger Kamera, „diktiert einen Text …“, einheitliches Aussehen der älteren Seiten.
+- Der Chat ist die einzige Startseite; alle Funktionen der früheren Übersicht liegen im Profil.
 
 ## Stand 13.9.0
 

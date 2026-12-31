@@ -17,6 +17,7 @@ struct SurroundingsPage: View {
                 head
                 if enabled {
                     ScreenCompareCard()
+                    PhoneCompareCard()
                     around
                     SurroundingsSwitches()
                 } else {

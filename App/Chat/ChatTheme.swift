@@ -11,6 +11,14 @@ struct ChatTheme: Codable, Equatable, Sendable {
     var assetID: String?
     enum CodingKeys: String, CodingKey { case theme, backdrop, bubble, bubble2, dim, blur; case assetID = "asset_id" }
 
+    /// The look of a single message that was sent in its own colour.
+    func painted(_ color: String?) -> ChatTheme? {
+        guard let parts = color?.split(separator: ",").map(String.init), let first = parts.first, Color(chatHex: first) != nil else { return nil }
+        var look = self; look.theme = "custom"; look.bubble = first; look.bubble2 = parts.count > 1 ? parts[1] : nil; return look
+    }
+    /// Ready-made colours for a single message.
+    static let paints: [(name: String, color: String)] = [("Rot", "#ff5a5f,#d7263d"), ("Orange", "#ffa62b,#f0631e"), ("Gelb", "#ffe66d,#ffd23f"), ("Grün", "#4cd17b,#16994b"), ("Türkis", "#2fd6c3,#0f9aa8"), ("Blau", "#4aa8ff,#1463e6"), ("Lila", "#b78bff,#7a3ff0"), ("Pink", "#ff8ac4,#ec2f8c"), ("Abendrot", "#ff9a4d,#d6336c"), ("Polarlicht", "#18b79a,#6b4fe0"), ("Schwarz", "#4a4a52,#1c1c22"), ("Weiß", "#ffffff,#eceaf2")]
+
     struct Preset: Identifiable { let id: String; let name: String; let colors: [UInt32] }
     static let presets = [
         Preset(id: "classic", name: "Klassisch", colors: [0x3AA0FF, 0x0A7AFF]), Preset(id: "rose", name: "Rosé", colors: [0xFF7A9C, 0xE8315F]),

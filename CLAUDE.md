@@ -7,7 +7,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps.
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server131`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server132`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -45,3 +45,4 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Neue Bonjour-Typen in `NetworkScan` müssen auch in `NSBonjourServices` stehen, sonst findet iOS nichts.
 - Eine leere `Group` erscheint nie, ihr `.task` läuft also nicht. Zum Nachladen einen `VStack` nehmen.
 - Der Chat bleibt auch im Hintergrund „sichtbar“ (`isVisible`). Was jemand wirklich sehen soll, zusätzlich an `applicationState == .active` knüpfen.
+- Super-Reaktionen warten auf dem Server (`chat_super`), bis der Chat wirklich frei ist; liegt ein Blatt oder eine Seite darüber, spielt `playSupers` erst danach. Spitznamen (`nicknames`) gelten nur für den Betrachter: Namen in Antworten, Mitteilungen und Widgets immer über `name_for` holen.

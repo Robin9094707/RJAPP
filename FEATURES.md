@@ -1,4 +1,8 @@
-# RJ Love – aktuelle Funktionen (App 13.1.1)
+# RJ Love – aktuelle Funktionen (App 13.2.0)
+
+## Stand 13.2.0
+
+Super-Reaktionen über den ganzen Bildschirm, Nachrichten in eigener Farbe, Ansicht nur mit angehefteten Nachrichten, Spitzname für den anderen, iOS-Version und Temperatur des anderen iPhones.
 
 ## Stand 13.0.1
 

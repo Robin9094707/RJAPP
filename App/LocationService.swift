@@ -426,7 +426,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         if status.networkType != "offline" { body["network_type"] = status.networkType; body["network_detail"] = status.networkDetail }
         if !points.isEmpty { body["points"] = TrackLog.json(points) }
         if let focused = FocusService.shared.refresh() { body["focused"] = focused }
-        body["app_version"] = RJVersion.app
+        body["app_version"] = RJVersion.app; body["ios_version"] = UIDevice.current.systemVersion; body["thermal"] = Warmth.now.rawValue
         if status.motion != "Unbekannt" { body["motion"] = status.motion }
         if location.speed >= 0 { body["speed"] = location.speed }
         if location.course >= 0 { body["course"] = location.course }

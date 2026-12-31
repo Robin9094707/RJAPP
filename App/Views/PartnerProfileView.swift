@@ -84,6 +84,8 @@ struct PartnerFactsView: View {
             LoveMetric(title: "Bewegung", value: motion, symbol: MotionPresentation.symbol(presence?.motion ?? ""), tint: LovePalette.cyan)
             LoveMetric(title: "Schritte heute", value: presence?.steps?.formatted() ?? "–", symbol: "shoeprints.fill", tint: LovePalette.pink)
             LoveMetric(title: "RJ Love", value: presence?.appVersion ?? "–", symbol: "heart.circle.fill", tint: LovePalette.pink)
+            LoveMetric(title: "iOS", value: presence?.iosVersion ?? "–", symbol: "apple.logo", tint: LovePalette.cyan)
+            LoveMetric(title: "Temperatur", value: Warmth(presence)?.title ?? "–", symbol: Warmth(presence)?.symbol ?? "thermometer.medium", tint: Warmth(presence)?.tint ?? .gray)
             LoveMetric(title: "In der App", value: presence?.appState == "foreground" && activity?.recentlyActive(at: .now) == true ? "Gerade jetzt" : "Gerade nicht", symbol: "hand.tap.fill", tint: LovePalette.coral)
         }
     }

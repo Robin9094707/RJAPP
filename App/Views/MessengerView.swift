@@ -38,11 +38,14 @@ struct MessengerView: View {
     @State private var deleting: ChatMessage?
     @State private var failed: ChatRow?
     @State private var toast: String?
+    /// Only the pinned messages instead of the whole conversation.
+    @State private var onlyPinned = false
     private var partner: String { app.partner?.displayName ?? "Schatzi" }
 
     var body: some View { living.modifier(ChatSheets(model: model, viewing: $viewing, document: $document, info: $info, selecting: $selecting, forwarding: $forwarding, partner: partner, pictures: pictures, done: say)).sheet(item: $sorting) { ChatTopicSheet(message: $0, done: say) }.modifier(RestWhenCovered()) }
     private var layers: some View {
-        conversation
+        conversation.opacity(onlyPinned ? 0 : 1).allowsHitTesting(!onlyPinned).accessibilityHidden(onlyPinned)
+            .overlay { if onlyPinned { ChatPinnedList(store: store, partner: partner, actions: actions) { id in showPinned(false); go(id) }.transition(.opacity.combined(with: .offset(y: 26))) } }
             .background { ChatBackdrop(theme: store.theme).ignoresSafeArea() }
             .overlay { if model.menu { Color.black.opacity(0.08).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.28)) { model.menu = false } }.transition(.opacity).accessibilityHidden(true) } }
             .overlay { if model.hovering { ChatDropHint(tint: store.theme.tint).transition(.opacity.combined(with: .scale(scale: 0.97))) } }
@@ -50,6 +53,7 @@ struct MessengerView: View {
             .safeAreaBar(edge: .bottom, spacing: 0) { ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send).offset(y: min(0, hop)) }  // never behind a taller keyboard, not even for a moment
             .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; app.open(.partner) }.frame(maxWidth: .infinity).overlay(alignment: .topLeading) { ChatStatusButton { focused = false; app.open(.status) }.padding(.leading, 20).offset(y: 56) }.overlay(alignment: .topTrailing) { ChatStatsButton { focused = false }.padding(.trailing, 20).offset(y: 56) }; ChatOfflineLine(online: store.online || store.legacy); ChatCalmLine { model.urgent = true; Task { try? await Task.sleep(for: .milliseconds(450)); focused = true } }; AvatarSuggestionCard(compact: true); pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
             .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "") { store.effect = nil }.id(effect.id) } }
+            .overlay { if let burst = store.burst { ChatSuperEffect(emoji: burst.emoji, caption: burst.caption) { store.burstEnded() }.id(burst.key) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
     }
     private var asking: some View {
@@ -72,8 +76,9 @@ struct MessengerView: View {
                 Button("„\(event.group.title)“ im Chat ausblenden") { withAnimation { store.show(event.group, false) }; say("Ausgeblendet") }
             }
             // Something was asked for from outside: whatever lies above the conversation makes room.
+            .onChange(of: store.pinned.isEmpty) { _, none in if none, onlyPinned { showPinned(false) } }
             .onChange(of: app.stackVersion) { _, _ in viewing = nil; document = nil; info = nil; selecting = nil; forwarding = nil; sorting = nil; model.sheet = nil; model.menu = false; chosen = nil }
-            .fullScreenCover(item: $held) { held in ChatFocusView(row: held.row, frame: held.frame, mine: held.row.message?.ownerID == store.me, theme: store.theme, partner: partner, act: { perform($0, held.row.message!) }, react: { store.react(held.row.message!, $0) }, close: { quietly { self.held = nil } }).presentationBackground(.clear) }
+            .fullScreenCover(item: $held) { held in ChatFocusView(row: held.row, frame: held.frame, mine: held.row.message?.ownerID == store.me, theme: store.theme, partner: partner, act: { perform($0, held.row.message!) }, react: { store.react(held.row.message!, $0, big: $1) }, close: { quietly { self.held = nil } }).presentationBackground(.clear) }
             .alert("Für beide löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { message in Button("Löschen", role: .destructive) { Task { _ = await store.delete(message) } }; Button("Abbrechen", role: .cancel) {} } message: { _ in Text("Bei euch beiden steht danach „Nachricht wurde gelöscht“. Inhalt und Anhänge verschwinden auch vom Server.") }
             .confirmationDialog("Nachricht nicht gesendet", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } }), titleVisibility: .visible, presenting: failed) { row in Button("Erneut senden") { ChatSender.shared.retry(row.id) }; Button("Nicht senden und löschen", role: .destructive) { ChatSender.shared.discard(row.id) } } message: { Text($0.outgoing?.failure ?? "Die Nachricht wartet auf eine Verbindung und wird dann von selbst gesendet.") }
             .alert("Das hat nicht geklappt", isPresented: Binding(get: { store.error != nil || model.note != nil }, set: { if !$0 { store.error = nil; model.note = nil } })) { Button("OK", role: .cancel) {} } message: { Text(store.error ?? model.note ?? "") }
@@ -153,11 +158,17 @@ struct MessengerView: View {
             .padding(14).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Zu den neuesten Nachrichten").accessibilityIdentifier("chat-newest")
     }
     @ViewBuilder private var pinnedBar: some View {
-        if let id = store.pinned.first, let message = store.message(id) {
+        if onlyPinned {
+            Button { showPinned(false) } label: {
+                HStack(spacing: 9) { Image(systemName: "chevron.left").font(.footnote.weight(.bold)); Text("Zurück zum Chat").font(.footnote.weight(.semibold)); Spacer(minLength: 8); Image(systemName: "pin.fill").font(.caption).rotationEffect(.degrees(40)); Text(store.pinned.count == 1 ? "1 angeheftet" : "\(store.pinned.count) angeheftet").font(.footnote.weight(.medium)).monospacedDigit() }
+                    .foregroundStyle(store.theme.ink).padding(.horizontal, 14).padding(.vertical, 10).contentShape(Capsule())
+            }.buttonStyle(.plain).glassEffect(.regular.tint(store.theme.tint).interactive(), in: Capsule()).padding(.horizontal, 20).accessibilityIdentifier("chat-pinned-back")
+        } else if let id = store.pinned.first, let message = store.message(id) {
             HStack(spacing: 10) {
-                Button { go(id) } label: { HStack(spacing: 9) { Image(systemName: "pin.fill").font(.caption).foregroundStyle(store.theme.tint).rotationEffect(.degrees(40)); Text(message.payload.effect == "ink" ? "Geheimtinte" : message.payload.summary).font(.footnote.weight(.medium)).lineLimit(1); Spacer(minLength: 0) }.contentShape(Rectangle()) }
-                if store.pinned.count > 1 { Button { focused = false; app.open(.shared(.pinned)) } label: { Text("\(store.pinned.count)").font(.caption.weight(.bold)).monospacedDigit().frame(width: 26, height: 22).background(.quaternary, in: Capsule()) }.accessibilityLabel("Alle angehefteten Nachrichten") }
-            }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8).glassEffect(.regular, in: Capsule()).padding(.horizontal, 20)
+                Button { showPinned(true) } label: { HStack(spacing: 9) { Image(systemName: "pin.fill").font(.caption).foregroundStyle(store.theme.tint).rotationEffect(.degrees(40)); Text(message.payload.effect == "ink" ? "Geheimtinte" : message.payload.summary).font(.footnote.weight(.medium)).lineLimit(1); Spacer(minLength: 0) }.contentShape(Rectangle()) }
+                if store.pinned.count > 1 { Button { showPinned(true) } label: { Text("\(store.pinned.count)").font(.caption.weight(.bold)).monospacedDigit().frame(width: 26, height: 22).background(.quaternary, in: Capsule()) }.accessibilityLabel("Alle angehefteten Nachrichten") }
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }.accessibilityElement(children: .combine).accessibilityHint("Zeigt nur angeheftete Nachrichten").accessibilityIdentifier("chat-pinned").buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8).glassEffect(.regular, in: Capsule()).padding(.horizontal, 20)
         }
     }
     @ViewBuilder private var legacyNote: some View { if store.legacy { Label("Für Fotos, Reaktionen und Effekte braucht euer Server noch das Update auf 13.0.0.", systemImage: "server.rack").font(.caption.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 9).glassEffect(.regular.tint(.orange.opacity(0.25)), in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 20) } }
@@ -228,6 +239,9 @@ struct MessengerView: View {
         case "drafts": if let one = ChatMedia.shared.peek("p1")?.jpegData(compressionQuality: 0.9), let two = ChatMedia.shared.peek("g1")?.jpegData(compressionQuality: 0.9) { model.drafts = [ChatDrafts.picture(one, type: .jpeg), ChatDrafts.picture(two, type: .jpeg)].compactMap { $0 } }
         case "record": focused = true; try? await Task.sleep(for: .seconds(1.2)); NotificationCenter.default.post(name: .init("rj-perf-mic"), object: "press")
         case "details": app.open(.partner)
+        case "pinned": showPinned(true)
+        case "paint": text = "Ich hab dich lieb"; NotificationCenter.default.post(name: .init("rj-preview-paint"), object: nil)
+        case let value where value.hasPrefix("super"): store.previewBurst(String(value.dropFirst(5)))
         case "look": model.sheet = .look
         case "stickers": model.sheet = .stickers
         case "place": model.sheet = .place
@@ -293,7 +307,9 @@ struct MessengerView: View {
         guard old > 120, seen.keyboard > 120, from.minY < screen, app.path.isEmpty, abs(old - seen.keyboard) > 1, abs(old - seen.keyboard) < 200 else { return }
         let step = seen.keyboard - old; quietly { hop = step }; withAnimation(.smooth(duration: 0.24)) { hop = 0 }
     }
+    private func showPinned(_ on: Bool) { focused = false; Haptics.impact(.soft); withAnimation(.spring(duration: 0.38, bounce: 0.12)) { onlyPinned = on } }
     private func go(_ id: String) {
+        if onlyPinned { showPinned(false) }  // whatever is looked for lies in the conversation
         Task {
             guard await store.bring(id) else { say("Nachricht ist nicht mehr da"); return }
             try? await Task.sleep(for: .milliseconds(60))
@@ -341,10 +357,11 @@ struct MessengerView: View {
             Task { if words == message.payload.words { model.editing = nil; text = "" } else if await store.edit(message, text: words) { model.editing = nil; text = "" } }
             return
         }
-        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.notificationPriority = model.urgent ? "urgent" : nil
+        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.color = store.colors ? model.color : nil; payload.notificationPriority = model.urgent ? "urgent" : nil
         let drafts = model.drafts, compact = model.compact
         if store.legacy, !drafts.isEmpty { model.note = "Anhänge brauchen das neue Server-Update 13.0.0."; return }
         text = ""; withAnimation(.spring(duration: 0.3)) { model.clear() }
+        if onlyPinned { showPinned(false) }
         if closeKeyboardAfterSend { focused = false }
         Haptics.impact(.light)
         guard compact else { store.send(payload, drafts: drafts); return }

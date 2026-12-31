@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.1.0"
+APP_VERSION = "13.2.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -144,6 +144,15 @@ def version_tuple(value: str) -> tuple[int, int, int]:
     if not isinstance(value, str) or not re.fullmatch(r"\d+\.\d+\.\d+", value):
         return (0, 0, 0)
     return tuple(map(int, value.split(".")))
+
+
+THERMAL_STATES = ("nominal", "fair", "serious", "critical")
+
+
+def clean_device(values):
+    """The iOS version and how warm the iPhone is. Anything else is left out."""
+    if "thermal" in values and values["thermal"] not in THERMAL_STATES: values.pop("thermal")
+    if "ios_version" in values and not (isinstance(values["ios_version"], str) and re.fullmatch(r"\d{1,2}(\.\d{1,2}){0,2}", values["ios_version"])): values.pop("ios_version")
 
 
 def clean_permissions(value: Any) -> dict[str, Any]:
@@ -452,6 +461,8 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS record_timeline ON records(kind,created_at,id)",
                 "CREATE TABLE IF NOT EXISTS life_signs (user_id TEXT PRIMARY KEY, seen_at TEXT, confirmed_at TEXT, answered_at TEXT)",
                 "CREATE TABLE IF NOT EXISTS surroundings (user_id TEXT NOT NULL, part TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,part))",
+                "CREATE TABLE IF NOT EXISTS chat_super (record_id TEXT NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, created_at TEXT NOT NULL, seen_at TEXT, PRIMARY KEY(record_id,user_id))",
+                "CREATE TABLE IF NOT EXISTS nicknames (user_id TEXT NOT NULL, target_id TEXT NOT NULL, name TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,target_id))",
                 "CREATE TABLE IF NOT EXISTS chat_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner_id TEXT NOT NULL, refs TEXT NOT NULL, count INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, seq INTEGER NOT NULL)",
                 "CREATE INDEX IF NOT EXISTS chat_event_time ON chat_events(created_at,id)",
                 "CREATE INDEX IF NOT EXISTS chat_event_change ON chat_events(seq)",
@@ -1480,7 +1491,7 @@ class NotificationHub:
         if kind.startswith("drive_") and details.get("trip_id"): payload["rj_trip_id"] = details["trip_id"]
         sender = next(iter(self.app.partner_ids(user_id)), None)
         if sender and kind in {"record_chat", "chat_reaction", "record_group", "thought", "love_note", "walkie_message"}:
-            payload["rj_sender"] = {"id": sender, "name": self.app.user_by_id(sender)["display_name"]}
+            payload["rj_sender"] = {"id": sender, "name": self.app.name_for(user_id, sender)}
         if kind == "record_chat" and details.get("record_id"):
             payload["rj_delivered"] = self.app.widget_path(user_id) + "/delivered/" + details["record_id"]
         image = self.image_url(event, user_id)
@@ -1904,7 +1915,7 @@ class LoveNotes:
     def wire(self, row):
         note = {k: row[k] for k in ("id", "sender_id", "target_id", "kind", "signal", "caption", "created_at", "seen_at")}
         note["has_image"] = bool(row["size"])
-        note["sender_name"] = (self.app.user_by_id(row["sender_id"]) or {"display_name": "Schatzi"})["display_name"]
+        note["sender_name"] = self.app.name_for(row["target_id"], row["sender_id"])
         return note
 
     COLUMNS = "id,sender_id,target_id,kind,signal,caption,created_at,seen_at,COALESCE(LENGTH(image),0) AS size"
@@ -1969,7 +1980,7 @@ class LoveNotes:
         """Everything the Home Screen shows, readable by the widget itself without opening the app."""
         partner = self.app.partner_ids(user_id)[0]
         with self.app.database.connect() as db: presence = self.app.presences(db).get(partner) or {}
-        return {"partner_name": self.app.user_by_id(partner)["display_name"], "note": self.latest(user_id),
+        return {"partner_name": self.app.name_for(user_id, partner), "note": self.latest(user_id),
                 "battery_level": presence.get("battery_level"), "battery_state": presence.get("battery_state"), "low_power_mode": presence.get("low_power_mode"),
                 "network": network_label(presence), "motion": presence.get("motion"), "status": presence.get("status_message") or None, "focused": presence.get("focused"),
                 "updated_at": presence.get("updated_at"), "chat": self.app.chat.feed(user_id), "server_time": iso_now()}
@@ -2327,6 +2338,43 @@ class RJLoveApplication:
             "accent": user.get("accent", "pink"),
             "storage_limit_mb": int(user.get("storage_limit_mb", 0) or 0),
         }
+
+    NICKNAME_LENGTH = 24
+    # Texts the server wrote itself. Words of the two are never changed.
+    OWN_WORDS = ("battery_", "charging_", "drive_", "geofence_", "app_update", "photo_request_nudge", "status", "radio_pause", "avatar_")
+    THEIR_WORDS = {"record_chat", "chat_reaction", "love_note", "wake_request", "wake", "love_alarm"}
+
+    def nickname(self, viewer, target, db=None):
+        """What one calls the other. Only that one sees it."""
+        if db is None:
+            with self.database.connect() as own: return self.nickname(viewer, target, own)
+        row = db.execute("SELECT name FROM nicknames WHERE user_id=? AND target_id=?", (viewer, target)).fetchone()
+        return row[0] if row else None
+
+    def name_for(self, viewer, target, db=None):
+        return self.nickname(viewer, target, db) or (self.user_by_id(target) or {"display_name": "Schatzi"})["display_name"]
+
+    def set_nickname(self, user_id, body):
+        target = next(iter(self.partner_ids(user_id)), None)
+        if not target: raise APIError(404, "partner_missing", "Es gibt noch keine zweite Person.")
+        name = " ".join(safe_text(body.get("name") or "", 200).split())
+        if len(name) > self.NICKNAME_LENGTH: raise APIError(400, "nickname_too_long", f"Ein Spitzname darf höchstens {self.NICKNAME_LENGTH} Zeichen haben.")
+        with self.database.connect() as db:
+            if name: db.execute("INSERT INTO nicknames VALUES(?,?,?,?) ON CONFLICT(user_id,target_id) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at", (user_id, target, name, iso_now()))
+            else: db.execute("DELETE FROM nicknames WHERE user_id=? AND target_id=?", (user_id, target))
+        return {"display_name": self.name_for(user_id, target), "nickname": name or None}
+
+    def call_by_nickname(self, target_id, kind, title, body, db):
+        """Notifications name the other one the way the reader does."""
+        for other in self.partner_ids(target_id):
+            nick = self.nickname(target_id, other, db)
+            if not nick: continue
+            real = self.user_by_id(other)["display_name"]
+            whole = re.compile(r"(?<!\w)" + re.escape(real) + r"(?!\w)")
+            title = whole.sub(lambda _: nick, title)
+            if kind.startswith(self.OWN_WORDS): body = whole.sub(lambda _: nick, body)
+            elif kind not in self.THEIR_WORDS and body.startswith(real + " "): body = nick + body[len(real):]
+        return title, body
 
     AVATAR_BYTES = 600_000
 
@@ -2942,6 +2990,7 @@ class RJLoveApplication:
         db: sqlite3.Connection | None = None,
         due: dt.datetime | None = None,
     ) -> dict[str, Any]:
+        title, body = self.call_by_nickname(target_id, kind, title, body, db)
         event = {
             "id": str(uuid.uuid4()),
             "target_id": target_id,
@@ -3065,7 +3114,7 @@ class RJLoveApplication:
         for row in commands + reminders:
             row["payload"] = json.loads(row["payload"])
         self._mark_quiet_wakes(user_id, commands)
-        return {"user_id": user_id, "sender_name": self.user_by_id(self.partner_ids(user_id)[0])["display_name"], "commands": commands, "reminders": reminders}
+        return {"user_id": user_id, "sender_name": self.name_for(user_id, self.partner_ids(user_id)[0]), "commands": commands, "reminders": reminders}
 
     def _mark_quiet_wakes(self, user_id: str, commands: list[dict[str, Any]]) -> None:
         """The iPhone plans wake calls itself; the receiver's quiet time counts there as well."""
@@ -3442,6 +3491,7 @@ class RJLoveApplication:
         with self.database.connect() as db:
             presences = self.presences(db)
             avatars = self.avatar_stamps(db)
+            nicknames = {r["target_id"]: r["name"] for r in db.execute("SELECT target_id,name FROM nicknames WHERE user_id=?", (user_id,))}
             suggestions = {row["target_id"]: row["stamp"] for row in db.execute("SELECT target_id,stamp FROM avatar_suggestions")}
             thought_rows = db.execute("SELECT user_id,count FROM thoughts WHERE local_day=?", (day,)).fetchall()
             thoughts = {row["user_id"]: int(row["count"]) for row in thought_rows}
@@ -3499,7 +3549,7 @@ class RJLoveApplication:
             "server_time": iso_now(),
             "local_day": day,
             "me": self.public_user(user) | avatars.get(user_id, {}) | ({"avatar_suggestion": suggestions[user_id]} if user_id in suggestions else {}),
-            "partners": [self.public_user(item) | avatars.get(item["id"], {}) | ({"avatar_suggestion": suggestions[item["id"]]} if item["id"] in suggestions else {}) | {"presence": presences.get(item["id"])}
+            "partners": [self.public_user(item) | ({"display_name": nicknames[item["id"]], "real_name": item["display_name"]} if item["id"] in nicknames else {}) | avatars.get(item["id"], {}) | ({"avatar_suggestion": suggestions[item["id"]]} if item["id"] in suggestions else {}) | {"presence": presences.get(item["id"])}
                          for item in self.config["users"] if item["id"] != user_id],
             "my_presence": presences.get(user_id),
             "preferences": self.preferences(user_id),
@@ -3521,7 +3571,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4068,6 +4118,7 @@ class ChatService:
             for r in db.execute(sql, ids): found.setdefault(r["record_id"], []).append(r)
             return found
         reactions = grouped(f"SELECT * FROM chat_reactions WHERE record_id IN ({marks}) ORDER BY created_at")
+        supers = {(r["record_id"], r["user_id"]) for r in db.execute(f"SELECT record_id,user_id FROM chat_super WHERE record_id IN ({marks})", ids)}
         opened = grouped(f"SELECT * FROM opened_records WHERE record_id IN ({marks})")
         pins = grouped(f"SELECT * FROM chat_pins WHERE record_id IN ({marks})")
         delivered = grouped(f"SELECT * FROM chat_delivered WHERE record_id IN ({marks})")
@@ -4081,7 +4132,7 @@ class ChatService:
                 payload = json.loads(r["payload"])
                 if payload.pop("poster_base64", None): item["has_poster"] = True
                 item["payload"] = payload
-                item["reactions"] = [{"user_id": x["user_id"], "emoji": x["emoji"], "created_at": x["created_at"]} for x in reactions.get(r["id"], [])]
+                item["reactions"] = [{"user_id": x["user_id"], "emoji": x["emoji"], "created_at": x["created_at"], **({"super": True} if (r["id"], x["user_id"]) in supers else {})} for x in reactions.get(r["id"], [])]
                 if r["id"] in pins: item["pinned_at"] = pins[r["id"]][0]["created_at"]
             for x in opened.get(r["id"], []):
                 if x["user_id"] != r["owner_id"]: item["read_at"] = x["opened_at"]
@@ -4145,6 +4196,8 @@ class ChatService:
                  "pinned": [r[0] for r in db.execute("SELECT p.record_id FROM chat_pins p JOIN records r ON r.id=p.record_id WHERE r.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50")]}
         # Part of what a waiting chat reacts to: going offline and coming back appear at once.
         value["offline"] = self.app.life.offline(partner) if partner else None
+        # Big reactions this person has not seen yet. They wait here until the chat is really open.
+        value["supers"] = [{"record_id": r["record_id"], "emoji": r["emoji"], "at": r["created_at"]} for r in db.execute("SELECT s.* FROM chat_super s JOIN records r ON r.id=s.record_id WHERE s.user_id<>? AND s.seen_at IS NULL AND r.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 5", (user_id,))]
         value["state"] = hashlib.sha256(json_bytes(value)).hexdigest()[:16]
         value["unread"] = db.execute("SELECT count(*) FROM records r WHERE r.kind='chat' AND r.deleted_at IS NULL AND r.owner_id<>? AND r.created_at>? AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.unread_floor(db), user_id)).fetchone()[0]
         return value
@@ -4286,6 +4339,9 @@ class ChatService:
         if body.get("effect") is not None:
             if body["effect"] not in self.EFFECTS: raise APIError(400, "invalid_effect", "Diesen Effekt kennt der Server noch nicht.")
             extra["effect"] = body["effect"]
+        if body.get("color") is not None:
+            if not isinstance(body["color"], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?", body["color"]): raise APIError(400, "invalid_color", "Diese Farbe kennt der Server nicht.")
+            extra["color"] = body["color"].lower()
         if body.get("reply_to"): extra["reply_to"] = safe_text(body["reply_to"], 64)
         if body.get("reply_event"): extra["reply_event"] = safe_text(body["reply_event"], 64)
         if body.get("forwarded") is True: extra["forwarded"] = True
@@ -4419,7 +4475,7 @@ class ChatService:
             if row["deleted_at"]: return {"message": self.wire(db, [row])[0], "server_time": iso_now()}
             payload, now = json.loads(row["payload"]), iso_now()
             db.execute("UPDATE records SET payload='{\"deleted\":true}',size_bytes=0,deleted_at=?,updated_at=? WHERE id=?", (now, now, record_id))
-            for table in ("chat_reactions", "chat_pins", "chat_tags"): db.execute(f"DELETE FROM {table} WHERE record_id=?", (record_id,))
+            for table in ("chat_reactions", "chat_super", "chat_pins", "chat_tags"): db.execute(f"DELETE FROM {table} WHERE record_id=?", (record_id,))
             self.forget_words(db, record_id)
             for asset_id in set(payload.get("asset_ids") or []):
                 asset = db.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
@@ -4440,6 +4496,7 @@ class ChatService:
 
     def react(self, user_id, record_id, body):
         emoji = body.get("emoji")
+        big = body.get("super") is True and emoji is not None
         if emoji is not None:
             emoji = safe_text(emoji, 32, allow_empty=False).strip()
             # One emoji, however many code points it is made of: no words, no digits alone.
@@ -4448,8 +4505,12 @@ class ChatService:
             db.execute("BEGIN IMMEDIATE")
             row = self.existing(db, record_id)
             old = db.execute("SELECT emoji FROM chat_reactions WHERE record_id=? AND user_id=?", (record_id, user_id)).fetchone()
-            changed = (old["emoji"] if old else None) != emoji
+            loud = db.execute("SELECT 1 FROM chat_super WHERE record_id=? AND user_id=?", (record_id, user_id)).fetchone()
+            # The same big one again plays again; a small one takes the place of a big one.
+            changed = (old["emoji"] if old else None) != emoji or big or bool(loud)
             if changed:
+                db.execute("DELETE FROM chat_super WHERE record_id=? AND user_id=?", (record_id, user_id))
+                if big: db.execute("INSERT INTO chat_super VALUES(?,?,?,?,NULL)", (record_id, user_id, emoji, iso_now()))
                 db.execute("DELETE FROM chat_reactions WHERE record_id=? AND user_id=?", (record_id, user_id))
                 if emoji: db.execute("INSERT INTO chat_reactions VALUES(?,?,?,?)", (record_id, user_id, emoji, iso_now()))
                 self.touch(db, record_id)
@@ -4457,11 +4518,19 @@ class ChatService:
             db.execute("COMMIT")
         if changed:
             self.wake()
-            if emoji and not old and row["owner_id"] != user_id:
+            if emoji and (not old or big and not loud) and row["owner_id"] != user_id:
                 name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
                 words = self.summary(json.loads(row["payload"]))
-                self.app.create_event(row["owner_id"], "chat_reaction", name, f"{emoji} zu „{words[:80]}{'…' if len(words) > 80 else ''}“", {"record_id": record_id})
+                self.app.create_event(row["owner_id"], "chat_reaction", name, f"{'💥 Super-Reaktion: ' if big else ''}{emoji} zu „{words[:80]}{'…' if len(words) > 80 else ''}“", {"record_id": record_id})
         return {"message": result, "server_time": iso_now()}
+
+    def super_seen(self, user_id, record_id, body):
+        """The effect was on the screen. A newer one that came in the meantime still waits."""
+        at = safe_text(body.get("at") or "", 40)
+        with self.app.database.connect() as db:
+            done = db.execute("UPDATE chat_super SET seen_at=? WHERE record_id=? AND user_id<>? AND seen_at IS NULL AND created_at<=?", (iso_now(), record_id, user_id, at)).rowcount
+        if done: self.wake()
+        return {"seen": bool(done)}
 
     def pin(self, user_id, record_id, body):
         with self.app.database.connect() as db:
@@ -4553,7 +4622,7 @@ class ChatService:
         if len(parts) == 5 and parts[2] == "messages":
             if parts[4] == "transcribe": return self.app.speech.transcribe(parts[3])
             if parts[4] == "tags": return self.set_tags(user_id, parts[3], body)
-            action = {"edit": self.edit, "react": self.react, "pin": self.pin}.get(parts[4])
+            action = {"edit": self.edit, "react": self.react, "pin": self.pin, "super-seen": self.super_seen}.get(parts[4])
             if action: return action(user_id, parts[3], body)
         raise APIError(404, "not_found", "Route nicht gefunden.")
 
@@ -6157,6 +6226,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, self.app.suggest_avatar(user_id, self.read_json())); return
             if path == "/v1/avatar/suggestion":
                 self.send_json(200, self.app.answer_avatar(user_id, self.read_json())); return
+            if path == "/v1/nickname":
+                self.send_json(200, self.app.set_nickname(user_id, self.read_json())); return
             if path == "/v1/avatar":
                 self.send_json(200, self.app.set_avatar(user_id, self.read_json())); return
             if path == "/v1/preferences":
@@ -6753,7 +6824,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         """Background location: merges position, battery and app state into the last full presence,
         so a short background wake never erases Health or status values."""
         body=self.read_json()
-        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio"}
+        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio","ios_version","thermal"}
         update={k:v for k,v in body.items() if k in allowed}
         try:
             latitude=float(update["latitude"]);longitude=float(update["longitude"])
@@ -6774,6 +6845,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             update["audio"]=clean_audio(update["audio"])
             if update["audio"] is None:update.pop("audio")
         if version_tuple(update.get("app_version",""))==(0,0,0):update.pop("app_version",None)
+        clean_device(update)
         points=body.get("points") if isinstance(body.get("points"),list) else []
         points=[v for v in points[:400] if isinstance(v,dict)]
         now=iso_now()
@@ -7300,7 +7372,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             "course", "location_timestamp", "battery_level", "battery_state",
             "low_power_mode", "network_type", "network_detail", "wifi_name",
             "motion", "motion_confidence", "motion_updated_at", "steps", "sleep_minutes", "sleep_score", "health_updated_at", "health_metrics", "health_metric_dates", "sleep_summary",
-            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused", "audio", "music",
+            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused", "audio", "music", "ios_version", "thermal",
         }
         payload = {key: value for key, value in body.items() if key in allowed}
         if "latitude" in payload or "longitude" in payload:
@@ -7322,6 +7394,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if "status_message" in payload:
             payload["status_message"] = safe_text(payload["status_message"], 120)
         if "network_detail" in payload and payload["network_detail"] not in NETWORK_DETAILS:payload.pop("network_detail")
+        clean_device(payload)
         if "permissions" in payload:payload["permissions"]=clean_permissions(payload["permissions"])
         if "focused" in payload and not isinstance(payload["focused"],bool):payload.pop("focused")
         for key,check in (("audio",clean_audio),("music",clean_music)):
@@ -7471,11 +7544,11 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             prior_payload=json.loads(old["payload"]) if old else {}
             if old and kind=="chat" and owner_id==user_id:
                 if prior_payload.get("deleted"):raise APIError(410,"message_deleted","Diese Nachricht wurde bereits gelöscht.")
-                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","reply_to","reply_event","forwarded","edited_at"}):
+                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","color","reply_to","reply_event","forwarded","edited_at"}):
                     row=db.execute("SELECT * FROM records WHERE id=?",(record_id,)).fetchone();db.execute("ROLLBACK")
                     self.send_json(200,self._record_dict(row));return  # sent twice after a lost answer
                 self.app.chat.own_recent(db,user_id,record_id,"bearbeiten")
-                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","reply_to","reply_event","forwarded") if k in prior_payload},**payload,"edited_at":now}
+                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","color","reply_to","reply_event","forwarded") if k in prior_payload},**payload,"edited_at":now}
                 raw_payload=json.dumps(payload,ensure_ascii=False,separators=(",",":"));size=len(raw_payload.encode())
             if old and kind in {"moment","instant"} and "poster_base64" not in payload and prior_payload.get("poster_base64"):
                 payload["poster_base64"]=prior_payload["poster_base64"];raw_payload=json.dumps(payload,ensure_ascii=False);size=len(raw_payload.encode())

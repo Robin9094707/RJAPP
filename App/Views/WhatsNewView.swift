@@ -13,6 +13,16 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "super", symbol: "burst.fill", tint: LovePalette.pink, title: "Super-Reaktionen",
+                        detail: "Nachricht halten, dann ein Emoji gedrückt halten. Beim anderen füllt es den ganzen Bildschirm, sofort oder sobald der Chat wieder offen ist."),
+        WhatsNewFeature(id: "paint", symbol: "paintpalette.fill", tint: LovePalette.coral, title: "Nachrichten in deiner Farbe",
+                        detail: "Senden-Knopf gedrückt halten und eine Farbe aussuchen, auch zusammen mit einem Effekt."),
+        WhatsNewFeature(id: "pinned", symbol: "pin.fill", tint: LovePalette.blue, title: "Nur Angeheftetes",
+                        detail: "Oben auf die angeheftete Nachricht tippen, dann siehst du nur diese. „Zurück zum Chat“ bringt dich zurück."),
+        WhatsNewFeature(id: "nickname", symbol: "face.smiling.inverse", tint: LovePalette.violet, title: "Spitzname",
+                        detail: "Im Profil des anderen auf den Namen tippen. Er steht dann im Chat, in Mitteilungen und Widgets, und nur du siehst ihn."),
+        WhatsNewFeature(id: "warmth", symbol: "thermometer.medium", tint: .orange, title: "iOS-Version und Temperatur",
+                        detail: "Klein unter dem Namen im Chat und ausführlich im Vergleich."),
         WhatsNewFeature(id: "offline", symbol: "wifi.slash", tint: .red, title: "Offline? Das siehst du jetzt",
                         detail: "Hat der andere kein Internet mehr, steht es rot unter dem Namen. Deine Nachrichten reihen sich ein und kommen später von selbst an."),
         WhatsNewFeature(id: "compare", symbol: "hourglass", tint: LovePalette.violet, title: "Wer ist süchtiger?",
@@ -102,7 +112,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.1.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.2.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

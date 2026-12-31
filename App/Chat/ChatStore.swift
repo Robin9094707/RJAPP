@@ -17,11 +17,14 @@ struct ChatPage: Decodable {
     var state: String?
     var unread: Int?
     var offline: PresencePayload.Offline?
+    var supers: [ChatSuper]?
     enum CodingKeys: String, CodingKey {
-        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline
+        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers
         case hasOlder = "has_older", hasNewer = "has_newer", serverTime = "server_time"
     }
 }
+/// A big reaction of the other one that was not on this screen yet.
+struct ChatSuper: Decodable, Equatable { let recordID: String; let emoji: String; let at: String; var key: String { recordID + at }; enum CodingKeys: String, CodingKey { case emoji, at; case recordID = "record_id" } }
 struct ChatFindings: Decodable { let messages: [ChatMessage]; let hasMore: Bool; enum CodingKeys: String, CodingKey { case messages; case hasMore = "has_more" } }
 private struct ChatAnswer: Decodable { let message: ChatMessage; let serverTime: String; enum CodingKeys: String, CodingKey { case message; case serverTime = "server_time" } }
 
@@ -71,6 +74,15 @@ struct ChatRow: Identifiable, Equatable {
     private(set) var legacy = false
     /// A full-screen effect to play now.
     var effect: (id: String, name: String)?
+    /// A big reaction to play now.
+    private(set) var burst: (key: String, emoji: String, caption: String)?
+    @ObservationIgnored private var waitingSupers: [ChatSuper] = []
+    @ObservationIgnored private var playedSupers: Set<String> = []
+    @ObservationIgnored private var supersLater: Task<Void, Never>?
+    /// All pinned messages, also those far up in the conversation.
+    private(set) var pinnedMessages: [ChatMessage] = []
+    var supers: Bool { !legacy && (scope == "preview" || app?.features?.superReactionsEnabled == true) }
+    var colors: Bool { !legacy && (scope == "preview" || app?.features?.messageColorEnabled == true) }
     var error: String?
 
     @ObservationIgnored private(set) var messages: [ChatMessage] = []
@@ -107,7 +119,7 @@ struct ChatRow: Identifiable, Equatable {
     /// Server time: a wrong clock on the iPhone neither extends nor shortens the hour.
     var now: Date { .now.addingTimeInterval(clockOffset) }
     func changeable(_ message: ChatMessage) -> Bool { !legacy && message.ownerID == me && !message.deleted && now.timeIntervalSince(message.date) < Self.editSeconds }
-    func message(_ id: String) -> ChatMessage? { messages.first { $0.id == id } ?? quoted[id] }
+    func message(_ id: String) -> ChatMessage? { messages.first { $0.id == id } ?? quoted[id] ?? pinnedMessages.first { $0.id == id } }
     var isVisible: Bool { watchers > 0 }
     func event(_ id: String) -> ChatEvent? { events[id] }
     private var wantsEvents: Bool { app?.features?.chatEventsEnabled == true }
@@ -226,6 +238,7 @@ struct ChatRow: Identifiable, Equatable {
             rebuild()
         }
         save()
+        if let list = page.supers { waitingSupers = list; playSupers() }
     }
     private func take(_ incoming: [ChatEvent]?) {
         for event in incoming ?? [] { if event.deleted { events[event.id] = nil } else if event.seq >= events[event.id]?.seq ?? 0 { events[event.id] = event } }
@@ -236,6 +249,7 @@ struct ChatRow: Identifiable, Equatable {
         let oldest = messages.first, fresh = messages.last
         for message in incoming {
             if quoted[message.id] != nil { quoted[message.id] = message }
+            if let index = pinnedMessages.firstIndex(where: { $0.id == message.id }), message.seq >= pinnedMessages[index].seq { pinnedMessages[index] = message }
             if let index = known[message.id] { if message.seq >= messages[index].seq { messages[index] = message } }
             else if let oldest, message < oldest, hasOlder { continue }  // arrives with its page when somebody scrolls there
             else if live, hasNewer, let fresh, fresh < message { arrivals += 1 }
@@ -367,19 +381,25 @@ struct ChatRow: Identifiable, Equatable {
         guard let app, !legacy else { return }
         _ = await change { try await app.api.chatPost("/messages/\(message.id)/transcribe", [:], as: ChatAnswer.self) }
     }
-    func react(_ message: ChatMessage, _ emoji: String?) {
+    func react(_ message: ChatMessage, _ emoji: String?, big: Bool = false) {
         if legacy { error = "Reaktionen brauchen das neue Server-Update. Danach geht es sofort."; return }
-        guard let app, !legacy, let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        guard let app, !legacy else { return }
+        if big, let emoji { burst = (UUID().uuidString, emoji, "") }  // the sender sees what the other one will get
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else {
+            // A pinned message from far up, shown without its neighbours.
+            Task { _ = await change { try await app.api.chatPost("/messages/\(message.id)/react", ["emoji": emoji ?? NSNull(), "super": big], as: ChatAnswer.self) } }
+            return
+        }
         // Visible at once; the server's answer replaces it.
         withAnimation(.spring(duration: 0.4, bounce: 0.45)) {
             messages[index].reactions.removeAll { $0.userID == me }
-            if let emoji { messages[index].reactions.append(ChatReaction(userID: me, emoji: emoji)) }
+            if let emoji { messages[index].reactions.append(ChatReaction(userID: me, emoji: emoji, big: big ? true : nil)) }
             rebuild()
         }
         Haptics.impact(.light)
         guard scope != "preview" else { return }
         Task {
-            let done = await change { try await app.api.chatPost("/messages/\(message.id)/react", ["emoji": emoji ?? NSNull()], as: ChatAnswer.self) }
+            let done = await change { try await app.api.chatPost("/messages/\(message.id)/react", ["emoji": emoji ?? NSNull(), "super": big], as: ChatAnswer.self) }
             if !done, let index = messages.firstIndex(where: { $0.id == message.id }) { messages[index].reactions = message.reactions; rebuild() }
         }
     }
@@ -434,6 +454,7 @@ struct ChatRow: Identifiable, Equatable {
     /// The newest unread effect plays once, and only when the chat can really be seen: right away, or later when somebody comes back to it.
     func greet(after delay: Double = 0.4) {
         guard seen else { return }
+        playSupers()
         let waiting = messages.filter { $0.ownerID != me && $0.readAt == nil && $0.payload.effect != nil && !$0.deleted && !played.contains($0.id) }
         guard let message = waiting.last, let name = message.payload.effect, let kind = ChatEffect(rawValue: name) else { return }
         let ids = Set(waiting.map(\.id)); played.formUnion(ids)
@@ -442,6 +463,41 @@ struct ChatRow: Identifiable, Equatable {
         }
         guard delay > 0 else { play(); return }
         Task { try? await Task.sleep(for: .seconds(delay)); if seen { play() } else { played.subtract(ids) } }
+    }
+
+    /// One after the other, oldest first, and only while the chat can really be seen. Until then they wait on the server.
+    private func playSupers() {
+        guard seen, burst == nil, let next = waitingSupers.last(where: { !playedSupers.contains($0.key) }) else { return }
+        // A page or sheet lies above the conversation: it plays as soon as that is gone.
+        guard uncovered else {
+            guard supersLater == nil else { return }
+            supersLater = Task { try? await Task.sleep(for: .milliseconds(700)); supersLater = nil; playSupers() }
+            return
+        }
+        playedSupers.insert(next.key)
+        let words = message(next.recordID).map { $0.payload.effect == "ink" ? "Geheimtinte" : $0.payload.summary } ?? ""
+        let name = app?.partner?.displayName ?? "Schatzi"
+        burst = (next.key, next.emoji, words.isEmpty ? "Super-Reaktion von \(name)" : "\(name) zu „\(words.prefix(60))“")
+        guard let app, scope != "preview" else { return }
+        struct Answer: Decodable { let seen: Bool }
+        Task { _ = try? await app.api.chatPost("/messages/\(next.recordID)/super-seen", ["at": next.at], as: Answer.self) }
+    }
+    private var uncovered: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return window?.rootViewController?.presentedViewController == nil
+    }
+    func burstEnded() { burst = nil; Task { try? await Task.sleep(for: .milliseconds(250)); playSupers() } }
+    #if DEBUG
+    func previewBurst(_ emoji: String) { burst = (UUID().uuidString, emoji, "Sonne zu „Bis später“") }
+    #endif
+
+    func loadPinned() async {
+        guard scope != "preview" else { pinnedMessages = messages.filter { pinned.contains($0.id) }; return }
+        let known = pinned.compactMap(message)
+        if known.count == pinned.count { pinnedMessages = known; return }
+        if pinnedMessages.isEmpty { pinnedMessages = known }
+        guard let app, !legacy, let page = try? await app.api.chat("/shared", ["kind": "pinned", "offset": "0"], as: ChatFindings.self) else { return }
+        pinnedMessages = page.messages
     }
 
     // MARK: Older servers

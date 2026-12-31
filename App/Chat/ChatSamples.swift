@@ -57,9 +57,9 @@ import UIKit
         add("c14", false, 12, text("🥰"))
         var ink = text("Ich hab eine Überraschung für dich."); ink.effect = "ink"
         add("c15", false, 11, ink)
-        add("c16", false, 10, text("Mehr verrate ich nicht 🤫"))
-        add("c17", true, 4, text("Jetzt bin ich aber neugierig!"), [ChatReaction(userID: "partner", emoji: "😂")])
-        add("c18", true, 3, text("Kuss 💋"))
+        var red = text("Mehr verrate ich nicht 🤫"); red.color = "#ff5a5f,#d7263d"; add("c16", false, 10, red)
+        add("c17", true, 4, text("Jetzt bin ich aber neugierig!"), [ChatReaction(userID: "partner", emoji: "😂", big: true)])
+        var green = text("Kuss 💋"); green.color = "#4cd17b,#16994b"; add("c18", true, 3, green)
         if arguments.contains("--chat-long") {
             let words = ["Ja", "Das klingt richtig gut, lass uns das am Wochenende machen, wenn wir beide Zeit haben.", "Bin gleich da 💗", "Weißt du noch, wie wir damals im Regen standen und keinen Schirm hatten? Daran musste ich heute denken, als ich an der Haltestelle war. Es war so schön mit dir, und irgendwie war das Wetter ganz egal.", "Haha", "Kannst du noch Milch mitbringen?", "Klar, mache ich!"]
             for index in 0..<400 { add("l\(index)", index % 5 < 2, 9000 - Double(index) * 18, text(words[index % 7])) }
@@ -67,7 +67,7 @@ import UIKit
         }
         var theme = ChatTheme()
         for argument in arguments { if argument.hasPrefix("--chat-theme=") { theme.theme = String(argument.dropFirst(13)) }; if argument.hasPrefix("--chat-backdrop=") { theme.backdrop = String(argument.dropFirst(16)) } }
-        return (list, theme, ["c3"])
+        return (list, theme, ["c3", "c18", "c16"])
     }
 }
 #endif

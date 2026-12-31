@@ -645,6 +645,7 @@ final class AppState {
         payload.appState = UIApplication.shared.applicationState == .active ? "foreground":"background"
         payload.statusMessage = statusMessage
         payload.deviceName = UIDevice.current.model
+        payload.iosVersion = UIDevice.current.systemVersion; payload.thermal = Warmth.now.rawValue
         payload.appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         do {
             let answer = try await api.postPresence(payload)
@@ -659,6 +660,17 @@ final class AppState {
     func partnerOffline(_ value: PresencePayload.Offline?) {
         guard !partners.isEmpty, partners[0].presence != nil, partners[0].presence?.offline != value else { return }
         partners[0].presence?.offline = value
+    }
+    /// Empty brings back the real name. Only this person sees the nickname.
+    func setNickname(_ name: String) async throws {
+        struct Answer: Decodable { let display_name: String; let nickname: String? }
+        guard !partners.isEmpty else { return }
+        let answer: Answer
+        if ProcessInfo.processInfo.arguments.contains("--preview") { answer = .init(display_name: name.isEmpty ? partners[0].realName ?? partners[0].displayName : name, nickname: name.isEmpty ? nil : name) }
+        else { answer = try await api.execute(try api.request(path: "/v1/nickname", method: "POST", body: JSONSerialization.data(withJSONObject: ["name": name])), as: Answer.self) }
+        let real = partners[0].realName ?? partners[0].displayName
+        partners[0].displayName = answer.display_name; partners[0].realName = answer.nickname == nil ? nil : real
+        updateWidgetSnapshot(); _ = await syncNow(showErrors: false)
     }
     func receivePartnerPresence(_ presence: PresencePayload) {
         guard !partners.isEmpty else { return }
@@ -1255,6 +1267,7 @@ extension AppState {
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
         if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
         if ProcessInfo.processInfo.arguments.contains("--focus") { presence.focused = true }
+        if let words = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--status=") }) { presence.statusMessage = String(words.dropFirst(9)) }
         if let value = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--offline") }) { presence.offline = .init(since: Date.now.addingTimeInterval(-1500).rjISO8601, sure: !value.hasSuffix("maybe")) }
         if !ProcessInfo.processInfo.arguments.contains("--no-compare") { PreviewFixtures.surroundings() }
         if ProcessInfo.processInfo.arguments.contains("--quiet") { presence.quiet = .init(label: "Ich schlafe gerade 😴", until: Date.now.addingTimeInterval(19000).rjISO8601) }

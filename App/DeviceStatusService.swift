@@ -53,6 +53,8 @@ final class DeviceStatusService: ObservableObject {
             name: .NSProcessInfoPowerStateDidChange,
             object: nil
         )
+        _ = Warmth.now  // iOS only reports changes after somebody has asked once
+        NotificationCenter.default.addObserver(self, selector: #selector(powerChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
 
         NotificationCenter.default.addObserver(self, selector: #selector(radioTechnologyChanged), name: .CTServiceRadioAccessTechnologyDidChange, object: nil)
         pathMonitor.pathUpdateHandler = { [weak self] path in

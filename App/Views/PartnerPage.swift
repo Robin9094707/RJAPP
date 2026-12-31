@@ -28,18 +28,25 @@ struct PartnerPage: View {
 private struct PartnerHead: View {
     @Environment(AppState.self) private var app
     @State private var suggesting = false
+    @State private var naming = false
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         VStack(spacing: 5) {
             Button { suggesting = true } label: { PartnerAvatar(name: name, size: 104).background { SkyHalo(size: 104) }.overlay(alignment: .bottomTrailing) { if app.partner?.presence?.offline != nil { OfflineBadge(size: 32).offset(x: -1, y: -1) } } }.buttonStyle(.lovePress).padding(.bottom, 5).accessibilityHint("Profilbild vorschlagen").accessibilityIdentifier("partner-avatar")
-            Text(name).font(.loveDisplay(30, weight: .bold)).multilineTextAlignment(.center)
+            if app.features?.nicknameEnabled == true || NicknameEditor.preview {
+                Button { naming = true } label: { HStack(spacing: 7) { Text(name).font(.loveDisplay(30, weight: .bold)).multilineTextAlignment(.center); Image(systemName: "pencil").font(.subheadline.weight(.bold)).foregroundStyle(.tertiary) }.padding(.leading, 21).contentShape(Rectangle()) }
+                    .buttonStyle(.lovePress).accessibilityLabel(name + ", Spitznamen ändern").accessibilityIdentifier("partner-nickname")
+                if let real = app.partner?.realName { Text(real).font(.footnote).foregroundStyle(.secondary) }
+            } else { Text(name).font(.loveDisplay(30, weight: .bold)).multilineTextAlignment(.center) }
             PartnerSeenLine(typing: ChatStore.shared.typing).font(.subheadline.weight(.medium))
             if let status = app.partner?.presence?.visibleStatus { Text(status).font(.body).multilineTextAlignment(.center).padding(.top, 3) }
-        }.sheet(isPresented: $suggesting) { AvatarSheet(suggesting: true) }
+        }.sheet(isPresented: $suggesting) { AvatarSheet(suggesting: true) }.modifier(NicknameEditor(shown: $naming))
     }
 }
 private struct PartnerPlaces: View {
+    @Environment(AppState.self) private var app
     @State private var suggesting = false
+    @State private var naming = false
     var body: some View {
         PlaceGrid("Furzstudio & Momente", [.studio, .recordFart, .moments, .captureMoment, .instant, .momentMap])
         PlaceGrid("Unterhalten", [.walkie, .groupChat, .aiChat, .loveNotes, .question, .companion])
@@ -48,11 +55,12 @@ private struct PartnerPlaces: View {
         PlaceGrid("Kino & Zuhause", [.cinema, .playlist, .airplay, .homeKit, .documents])
         PlaceGrid("Alltag", [.health, .poop, .home])
         LoveGroup("Dieser Chat") {
+            if app.features?.nicknameEnabled == true || NicknameEditor.preview { Button { naming = true } label: { PartnerLine(title: "Spitzname", symbol: "face.smiling.inverse", tint: LovePalette.coral, detail: app.partner?.realName == nil ? nil : app.partner?.displayName) }.buttonStyle(.plain); LoveRowDivider() }
             PartnerRow("Hintergrund & Farben", "paintpalette.fill", LovePalette.pink, .setting(.look)); LoveRowDivider()
             Button { suggesting = true } label: { PartnerLine(title: "Profilbild vorschlagen", symbol: "person.crop.circle.badge.plus", tint: LovePalette.blue) }.buttonStyle(.plain).accessibilityIdentifier("partner-suggest-avatar"); LoveRowDivider()
             PartnerRow("Ereignisse im Chat", "rectangle.stack.fill", LovePalette.violet, .setting(.events)); LoveRowDivider()
             PartnerRow("Speicher auf diesem iPhone", "internaldrive.fill", .gray, .setting(.chatStorage))
-        }.sheet(isPresented: $suggesting) { AvatarSheet(suggesting: true) }
+        }.sheet(isPresented: $suggesting) { AvatarSheet(suggesting: true) }.modifier(NicknameEditor(shown: $naming))
     }
 }
 private struct PartnerQuick: View {
@@ -183,13 +191,15 @@ struct PartnerPhoneFacts: View {
     let presence: PresencePayload
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        EvenGrid(items: Array(0..<6).map(Slot.init), columns: typeSize.isAccessibilitySize ? 1 : 2, spacing: 12, rowSpacing: 13, alignment: .leading) { slot in
+        EvenGrid(items: Array(0..<8).map(Slot.init), columns: typeSize.isAccessibilitySize ? 1 : 2, spacing: 12, rowSpacing: 13, alignment: .leading) { slot in
             switch slot.id {
             case 0: fact(presence.batteryLevel.map { "\($0) %" + (presence.batteryState == "charging" ? " · lädt" : "") } ?? "–", "Akku", presence.batteryState == "charging" ? "battery.100percent.bolt" : "battery.75percent", (presence.batteryLevel ?? 100) <= 20 ? .red : .green)
             case 1: fact(ConnectionLabel.text(presence.networkType, presence.networkDetail), "Netz", ConnectionLabel.symbol(presence.networkType), LovePalette.blue)
             case 2: fact(presence.audio?.title ?? "–", "Ton", presence.audio?.symbol ?? "speaker.wave.2.fill", LovePalette.violet)
             case 3: fact(presence.music?.title ?? "Keine Musik", "Musik", "music.note", LovePalette.pink)
             case 4: fact(presence.focused.map { $0 ? "An" : "Aus" } ?? "Nicht geteilt", "Fokus", "moon.fill", LovePalette.violet)
+            case 5: fact(presence.iosVersion.map { "iOS " + $0 } ?? "–", "System", "apple.logo", LovePalette.cyan)
+            case 6: fact(Warmth(presence)?.title ?? "–", "Temperatur", Warmth(presence)?.symbol ?? "thermometer.medium", Warmth(presence)?.tint ?? .gray)
             default: fact(presence.rest != nil || presence.permissions?.notifications == false ? "Stumm" : "An", "Mitteilungen", presence.rest != nil ? "bell.slash.fill" : "bell.fill", .orange)
             }
         }

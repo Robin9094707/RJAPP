@@ -13,6 +13,8 @@ import UniformTypeIdentifiers
     var urgent = false
     /// "Mit Effekt antworten": the send button first asks for the effect.
     var withEffect = false
+    /// The colour of the next message only.
+    var color: String?
     var dictating = false
     var compact = false
     var sheet: Sheet?
@@ -30,7 +32,7 @@ import UniformTypeIdentifiers
         preparing += 1
         Task { let draft = media.kind == "video" ? await ChatDrafts.video(file) : ChatDrafts.image(file, kind: media.kind == "live" && media.files.count > 1 ? .live : .image, video: media.kind == "live" ? media.files.last : nil); withAnimation { drafts.append(draft) }; preparing -= 1 }
     }
-    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false; withEffect = false }
+    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false; withEffect = false; color = nil }
 }
 
 struct ChatComposer: View {
@@ -79,7 +81,10 @@ struct ChatComposer: View {
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
         .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
         .fileImporter(isPresented: $model.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let files) = $0 { model.add(files: files) } }
-        .fullScreenCover(isPresented: $effects) { ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first) { effect in effects = false; send(effect) } }
+        .fullScreenCover(isPresented: $effects) { ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first, wantsEffect: model.withEffect) { effect, color in effects = false; model.color = color; send(effect) } }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .init("rj-preview-paint"))) { _ in effects = true }
+        #endif
         .fullScreenCover(item: $cropping) { draft in CropView(file: draft.original ?? draft.file, note: draft.kind == .live ? "Ein zugeschnittenes Live Photo wird zu einem normalen Foto." : nil) { cut(draft, $0) } }
         .onChange(of: focused) { _, on in if on { withAnimation { model.menu = false } } }
         .onAppear { ChatVoiceModel.ready(); voice.failed = { model.note = $0 }; voice.send = { sendVoice($0) }; voice.dictated = { write($0) } }
@@ -107,7 +112,7 @@ struct ChatComposer: View {
                     .padding(4).contentShape(Circle())
                     .gesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in if ready, model.editing == nil { Haptics.impact(.medium); focused = false; effects = true } }.exclusively(before: TapGesture().onEnded { if ready { if model.withEffect, model.editing == nil { focused = false; effects = true } else { send(nil) } } }))
                     .transition(.scale(scale: 0.3).combined(with: .opacity))
-                    .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel("Nachricht senden").accessibilityHint("Gedrückt halten für Effekte").accessibilityAction { if ready { send(nil) } }.accessibilityAction(named: "Mit Effekt senden") { effects = true }
+                    .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel("Nachricht senden").accessibilityHint("Gedrückt halten für Farben und Effekte").accessibilityAction { if ready { send(nil) } }.accessibilityAction(named: "Mit Effekt senden") { effects = true }
             } else if model.preparing > 0 { ProgressView().frame(width: 40, height: 40) }
             else { Color.clear.frame(width: 40, height: 40) }  // the microphone lies above
         }.animation(.spring(duration: 0.28, bounce: 0.3), value: ready).frame(minHeight: 40)
@@ -241,40 +246,82 @@ struct ChatEffectPicker: View {
     let text: String
     let theme: ChatTheme
     let attachment: ChatDraft?
-    let send: (ChatEffect) -> Void
+    let send: (ChatEffect?, String?) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var choice = ChatEffect.slam
-    @State private var group = 0
+    @State private var choice: ChatEffect?
+    @State private var color: String?
+    @State private var own = Color(chatRGB: 0xFF5A8A)
+    @State private var group: Int
     @State private var arrival = 1
     @State private var playing: UUID?
+    private let paints = ChatStore.shared.colors
     private let groups = [("Blase", ChatEffect.bubble), ("Bildschirm", ChatEffect.screen), ("Für uns", ChatEffect.love)].map { ($0.0, ChatStore.shared.topics ? $0.1 : $0.1.filter { !ChatEffect.fresh.contains($0) }) }
+    init(text: String, theme: ChatTheme, attachment: ChatDraft?, wantsEffect: Bool, send: @escaping (ChatEffect?, String?) -> Void) {
+        self.text = text; self.theme = theme; self.attachment = attachment; self.send = send
+        let effects = wantsEffect || !ChatStore.shared.colors
+        _group = State(initialValue: effects ? 0 : -1); _choice = State(initialValue: effects ? .slam : nil)
+    }
+    private var look: ChatTheme { theme.painted(color) ?? theme }
+    private var words: String {
+        let paint = ChatTheme.paints.first { $0.color == color }?.name
+        switch (choice, color) {
+        case (nil, nil): return "Normal senden"
+        case (let effect?, nil): return "Mit \(effect.title) senden"
+        case (nil, _): return paint.map { "In \($0) senden" } ?? "In deiner Farbe senden"
+        case (let effect?, _): return "\(paint ?? "Farbig") mit \(effect.title) senden"
+        }
+    }
     var body: some View {
         ZStack {
             ChatBackdrop(theme: theme).ignoresSafeArea()
-            if let playing, choice.fullScreen { ChatScreenEffect(effect: choice, text: text) { self.playing = nil }.id(playing) }
+            if let playing, let choice, choice.fullScreen { ChatScreenEffect(effect: choice, text: text) { self.playing = nil }.id(playing) }
             VStack(spacing: 18) {
-                ZStack { Text("Mit Effekt senden").font(.headline); HStack { Button("Schließen", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large); Spacer() } }.padding(.horizontal)
+                ZStack { Text(paints ? "Farbe und Effekt" : "Mit Effekt senden").font(.headline); HStack { Button("Schließen", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large); Spacer() } }.padding(.horizontal)
                 Spacer()
                 HStack { Spacer(minLength: 60); preview.modifier(ChatArrival(effect: choice, trigger: arrival, mine: true)).id(choice) }.padding(.horizontal, 22)
                 VStack(spacing: 14) {
-                    Picker("Art", selection: $group) { ForEach(0..<3, id: \.self) { Text(groups[$0].0).tag($0) } }.pickerStyle(.segmented)
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 10) { ForEach(groups[group].1) { effect in
-                            Button { choice = effect; play() } label: { VStack(spacing: 7) { Group { if effect == .butterflies { Text("🦋") } else { Image(systemName: effect.symbol) } }.font(.title2).frame(width: 58, height: 58).foregroundStyle(choice == effect ? AnyShapeStyle(theme.ink) : AnyShapeStyle(theme.tint)).background { Circle().fill(choice == effect ? AnyShapeStyle(theme.gradient) : AnyShapeStyle(.thinMaterial)) }; Text(effect.title).font(.caption.weight(.medium)).fixedSize() }.frame(minWidth: 76) }.buttonStyle(.lovePress).accessibilityAddTraits(choice == effect ? .isSelected : [])
-                        } }
-                    }.scrollIndicators(.hidden)
-                    Button { send(choice) } label: { Label("Mit \(choice.title) senden", systemImage: "arrow.up").font(.headline).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(theme.tint).controlSize(.large)
+                    Picker("Art", selection: $group) { if paints { Text("Farbe").tag(-1) }; ForEach(0..<3, id: \.self) { Text(groups[$0].0).tag($0) } }.pickerStyle(.segmented)
+                    if group < 0 { colors } else { effects }
+                    Button { send(choice, color) } label: { Label(words, systemImage: "arrow.up").font(.headline).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(look.ink).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(look.tint).controlSize(.large).accessibilityIdentifier("chat-effect-send")
                 }.padding(18).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 34, style: .continuous)).padding(.horizontal, 12)
             }.padding(.vertical, 8)
         }
-        .onAppear { play() }.onChange(of: group) { _, value in choice = groups[value].1[0]; play() }
+        .onAppear { if choice != nil { play() } }
+    }
+    private var effects: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) { ForEach(groups[group].1) { effect in
+                Button { choice = choice == effect && paints ? nil : effect; play() } label: { VStack(spacing: 7) { Group { if effect == .butterflies { Text("🦋") } else { Image(systemName: effect.symbol) } }.font(.title2).frame(width: 58, height: 58).foregroundStyle(choice == effect ? AnyShapeStyle(theme.ink) : AnyShapeStyle(theme.tint)).background { Circle().fill(choice == effect ? AnyShapeStyle(theme.gradient) : AnyShapeStyle(.quaternary)) }; Text(effect.title).font(.caption2.weight(.medium)).lineLimit(1) }.frame(width: 78) }.buttonStyle(.lovePress).accessibilityAddTraits(choice == effect ? .isSelected : [])
+            } }
+        }.scrollIndicators(.hidden).id(group)
+    }
+    private var colors: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                paint("Normal", nil)
+                VStack(spacing: 7) {
+                    ColorPicker("Eigene Farbe", selection: $own, supportsOpacity: false).labelsHidden().scaleEffect(1.45).frame(width: 50, height: 50)
+                    Text("Eigene").font(.caption2.weight(.medium))
+                }.frame(width: 66).onChange(of: own) { _, value in withAnimation(.smooth(duration: 0.25)) { color = value.chatHex } }
+                ForEach(ChatTheme.paints, id: \.color) { paint($0.name, $0.color) }
+            }.padding(.vertical, 4)
+        }.scrollIndicators(.hidden)
+    }
+    private func paint(_ name: String, _ value: String?) -> some View {
+        Button { Haptics.selection(); withAnimation(.smooth(duration: 0.25)) { color = value } } label: {
+            VStack(spacing: 7) {
+                Circle().fill((theme.painted(value) ?? theme).gradient).frame(width: 42, height: 42).overlay { Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.7) }
+                    .padding(4).overlay { if color == value { Circle().strokeBorder(.primary, lineWidth: 2.5) } }
+                Text(name).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }.frame(width: 66)
+        }.buttonStyle(.lovePress).accessibilityLabel("Farbe " + name).accessibilityAddTraits(color == value ? .isSelected : [])
     }
     @ViewBuilder private var preview: some View {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(alignment: .trailing, spacing: 4) {
             if let image = attachment?.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 190, maxHeight: 200).clipShape(BubbleShape(mine: true, tail: words.isEmpty)).modifier(ChatInk(active: choice == .ink, dust: .white)) }
-            if !words.isEmpty || attachment == nil { Text(words.isEmpty ? "💗" : words).lineLimit(6).foregroundStyle(theme.ink).padding(.horizontal, 13).padding(.vertical, 8).modifier(ChatInk(active: choice == .ink, dust: theme.ink)).background { BubbleShape(mine: true).fill(theme.gradient) } }
+            if !words.isEmpty || attachment == nil { Text(words.isEmpty ? "💗" : words).lineLimit(6).foregroundStyle(look.ink).padding(.horizontal, 13).padding(.vertical, 8).modifier(ChatInk(active: choice == .ink, dust: look.ink)).background { BubbleShape(mine: true).fill(look.gradient) } }
         }
     }
-    private func play() { Haptics.selection(); arrival += 1; playing = choice.fullScreen ? UUID() : nil }
+    private func play() { Haptics.selection(); arrival += 1; playing = choice?.fullScreen == true ? UUID() : nil }
 }

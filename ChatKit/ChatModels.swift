@@ -35,6 +35,8 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var attachments: [ChatAttachment]?
     var place: ChatPlace?
     var effect: String?
+    /// The colour of this one bubble (13.2): "#rrggbb", or two of them for a gradient.
+    var color: String?
     var replyTo: String?
     /// The card of an event this message answers (13.0).
     var replyEvent: String?
@@ -50,7 +52,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var assetIDs: [String]?
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
-        case text, attachments, place, effect, forwarded, autoplay, urgency, transcript
+        case text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript
         case replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
@@ -82,7 +84,9 @@ struct ChatPayload: Codable, Hashable, Sendable {
 struct ChatReaction: Codable, Hashable, Sendable {
     var userID: String
     var emoji: String
-    enum CodingKeys: String, CodingKey { case emoji; case userID = "user_id" }
+    /// A big one that played on the whole screen (13.2).
+    var big: Bool? = nil
+    enum CodingKeys: String, CodingKey { case emoji; case userID = "user_id", big = "super" }
 }
 
 struct ChatMessage: Codable, Hashable, Identifiable, Sendable {

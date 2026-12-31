@@ -41,10 +41,12 @@ struct BubbleFill: View {
     let mine: Bool
     let theme: ChatTheme
     var tail = true
+    /// In its own colour, also on the other side.
+    var painted = false
     var body: some View {
         let shape = BubbleShape(mine: mine, tail: tail)
         // Part of the bubble itself. A gradient tied to the place on the screen came loose from the words whenever the keyboard moved.
-        if mine { shape.fill(theme.gradient) } else { shape.fill(Color.chatTheirs) }
+        if mine || painted { shape.fill(theme.gradient) } else { shape.fill(Color.chatTheirs) }
     }
 }
 
@@ -158,6 +160,14 @@ private struct ChatSendingLine: View {
     }
 }
 
+private struct ReactionRing: View {
+    let emoji: String
+    let big: Bool
+    var body: some View {
+        if big { Circle().strokeBorder(LinearGradient(colors: ChatSuperEffect.Mood(emoji).colors, startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2.5) }
+        else { Circle().strokeBorder(Color.chatPage, lineWidth: 2) }
+    }
+}
 struct ReactionBadge: View {
     let reactions: [ChatReaction]
     let own: String
@@ -165,9 +175,9 @@ struct ReactionBadge: View {
     var body: some View {
         HStack(spacing: -7) {
             ForEach(reactions, id: \.userID) { reaction in
-                Text(reaction.emoji).font(.system(size: 17)).frame(width: 33, height: 33)
+                Text(reaction.emoji).font(.system(size: reaction.big == true ? 21 : 17)).frame(width: 33, height: 33)
                     .background { Circle().fill(reaction.userID == own ? AnyShapeStyle(theme.tint.gradient) : AnyShapeStyle(Color.chatTheirs)) }
-                    .overlay { Circle().strokeBorder(Color.chatPage, lineWidth: 2) }
+                    .overlay { ReactionRing(emoji: reaction.emoji, big: reaction.big == true) }
                     .transition(.scale(scale: 0.1, anchor: .bottom).combined(with: .opacity))
                     .id(reaction.userID + reaction.emoji)
             }
@@ -247,7 +257,9 @@ struct ChatBubbleContent: View {
     let partner: String
     let actions: ChatActions
     private var payload: ChatPayload { message.payload }
-    private var ink: Color { mine ? theme.ink : .primary }
+    private var paint: ChatTheme? { theme.painted(payload.color) }
+    private var look: ChatTheme { paint ?? theme }
+    private var ink: Color { mine || paint != nil ? look.ink : .primary }
     var body: some View {
         if message.deleted {
             Label("Nachricht wurde gelöscht", systemImage: "nosign").font(.subheadline.italic()).foregroundStyle(.secondary)
@@ -262,20 +274,20 @@ struct ChatBubbleContent: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     switch item.kind {
                     case .sticker: ChatSticker(item: item, message: message)
-                    case .audio: VStack(alignment: .leading, spacing: 0) { ChatVoiceBubble(item: item, message: message, mine: mine, ink: ink); if row.outgoing == nil, item.assetID == items.first(where: { $0.kind == .audio })?.assetID { ChatTranscript(message: message, ink: ink) } }.padding(.horizontal, 11).padding(.vertical, 8).background { BubbleFill(mine: mine, theme: theme, tail: row.last && words.isEmpty) }
-                    case .file: Button { actions.open(message, index) } label: { ChatFileLabel(item: item, ink: ink) }.buttonStyle(.plain).padding(.horizontal, 11).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: theme, tail: row.last && words.isEmpty && index == items.count - 1) }
+                    case .audio: VStack(alignment: .leading, spacing: 0) { ChatVoiceBubble(item: item, message: message, mine: mine, ink: ink); if row.outgoing == nil, item.assetID == items.first(where: { $0.kind == .audio })?.assetID { ChatTranscript(message: message, ink: ink) } }.padding(.horizontal, 11).padding(.vertical, 8).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty, painted: paint != nil) }
+                    case .file: Button { actions.open(message, index) } label: { ChatFileLabel(item: item, ink: ink) }.buttonStyle(.plain).padding(.horizontal, 11).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty && index == items.count - 1, painted: paint != nil) }
                     default: EmptyView()
                     }
                 }
                 if let place = payload.place { ChatPlaceCard(place: place, mine: mine, tail: row.last && words.isEmpty) }
-                if payload.referenceID != nil { NavigationLink { PlannerView() } label: { Label("Gemeinsamen Plan öffnen", systemImage: "alarm.fill").font(.subheadline.weight(.semibold)).foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: theme, tail: false) } }.buttonStyle(.plain) }
+                if payload.referenceID != nil { NavigationLink { PlannerView() } label: { Label("Gemeinsamen Plan öffnen", systemImage: "alarm.fill").font(.subheadline.weight(.semibold)).foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: look, tail: false, painted: paint != nil) } }.buttonStyle(.plain) }
                 if !words.isEmpty { text(words) }
                 if payload.autoplay == true { Label("Süße Nachricht · beim Öffnen", systemImage: "heart.fill").font(.caption2).foregroundStyle(LovePalette.pink).padding(.horizontal, 6) }
             }
         }
     }
     @ViewBuilder private func text(_ words: String) -> some View {
-        if payload.effect != "ink", let count = ChatText.onlyEmoji(words) {
+        if payload.effect != "ink", paint == nil, let count = ChatText.onlyEmoji(words) {
             Text(words).font(.system(size: count == 1 ? 62 : count == 2 ? 52 : 44)).padding(.vertical, 1).onTapGesture(count: 2) { heart() }
         } else {
             let link = payload.effect == "ink" ? nil : ChatLinks.first(in: words)
@@ -283,8 +295,8 @@ struct ChatBubbleContent: View {
                 if let link { ChatLinkCard(url: link, mine: mine, ink: ink) }
                 if link == nil || words != link?.absoluteString { Text(ChatText.linked(words, ink: ink)).font(.body).foregroundStyle(ink).tint(ink).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 13).padding(.vertical, 8) }
             }
-            .modifier(ChatInk(active: payload.effect == "ink", dust: mine ? theme.ink : .primary))
-            .background { BubbleFill(mine: mine, theme: theme, tail: row.last) }
+            .modifier(ChatInk(active: payload.effect == "ink", dust: ink))
+            .background { BubbleFill(mine: mine, theme: look, tail: row.last, painted: paint != nil) }
             .contentShape(BubbleShape(mine: mine, tail: false))
             .simultaneousGesture(TapGesture(count: 2).onEnded { heart() })
         }

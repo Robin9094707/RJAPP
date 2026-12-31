@@ -9,10 +9,12 @@ struct ChatFocusView: View {
     let theme: ChatTheme
     let partner: String
     let act: (Action) -> Void
-    let react: (String?) -> Void
+    let react: (String?, Bool) -> Void
     let close: () -> Void
     @State private var shown = false
     @State private var catching = false
+    /// The hint disappears once somebody knows how it works.
+    @AppStorage("rjlove.super-learned") private var learned = 0
     @State private var recent = UserDefaults.standard.stringArray(forKey: "rjlove.chat-emoji") ?? []
     private static let taps = ["❤️", "👍", "👎", "😂", "‼️", "❓"]
     private var message: ChatMessage { row.message! }
@@ -22,7 +24,7 @@ struct ChatFocusView: View {
     var body: some View {
         GeometryReader { area in
             let safe = area.safeAreaInsets, barHeight: CGFloat = 58, menuHeight = CGFloat(actions.count) * 45 + 14
-            let height = min(frame.height, area.size.height * 0.42), scale = height / max(1, frame.height)
+            let height = min(frame.height, area.size.height * 0.42, max(110, area.size.height - menuHeight - barHeight - 40)), scale = height / max(1, frame.height)
             let lowest = area.size.height - menuHeight - 14 - height, top = min(max(frame.minY - safe.top, barHeight + 22), max(barHeight + 22, lowest))
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(.ultraThinMaterial).opacity(shown ? 1 : 0).ignoresSafeArea().onTapGesture { leave() }.accessibilityLabel("Schließen").accessibilityAddTraits(.isButton)
@@ -34,7 +36,7 @@ struct ChatFocusView: View {
                     .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading).padding(.horizontal, 12).offset(y: top - barHeight - 8)
                 menu.scaleEffect(shown ? 1 : 0.4, anchor: mine ? .topTrailing : .topLeading).opacity(shown && !catching ? 1 : 0)
                     .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading).padding(.horizontal, 14).offset(y: top + height + 12)
-                if catching { EmojiCatcher { emoji in remember(emoji); react(emoji); leave() }.frame(width: 1, height: 1).opacity(0.02) }
+                if catching { EmojiCatcher { emoji in remember(emoji); react(emoji, false); leave() }.frame(width: 1, height: 1).opacity(0.02) }
             }
         }
         .onAppear { withAnimation(.spring(duration: 0.36, bounce: 0.24)) { shown = true } }
@@ -44,12 +46,13 @@ struct ChatFocusView: View {
             if catching { Label("Emoji antippen", systemImage: "keyboard").font(.subheadline.weight(.medium)).padding(.horizontal, 14) }
             else {
                 ScrollView(.horizontal) { HStack(spacing: 2) { ForEach(Array((Self.taps + (own.map { [$0] } ?? []) + recent).uniqued().enumerated()), id: \.element) { index, emoji in
-                    Button { react(own == emoji ? nil : emoji); leave() } label: { Text(emoji).font(.system(size: 27)).frame(width: 44, height: 44).background { if own == emoji { Circle().fill(theme.tint) } } }
-                        .buttonStyle(.lovePress).scaleEffect(shown ? 1 : 0.2).animation(.spring(duration: 0.4, bounce: 0.45).delay(0.03 * Double(min(index, 7))), value: shown).accessibilityLabel("Mit \(emoji) reagieren").accessibilityAddTraits(own == emoji ? .isSelected : [])
+                    SuperReactionButton(emoji: emoji, chosen: own == emoji, tint: theme.tint, big: ChatStore.shared.supers) { react(own == emoji ? nil : emoji, false); leave() } held: { learned += 1; react(emoji, true); leave() }
+                        .scaleEffect(shown ? 1 : 0.2).animation(.spring(duration: 0.4, bounce: 0.45).delay(0.03 * Double(min(index, 7))), value: shown)
                 } } }.scrollIndicators(.hidden).frame(width: 280)
             }
             Button { withAnimation(.spring(duration: 0.3)) { catching.toggle() } } label: { Image(systemName: catching ? "xmark" : "face.smiling").font(.title3).foregroundStyle(.secondary).frame(width: 44, height: 44).background(.quaternary.opacity(0.6), in: Circle()) }.buttonStyle(.lovePress).accessibilityLabel(catching ? "Abbrechen" : "Anderes Emoji")
         }.padding(7).glassEffect(.regular, in: Capsule())
+            .overlay(alignment: .top) { if ChatStore.shared.supers, learned < 3, !catching { Label("Gedrückt halten für eine Super-Reaktion", systemImage: "sparkles").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).fixedSize().offset(y: -20) } }
     }
     private struct Entry { let action: Action; let title: String; let symbol: String; var red = false }
     private var actions: [Entry] {

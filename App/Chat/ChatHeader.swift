@@ -83,7 +83,7 @@ struct ChatStatusBubble: View {
         Color.clear.frame(width: 1, height: 1).overlay(alignment: .bottomLeading) {
             if let words, shown {
                 Text(words).font(.caption.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading).minimumScaleFactor(0.9).foregroundStyle(.primary)
-                    .padding(.horizontal, 11).padding(.vertical, 7).frame(maxWidth: Self.room, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 11).padding(.vertical, 7).modifier(Hugging(room: Self.room))
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .background(alignment: .bottomLeading) { ZStack { Circle().frame(width: 9, height: 9).offset(x: 0, y: 2); Circle().frame(width: 4.5, height: 4.5).offset(x: -6, y: 7) }.foregroundStyle(.thickMaterial) }
                     .frame(width: Self.room, alignment: .leading).offset(x: 7, y: 41)  // beside the picture, clear of the Dynamic Island
@@ -94,6 +94,17 @@ struct ChatStatusBubble: View {
         .task(id: phase) { if phase == .active { try? await Task.sleep(for: .milliseconds(550)); if !Task.isCancelled { shown = true } } else if phase == .background { shown = false } }
         .onDisappear { shown = false }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge).accessibilityLabel(words.map { "Status: " + $0 } ?? "")
+    }
+}
+
+/// As wide as its words, and no wider than there is room. A plain frame would always take all of it.
+private struct Hugging: ViewModifier {
+    let room: CGFloat
+    func body(content: Content) -> some View { Fit(room: room) { content } }
+    private struct Fit: Layout {
+        let room: CGFloat
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews.first?.sizeThatFits(.init(width: room, height: nil)) ?? .zero }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size)) }
     }
 }
 
@@ -121,6 +132,8 @@ struct ChatStatusStrip: View {
             if let audio = presence?.audio, audio.kind != "speaker" { Image(systemName: audio.symbol).foregroundStyle(LovePalette.violet).accessibilityLabel("Hört über " + audio.title) }
             if presence?.music != nil { Image(systemName: "music.note").foregroundStyle(LovePalette.pink).accessibilityLabel("Hört Musik") }
             if presence?.permissions?.notifications == false { Image(systemName: "bell.slash.fill").foregroundStyle(.orange).accessibilityLabel("Mitteilungen sind stumm") }
+            if let warmth = Warmth(presence) { Image(systemName: warmth.symbol).foregroundStyle(warmth == .nominal ? AnyShapeStyle(.secondary) : AnyShapeStyle(warmth.tint)).accessibilityLabel("Temperatur " + warmth.title) }
+            if let version = presence?.iosVersion { Text("iOS " + version).monospacedDigit() }
         }.fixedSize()
     }
     @ViewBuilder private var place: some View {

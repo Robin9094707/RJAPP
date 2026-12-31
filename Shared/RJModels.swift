@@ -72,6 +72,9 @@ struct PresencePayload: Codable, Hashable, Sendable {
     var music: MusicPresence?
     var deviceName: String?
     var appVersion: String?
+    /// From server 13.2.0 on.
+    var iosVersion: String?
+    var thermal: String?
     var reportedAt: String?
     var updatedAt: String?
 
@@ -97,7 +100,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
-        case appVersion = "app_version"
+        case appVersion = "app_version", iosVersion = "ios_version", thermal
         case reportedAt = "reported_at"
         case updatedAt = "updated_at"
     }
@@ -129,16 +132,19 @@ struct PhonePermissions: Codable, Hashable, Sendable {
 
 struct PartnerSnapshot: Codable, Identifiable, Hashable, Sendable {
     let id: String
-    let displayName: String
+    /// The nickname when this person gave one, otherwise the name of the account.
+    var displayName: String
     let accent: String
     let storageLimitMB: Int
+    /// Only there while a nickname takes its place (13.2).
+    var realName: String? = nil
     var presence: PresencePayload?
     var avatar: String? = nil
     var avatarSuggestion: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, accent, presence, avatar
-        case avatarSuggestion = "avatar_suggestion"
+        case avatarSuggestion = "avatar_suggestion", realName = "real_name"
         case displayName = "display_name"
         case storageLimitMB = "storage_limit_mb"
     }
@@ -367,11 +373,14 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var quietEnabled: Bool? = nil
     /// From 13.1.0: offline detection and what is around both iPhones.
     var surroundingsEnabled: Bool? = nil
+    /// From 13.2.0: big reactions, coloured messages and nicknames.
+    var superReactionsEnabled: Bool? = nil, messageColorEnabled: Bool? = nil, nicknameEnabled: Bool? = nil
     var profileRefreshEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
+        case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", nicknameEnabled = "nickname_enabled"
         case quietEnabled = "quiet_enabled", surroundingsEnabled = "surroundings_enabled"
         case avatarEnabled = "avatar_enabled", sendingEnabled = "sending_enabled", tagsEnabled = "tags_enabled"
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"

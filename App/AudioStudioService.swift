@@ -303,7 +303,7 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
         funny.rate=playbackRate;funny.effect=soundEffect
         try funny.play(data:data){[weak self] in guard let self,self.playingID==id else{return};if self.queueCount>0{self.nextInPlaylist()}else{self.stopPlayback()}}
         playingID=id;playbackTime=0;playbackDuration=funny.duration
-        playerTask=Task{[weak self] in while !Task.isCancelled{guard let self,self.playingID==id else{return};self.playbackTime=self.funny.currentTime;try? await Task.sleep(for:.milliseconds(80))}}
+        playerTask=Task{[weak self] in var told=false;while !Task.isCancelled{guard let self,self.playingID==id else{return};self.playbackTime=self.funny.currentTime;if !told,self.playbackTime>=min(1,self.playbackDuration*0.4){told=true;FartEars.heard(id)};try? await Task.sleep(for:.milliseconds(80))}}
     }
     func seek(to fraction:Double){funny.seek(fraction)}
     func stopPlayback(clearQueue:Bool=true){

@@ -351,9 +351,12 @@ struct RemoteEvent: Codable, Identifiable, Hashable, Sendable {
     let body: String
     var externalDelivery: Bool? = nil
     let createdAt: String
+    var payload: Extra? = nil
+    struct Extra: Codable, Hashable, Sendable { var silent: Bool? }
+    var silent: Bool { payload?.silent == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, title, body
+        case id, kind, title, body, payload
         case externalDelivery = "external_delivery"
         case createdAt = "created_at"
     }
@@ -378,11 +381,16 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     /// From 13.2.0: big reactions, coloured messages and nicknames.
     var superReactionsEnabled: Bool? = nil, messageColorEnabled: Bool? = nil, nicknameEnabled: Bool? = nil
     var profileRefreshEnabled: Bool? = nil
+    /// From 13.3.0.
+    var liveEnabled: Bool? = nil, silentEnabled: Bool? = nil, scheduledEnabled: Bool? = nil, surprisesEnabled: Bool? = nil
+    var fartStatusEnabled: Bool? = nil, storageEnabled: Bool? = nil, localTranscriptEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", nicknameEnabled = "nickname_enabled"
+        case liveEnabled = "live_enabled", silentEnabled = "silent_enabled", scheduledEnabled = "scheduled_enabled", surprisesEnabled = "surprises_enabled"
+        case fartStatusEnabled = "fart_status_enabled", storageEnabled = "storage_enabled", localTranscriptEnabled = "local_transcript_enabled"
         case quietEnabled = "quiet_enabled", surroundingsEnabled = "surroundings_enabled"
         case avatarEnabled = "avatar_enabled", sendingEnabled = "sending_enabled", tagsEnabled = "tags_enabled"
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
@@ -512,8 +520,11 @@ struct PartnerActivity:Codable,Hashable,Sendable {
     var foregroundEndedAt:String?
     var backgroundSyncAt:String?
     var backgroundSource:String?
-    enum CodingKeys:String,CodingKey {case foregroundAt="foreground_at",foregroundEndedAt="foreground_ended_at",backgroundSyncAt="background_sync_at",backgroundSource="background_source"}
+    /// Said by the server while the waiting request stands (13.3); then no clock has to be compared.
+    var online:Bool?
+    enum CodingKeys:String,CodingKey {case online,foregroundAt="foreground_at",foregroundEndedAt="foreground_ended_at",backgroundSyncAt="background_sync_at",backgroundSource="background_source"}
     func recentlyActive(at now:Date)->Bool {
+        if let online {return online}
         guard let date=foregroundAt?.rjDate,now.timeIntervalSince(date)<45 else{return false}
         return (foregroundEndedAt?.rjDate ?? .distantPast)<date
     }

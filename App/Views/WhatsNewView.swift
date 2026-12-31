@@ -13,6 +13,22 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "surprise", symbol: "gift.fill", tint: LovePalette.pink, title: "Überraschungen",
+                        detail: "Senden-Knopf gedrückt halten, „Überraschung“ antippen, Text und Szene aussuchen. Sie spielt, sobald der andere RJ Love öffnet, und vorher verrät nichts davon etwas."),
+        WhatsNewFeature(id: "plan", symbol: "calendar.badge.clock", tint: LovePalette.violet, title: "Nachrichten planen",
+                        detail: "Für heute Abend, morgen früh oder jeden Montag. Der Server sendet sie auch, wenn dein iPhone aus ist."),
+        WhatsNewFeature(id: "silent", symbol: "bell.slash.fill", tint: LovePalette.blue, title: "Still senden",
+                        detail: "Kommt an, macht aber nichts: kein Ton, keine Vibration, kein Aufleuchten."),
+        WhatsNewFeature(id: "words", symbol: "text.bubble.fill", tint: LovePalette.cyan, title: "Sprachnachrichten als Text",
+                        detail: "Auf das Symbol neben der Sprachnachricht tippen. Wer mag, lädt ein Modell und wandelt nur auf dem eigenen iPhone um."),
+        WhatsNewFeature(id: "heard", symbol: "ear.fill", tint: LovePalette.coral, title: "Furz angehört?",
+                        detail: "An jedem Furz siehst du, ob er zugestellt und wann er angehört wurde."),
+        WhatsNewFeature(id: "server-storage", symbol: "externaldrive.fill", tint: LovePalette.violet, title: "Platz auf eurem Server",
+                        detail: "Im Chatprofil siehst du, wer wie viel belegt, und kannst große Medien für euch beide löschen."),
+        WhatsNewFeature(id: "video", symbol: "play.rectangle.fill", tint: LovePalette.blue, title: "Videos starten sofort",
+                        detail: "Große Videos werden gestreamt, mit neuem Player und Bild im Bild."),
+        WhatsNewFeature(id: "live", symbol: "bolt.fill", tint: .orange, title: "Alles live",
+                        detail: "Bewertungen, Akku, Status, Namen und mehr ändern sich vor deinen Augen, ohne neu zu laden."),
         WhatsNewFeature(id: "fart", symbol: "cloud.fill", tint: LovePalette.violet, title: "Notfallfurz wieder ganz",
                         detail: "Die Aufnahme bricht nicht mehr nach einer halben Sekunde ab, auch wenn noch eine alte im Furzstudio liegt."),
         WhatsNewFeature(id: "reception", symbol: "cellularbars", tint: LovePalette.blue, title: "Wie gut ist der Empfang?",
@@ -110,13 +126,13 @@ struct WhatsNewView: View {
                 Haptics.impact(.soft)
                 app.didReadChangelog()
                 // iOS asks once whether RJ Love may see that a Focus is on.
-                Task { try? await Task.sleep(for: .seconds(1)); await FocusService.shared.request(); app.queuePresenceUpload(force: true) }
+                Task { await FocusService.shared.request(after: 1); app.queuePresenceUpload(force: true) }
             } label: {
                 Text("Los geht’s").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 5)
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.2.1").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.3.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

@@ -35,6 +35,8 @@ enum ChatEffect: String, CaseIterable, Identifiable {
 struct ChatScreenEffect: View {
     let effect: ChatEffect
     var text = ""
+    /// Sent silently: it can be seen, but nothing vibrates.
+    var quiet = false
     let finished: () -> Void
     @State private var start = Date.now
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -49,7 +51,7 @@ struct ChatScreenEffect: View {
         .task { haptics(); try? await Task.sleep(for: .seconds(calm ? 1.8 : effect.seconds)); if !Task.isCancelled { finished() } }
     }
     private func haptics() {
-        guard !calm else { return }
+        guard !calm, !quiet else { return }
         switch effect {
         case .heartbeat: Task { for _ in 0..<4 { Haptics.impact(.heavy); try? await Task.sleep(for: .seconds(0.22)); Haptics.impact(.medium); try? await Task.sleep(for: .seconds(0.78)) } }
         case .fireworks: Task { for i in 0..<6 { try? await Task.sleep(for: .seconds(i == 0 ? 0.75 : 0.62)); Haptics.impact(.medium) } }

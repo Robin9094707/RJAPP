@@ -1,4 +1,11 @@
-# RJ Love – aktuelle Funktionen (App 13.2.1)
+# RJ Love – aktuelle Funktionen (App 13.3.0)
+
+## Stand 13.3.0
+
+- Überraschungen: eigener Text und zwölf Vollbild-Szenen, spielen genau einmal beim nächsten Öffnen.
+- Still senden, planen und regelmäßig senden; der Server verschickt auch bei ausgeschaltetem iPhone.
+- Sprachnachrichten auf Tipp als Text, über OpenAI oder nur auf dem iPhone.
+- Stand an jedem Furz bis „angehört“, Serverspeicher mit Aufräumen, Videos im Stream, Chat und Chatprofil live.
 
 ## Stand 13.2.1
 

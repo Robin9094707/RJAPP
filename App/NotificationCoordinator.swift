@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let test = ["push_test", "external_test"].contains(info["rj_event_kind"] as? String ?? "")
         Task { @MainActor in
             if chat && ChatStore.shared.isVisible { completionHandler([]); return }
+            if info["rj_silent"] as? Bool == true { completionHandler(.list); return }
             var options: UNNotificationPresentationOptions = .list
             if alarm || test || UserDefaults.standard.bool(forKey: NotificationCoordinator.bannerKey) { options.insert(.banner) }
             if alarm || Haptics.enabled && options.contains(.banner) { options.insert(.sound) }
@@ -240,8 +241,8 @@ final class NotificationCoordinator: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = event.title
         content.body = event.body
-        content.sound = .default
-        content.userInfo = ["rj_event_id": event.id, "rj_event_kind": event.kind]
+        if event.silent { content.interruptionLevel = .passive } else { content.sound = .default }
+        content.userInfo = ["rj_event_id": event.id, "rj_event_kind": event.kind, "rj_silent": event.silent]
         let request = UNNotificationRequest(identifier: event.id, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
     }

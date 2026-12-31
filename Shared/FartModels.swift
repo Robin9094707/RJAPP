@@ -50,10 +50,15 @@ struct FartClip: Codable, Hashable, Identifiable, Sendable {
     var recordedAt: String? = nil
     var location: FartLocation? = nil
     var situation: String? = nil
+    /// From 13.3: `tracked` is missing for older recordings, about which nobody knows anything.
+    var tracked: Bool? = nil
+    var deliveredAt: String? = nil
+    var heardAt: String? = nil
     var date: Date? { (recordedAt ?? createdAt).rjDate }
     var stars: Int? { ratings.first?.overall }
     enum CodingKeys: String, CodingKey {
-        case id, title, caption, category, duration, waveform, ratings, reactions, revision, location, situation
+        case id, title, caption, category, duration, waveform, ratings, reactions, revision, location, situation, tracked
+        case deliveredAt = "delivered_at", heardAt = "heard_at"
         case commentCount = "comment_count"
         case recordedAt = "recorded_at"
         case updatedAt = "updated_at"

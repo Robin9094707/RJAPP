@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.2.1)
+# RJ Love – Datenschutz und Datenflüsse (App 13.3.0)
+
+**Neu in 13.3.0:** Der Server merkt sich zusätzlich, wann ein Furz abgespielt und eine Überraschung angesehen wurde, sowie geplante Nachrichten bis zum Versand. Wer Sprachnachrichten „Auf diesem iPhone“ umwandelt, schickt die Aufnahme dafür nirgendwohin; nur der fertige Text geht an den eigenen Server. Bei „OpenAI“ schickt der eigene Server die Aufnahme zum Umwandeln an OpenAI, und zwar erst beim Antippen oder wenn jemand die Automatik einschaltet.
 
 **Neu in 13.2.1:** Übertragen wird zusätzlich, wie gut der Empfang ist (gut, mittel, schwach).
 

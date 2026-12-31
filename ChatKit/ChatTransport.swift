@@ -63,7 +63,7 @@ struct ChatTransport: Sendable {
         if !query.isEmpty { parts.queryItems = query }
         guard let url = parts.url else { throw ChatSendError.signedOut }
         var request = URLRequest(url: url); request.httpMethod = method; request.httpBody = json
-        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.2.1", forHTTPHeaderField: "X-RJ-App-Version")
+        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.3.0", forHTTPHeaderField: "X-RJ-App-Version")
         request.setValue("5", forHTTPHeaderField: "X-RJ-Protocol")
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         if json != nil { request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type") }
@@ -87,6 +87,13 @@ struct ChatTransport: Sendable {
         var body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any] ?? [:]
         body["id"] = id
         return try decoded(await answer(try request("/v1/chat/messages", "POST", json: JSONSerialization.data(withJSONObject: body))), as: Answer.self).message
+    }
+
+    func schedule(id: String, payload: ChatPayload, plan: ChatPlanTime) async throws {
+        struct Answer: Decodable {}
+        var body = plan.body
+        body["id"] = id; body["message"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload))
+        _ = try decoded(await answer(try request("/v1/chat/scheduled", "POST", json: JSONSerialization.data(withJSONObject: body))), as: Answer.self)
     }
 
     static func fingerprint(_ file: URL) throws -> (String, Int64) {

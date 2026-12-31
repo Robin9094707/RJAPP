@@ -37,6 +37,8 @@ struct OutboxItem: Codable, Identifiable, Hashable, Sendable {
     var payload: ChatPayload
     var files: [OutboxFile]
     var failure: String?
+    /// Kept by the server until its time has come (13.3).
+    var plan: ChatPlanTime?
 }
 
 /// Messages on their way. Each has a folder of its own that survives a crash, a restart and a dead connection.
@@ -53,10 +55,10 @@ enum ChatOutbox {
     static func write(_ item: OutboxItem) throws { try JSONEncoder().encode(item).write(to: home(item.id).appendingPathComponent("item.json"), options: .atomic) }
     static func remove(_ id: String) { try? FileManager.default.removeItem(at: home(id)) }
 
-    static func add(payload: ChatPayload, drafts: [ChatDraft], id: String = UUID().uuidString) throws -> OutboxItem {
+    static func add(payload: ChatPayload, drafts: [ChatDraft], id: String = UUID().uuidString, plan: ChatPlanTime? = nil) throws -> OutboxItem {
         let home = home(id); try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         do {
-            var item = OutboxItem(id: id, date: .now, payload: payload, files: [])
+            var item = OutboxItem(id: id, date: .now, payload: payload, files: [], plan: plan)
             var attachments = payload.attachments ?? []
             for draft in drafts {
                 let index = attachments.count
@@ -121,7 +123,15 @@ enum ChatOutbox {
             if entry.isVideo { item.payload.attachments?[entry.index].videoID = entry.assetID } else { item.payload.attachments?[entry.index].assetID = entry.assetID! }
         }
         progress(1)
-        do { return (item, try await transport.send(id: item.id, payload: item.payload)) }
+        do {
+            // A single one whose moment passed while this iPhone had no connection goes out now.
+            if let plan = item.plan, plan.rhythm != .none || (plan.date ?? .distantPast) > .now.addingTimeInterval(-60) {
+                try await transport.schedule(id: item.id, payload: item.payload, plan: plan)
+                return (item, ChatMessage(id: item.id, ownerID: "", date: .now, payload: item.payload))
+            }
+            item.plan = nil
+            return (item, try await transport.send(id: item.id, payload: item.payload))
+        }
         catch ChatSendError.refused(409, let message) where item.files.contains(where: \.done) {
             // The server cleaned up after days of silence: upload once more.
             for index in item.files.indices { item.files[index].done = false; item.files[index].assetID = nil }
@@ -139,6 +149,8 @@ enum ChatOutbox {
     @ObservationIgnored var transport: () -> ChatTransport? = { ChatTransport() }
     @ObservationIgnored var sent: ((OutboxItem, ChatMessage) -> Void)?
     @ObservationIgnored var changed: (() -> Void)?
+    /// Another network or the first one again.
+    @ObservationIgnored var connected: (() -> Void)?
     @ObservationIgnored private var lanes: [Bool: Task<Void, Never>] = [:]
     @ObservationIgnored private var pauses: [Bool: Task<Void, Never>] = [:]
     @ObservationIgnored private let monitor = NWPathMonitor()
@@ -146,7 +158,7 @@ enum ChatOutbox {
 
     /// What is on its way right now, in the words the server knows.
     var sendingKind: String? {
-        guard !waiting, let item = items.first(where: { !$0.files.isEmpty && $0.failure == nil }), let first = item.payload.attachments?.first else { return nil }
+        guard !waiting, let item = items.first(where: { !$0.files.isEmpty && $0.failure == nil && $0.plan == nil }), let first = item.payload.attachments?.first else { return nil }
         switch first.kind {
         case .video: return "send_video"
         case .audio: return "send_audio"
@@ -160,15 +172,15 @@ enum ChatOutbox {
         reload()
         if !watching {
             watching = true
-            monitor.pathUpdateHandler = { path in if path.status == .satisfied { Task { @MainActor in ChatSender.shared.kick() } } }
+            monitor.pathUpdateHandler = { path in if path.status == .satisfied { Task { @MainActor in ChatSender.shared.kick(); ChatSender.shared.connected?() } } }
             monitor.start(queue: .global(qos: .utility))
         }
         kick()
     }
     func reload() { items = ChatOutbox.all(); changed?() }
 
-    @discardableResult func add(_ payload: ChatPayload, drafts: [ChatDraft] = []) throws -> OutboxItem {
-        let item = try ChatOutbox.add(payload: payload, drafts: drafts)
+    @discardableResult func add(_ payload: ChatPayload, drafts: [ChatDraft] = [], plan: ChatPlanTime? = nil) throws -> OutboxItem {
+        let item = try ChatOutbox.add(payload: payload, drafts: drafts, plan: plan)
         items.append(item); changed?(); kick()
         return item
     }

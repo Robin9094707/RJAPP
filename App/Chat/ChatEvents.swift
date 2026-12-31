@@ -312,6 +312,7 @@ struct ChatFartCard: View {
                 Text(String(format: "%.1f s", clip.duration)).font(.caption.monospacedDigit()).opacity(0.8)
             }
             if !clip.caption.isEmpty { Text(clip.caption).font(.footnote).opacity(0.9) }
+            FartStateLine(clip: clip, mine: mine)
             HStack(spacing: 3) {
                 Button { if mine { open() } else { rating = true } } label: { HStack(spacing: 2) { ForEach(1...5, id: \.self) { Image(systemName: (clip.stars ?? 0) >= $0 ? "star.fill" : "star") } }.font(.caption).foregroundStyle(mine ? AnyShapeStyle(theme.ink) : AnyShapeStyle(.orange)).frame(minHeight: 30).contentShape(Rectangle()) }
                     .accessibilityLabel(clip.stars.map { "\($0) von 5 Sternen" } ?? "Noch keine Bewertung").accessibilityHint(mine ? "" : "Bewerten")

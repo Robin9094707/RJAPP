@@ -10,6 +10,8 @@ import UIKit
     @Published var sharing = UserDefaults.standard.object(forKey: "rjlove.focus-sharing") as? Bool ?? true {
         didSet { UserDefaults.standard.set(sharing, forKey: "rjlove.focus-sharing"); refresh() }
     }
+    /// The question of iOS is about to appear or already on screen. It does not make the app inactive.
+    private(set) var asking = false
     private init() { refresh() }
     var allowed: Bool { status == .authorized }
 
@@ -19,9 +21,11 @@ import UIKit
         if value != focused { focused = value }
         return value
     }
-    func request() async {
+    func request(after pause: Double = 0) async {
         // iOS answers on a private queue; ask only while the app is on screen.
-        guard status == .notDetermined else { return }
+        guard status == .notDetermined, !asking else { return }
+        asking = true; defer { asking = false }
+        if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
         _ = await withCheckedContinuation { (done: CheckedContinuation<INFocusStatusAuthorizationStatus, Never>) in
             INFocusStatusCenter.default.requestAuthorization { done.resume(returning: $0) }
         }

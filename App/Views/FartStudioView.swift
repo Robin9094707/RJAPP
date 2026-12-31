@@ -162,6 +162,7 @@ struct FartClipCard: View {
             }
             if playing { FartPlaybackScrubber(tint: accent); speedControls }
             if !clip.caption.isEmpty { Text(clip.caption).font(.subheadline).fixedSize(horizontal: false, vertical: true) }
+            FartStateLine(clip: clip, mine: mine)
             HStack(spacing: 8) {
                 Button { sheet = .rating } label: {
                     HStack(spacing: 2) { ForEach(1...5, id: \.self) { Image(systemName: (clip.stars ?? 0) >= $0 ? "star.fill" : "star") }; if !mine { Text(clip.ratings.isEmpty ? "Bewerten" : "Ändern").font(.caption.weight(.semibold)).padding(.leading, 4) } }

@@ -130,6 +130,12 @@ final class APIClient: @unchecked Sendable {
         }
         await MainActor.run { UpdateCoordinator.shared.requirement = nil }
     }
+    func newestFarts() async throws -> [FartClip] {
+        struct Page: Decodable { let clips: [FartClip] }
+        var call = try request(path: "/v1/farts", method: "GET"), url = URLComponents(url: call.url!, resolvingAgainstBaseURL: false)!
+        url.queryItems = [URLQueryItem(name: "limit", value: "60"), URLQueryItem(name: "offset", value: "0")]; call.url = url.url
+        return try await execute(call, as: Page.self).clips
+    }
     func loadFartArchive() async throws -> [FartClip] {
         try await checkCompatibility()
         struct Page: Decodable {

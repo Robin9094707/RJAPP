@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.2.1 (Build 1321), Python-Server 13.2.1, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.3.0 (Build 1330), Python-Server 13.3.0, Protokoll 5.**
 
+- **[13.3.0 – Überraschungen, Planen, Still und alles live](RELEASE-13.3.0.md):** dazu Sprachnachrichten als Text auf dem iPhone, Serverspeicher und Videos im Stream. Auf dem Server nur die Python-Datei ersetzen.
 - **[13.2.1 – Notfallfurz wieder vollständig, Empfang des anderen](RELEASE-13.2.1.md):** Auf dem Server nur die Python-Datei ersetzen.
 - **[13.2.0 – Super-Reaktionen, Farben und Spitzname](RELEASE-13.2.0.md):** dazu nur Angeheftetes, iOS-Version und Temperatur. Auf dem Server nur die Python-Datei ersetzen.
 - **[13.1.1 – Bildschirmzeit ehrlich erklärt](RELEASE-13.1.1.md):** nur die App; der Server bleibt auf 13.1.0.

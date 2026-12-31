@@ -127,6 +127,16 @@ final class AICompanion {
     private let folder: URL
     private var saveTask: Task<Void, Never>?
 
+    /// After the settings backup was restored. Only what really differs is set.
+    func reloadPreferences() {
+        let defaults = UserDefaults.standard
+        func take<Value: Equatable>(_ path: ReferenceWritableKeyPath<AICompanion, Value>, _ value: Value) { if self[keyPath: path] != value { self[keyPath: path] = value } }
+        take(\.model, defaults.string(forKey: "rjlove.ai.model") ?? ""); take(\.effort, AIEffort(rawValue: defaults.string(forKey: "rjlove.ai.effort") ?? "") ?? .auto)
+        take(\.contextDays, defaults.object(forKey: "rjlove.ai.context-days") as? Int ?? 30); take(\.personality, defaults.string(forKey: "rjlove.ai.personality") ?? "warm")
+        take(\.includeFarts, defaults.object(forKey: "rjlove.ai.include-farts") as? Bool ?? true); take(\.includeChats, defaults.object(forKey: "rjlove.ai.include-chats") as? Bool ?? true)
+        take(\.includeHealth, defaults.bool(forKey: "rjlove.ai.include-health")); take(\.allowWeb, defaults.object(forKey: "rjlove.ai.allow-web") as? Bool ?? true)
+        take(\.diaryLiveQuestions, defaults.object(forKey: "rjlove.ai.diary-questions") as? Bool ?? true); take(\.diaryAutoMood, defaults.object(forKey: "rjlove.ai.diary-mood") as? Bool ?? true)
+    }
     private init() {
         let defaults = UserDefaults.standard
         model = defaults.string(forKey: "rjlove.ai.model") ?? ""

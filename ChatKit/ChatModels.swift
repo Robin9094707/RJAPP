@@ -48,12 +48,19 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var urgency: Double?
     /// The words of a voice message, written by the server.
     var transcript: String?
+    /// "openai" or "device" (13.3).
+    var transcriptSource: String?
+    /// Arrives without sound, vibration or a lit display (13.3).
+    var silent: Bool?
+    /// Media somebody cleared from the server (13.3).
+    var removed: [Removed]?
+    struct Removed: Codable, Hashable, Sendable { var assetID: String; var kind: ChatAttachment.Kind?; var name: String?; var at: String?; var by: String?; enum CodingKeys: String, CodingKey { case kind, name, at, by; case assetID = "asset_id" } }
     /// Written by versions before 12.0.
     var assetIDs: [String]?
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
-        case text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript
-        case replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
+        case text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
+        case transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
     var items: [ChatAttachment] {
@@ -62,12 +69,17 @@ struct ChatPayload: Codable, Hashable, Sendable {
         let kind = ChatAttachment.Kind(rawValue: mediaKind ?? "image") ?? .image
         return [ChatAttachment(assetID: first, kind: kind, videoID: kind == .live && assetIDs.count > 1 ? assetIDs[1] : nil)]
     }
-    var words: String { (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    var words: String {
+        // Apps from before 13.3 read this line where a medium was; here a note of its own stands there.
+        if removed?.isEmpty == false, text?.hasPrefix("🗑️ ") == true, items.isEmpty { return "" }
+        return (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     /// One line that says what this message is, for quotes, search and older screens.
     var summary: String {
         if !words.isEmpty { return words }
         if let place { return "📍 " + (place.name?.isEmpty == false ? place.name! : "Standort") }
         let list = items
+        if list.isEmpty, let removed, !removed.isEmpty { return Self.gone(removed) }
         guard let first = list.first else { return referenceID != nil ? "Gemeinsamer Plan" : "Nachricht" }
         switch first.kind {
         case .image: return list.count > 1 ? "📷 \(list.count) Fotos" : "📷 Foto"
@@ -79,6 +91,29 @@ struct ChatPayload: Codable, Hashable, Sendable {
         case .file: return "📎 " + (first.name ?? "Datei")
         }
     }
+}
+
+extension ChatPayload {
+    /// "Foto nicht mehr auf dem Server": what stays where a medium was.
+    static func gone(_ list: [Removed]) -> String {
+        func words(_ kinds: [ChatAttachment.Kind], _ one: String, _ many: String) -> String? { let count = list.filter { kinds.contains($0.kind ?? .image) }.count; return count == 0 ? nil : count == 1 ? one : "\(count) \(many)" }
+        let parts = [words([.image, .live, .gif, .sticker], "Foto", "Fotos"), words([.video], "Video", "Videos"), words([.audio], "Sprachnachricht", "Sprachnachrichten"), words([.file], "Datei", "Dateien")].compactMap { $0 }
+        return parts.joined(separator: ", ") + " nicht mehr auf dem Server"
+    }
+}
+
+/// When something goes out by itself: a clock time in its own time zone, once or again and again (13.3).
+struct ChatPlanTime: Codable, Hashable, Sendable {
+    enum Rhythm: String, Codable, Sendable, CaseIterable { case none, daily, weekdays, weekly, monthly, yearly }
+    var startLocal: String
+    var timezone: String
+    var rhythm = Rhythm.none
+    /// 0 is Monday.
+    var days: [Int] = []
+    var until: String?
+    var body: [String: Any] { ["start_local": startLocal, "timezone": timezone, "repeat": rhythm.rawValue, "days": days, "until": until ?? NSNull()] }
+    static func format(_ zone: String, _ pattern: String = "yyyy-MM-dd'T'HH:mm") -> DateFormatter { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = Calendar(identifier: .gregorian); f.timeZone = TimeZone(identifier: zone) ?? .current; f.dateFormat = pattern; return f }
+    var date: Date? { Self.format(timezone).date(from: startLocal) }
 }
 
 struct ChatReaction: Codable, Hashable, Sendable {

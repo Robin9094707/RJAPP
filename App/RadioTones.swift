@@ -46,7 +46,15 @@ import Observation
         for slot in Slot.allCases { choices[slot] = UserDefaults.standard.string(forKey: "rjlove.radio-tone-" + slot.rawValue).flatMap(Tone.init) ?? slot.standard }
     }
     /// After the settings backup was restored.
-    func reloadPreference() { enabled = UserDefaults.standard.object(forKey: "rjlove.walkie-roger") as? Bool ?? true }
+    func reloadPreference() {
+        enabled = UserDefaults.standard.object(forKey: "rjlove.walkie-roger") as? Bool ?? true
+        for slot in Slot.allCases {
+            let saved = UserDefaults.standard.string(forKey: "rjlove.radio-tone-" + slot.rawValue).flatMap(Tone.init) ?? slot.standard
+            // An own recording stays on the iPhone where it was made. Without it the usual tone sounds.
+            let tone = saved == .custom && !FileManager.default.fileExists(atPath: Self.url(slot).path) ? slot.standard : saved
+            if choices[slot] != tone { choices[slot] = tone; revision += 1 }
+        }
+    }
     func tone(_ slot: Slot) -> Tone { choices[slot] ?? slot.standard }
     func choose(_ tone: Tone, for slot: Slot) {
         choices[slot] = tone; UserDefaults.standard.set(tone.rawValue, forKey: "rjlove.radio-tone-" + slot.rawValue); revision += 1

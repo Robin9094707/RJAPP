@@ -18,8 +18,11 @@ struct ChatPage: Decodable {
     var unread: Int?
     var offline: PresencePayload.Offline?
     var supers: [ChatSuper]?
+    var live: ChatLiveParts?
+    var liveMarks: [String: String]?
     enum CodingKeys: String, CodingKey {
-        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers
+        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers, live
+        case liveMarks = "live_marks"
         case hasOlder = "has_older", hasNewer = "has_newer", serverTime = "server_time"
     }
 }
@@ -82,6 +85,7 @@ struct ChatRow: Identifiable, Equatable {
     /// All pinned messages, also those far up in the conversation.
     private(set) var pinnedMessages: [ChatMessage] = []
     var supers: Bool { !legacy && (scope == "preview" || app?.features?.superReactionsEnabled == true) }
+    var features: ServerFeatures? { app?.features }
     var colors: Bool { !legacy && (scope == "preview" || app?.features?.messageColorEnabled == true) }
     var error: String?
 
@@ -123,7 +127,43 @@ struct ChatRow: Identifiable, Equatable {
     var isVisible: Bool { watchers > 0 }
     func event(_ id: String) -> ChatEvent? { events[id] }
     private var wantsEvents: Bool { app?.features?.chatEventsEnabled == true }
-    private func asking(_ query: [String: String]) -> [String: String] { wantsEvents ? query.merging(["events": "1"]) { a, _ in a } : query }
+    @ObservationIgnored private var askedLive: Bool?
+    private func asking(_ query: [String: String], live: Bool = false) -> [String: String] {
+        var query = query
+        if wantsEvents { query["events"] = "1" }
+        if live { askedLive = app?.features?.liveEnabled }
+        if live, app?.features?.liveEnabled == true { query["live"] = marks.isEmpty ? "1" : marks.map { $0.key + "." + $0.value }.sorted().joined(separator: ",") }
+        return query
+    }
+    @ObservationIgnored private var marks: [String: String] = [:]
+    /// The waiting request stands and brings everything that changes. The general comparison may then rest longer.
+    var lineStands: Bool { online && loop != nil && !marks.isEmpty && Date.now.timeIntervalSince(lastAnswer) < 40 }
+    @ObservationIgnored private var lastAnswer = Date.distantPast
+    @ObservationIgnored private var hurry = false
+    /// Planned messages and prepared surprises of this person.
+    private(set) var plans: [ChatPlan] = []
+    private(set) var surprises: [ChatSurprise] = []
+    var planCount: Int { plans.count + ChatSender.shared.items.filter { $0.plan != nil }.count }
+    func clip(_ id: String) -> FartClip? { events.values.first { $0.details.clip?.id == id }?.details.clip }
+    /// Back in the app or in another network: the old connection may be dead without knowing it. A new one asks at once.
+    func reconnect() {
+        guard loop != nil, scope != "preview", !legacy, Date.now.timeIntervalSince(lastAnswer) > 2 else { return }
+        loop?.cancel(); hurry = true; loop = Task { [weak self] in await self?.listen() }
+    }
+    private func adopt(_ live: ChatLiveParts, _ fresh: [String: String]) {
+        guard let app else { return }
+        let first = marks.isEmpty; marks = fresh
+        if let value = live.plans, value != plans { withAnimation(.smooth(duration: 0.3)) { plans = value } }
+        if let value = live.surprises { if value.mine != surprises { withAnimation(.smooth(duration: 0.3)) { surprises = value.mine } }; SurpriseStage.shared.expect(value.waiting) }
+        withAnimation(.smooth(duration: 0.3)) { app.adopt(live, first: first) }
+        if live.presence != nil || live.people != nil { rebuild() }
+    }
+    func adopt(_ plan: ChatPlan) { withAnimation(.smooth(duration: 0.3)) { plans.removeAll { $0.id == plan.id }; plans.append(plan); plans.sort { ($0.nextAt ?? "") < ($1.nextAt ?? "") } } }
+    func dropPlan(_ id: String) { withAnimation(.smooth(duration: 0.3)) { plans.removeAll { $0.id == id } } }
+    func adopt(_ surprise: ChatSurprise) { withAnimation(.smooth(duration: 0.3)) { if let index = surprises.firstIndex(where: { $0.id == surprise.id }) { surprises[index] = surprise } else { surprises.insert(surprise, at: 0) } } }
+    func dropSurprise(_ id: String) { withAnimation(.smooth(duration: 0.3)) { surprises.removeAll { $0.id == id } } }
+    /// A message that went out from the list of plans.
+    func arrived(_ message: ChatMessage) { if !hasNewer { merge([message], live: false); rebuild(); save() } }
     /// What a message answers: another message or a card.
     func answered(_ message: ChatMessage) -> ChatMessage? {
         message.payload.replyTo.flatMap(self.message) ?? message.payload.replyEvent.flatMap { events[$0] }?.quote(partner: app?.partner?.displayName ?? "Schatzi", me: me)
@@ -152,13 +192,14 @@ struct ChatRow: Identifiable, Equatable {
         }
         let sender = ChatSender.shared
         sender.changed = { [weak self] in self?.rebuild(); self?.announceSending() }
-        sender.sent = { [weak self] item, message in self?.arrived(item, message) }
+        sender.sent = { [weak self] item, message in if item.plan == nil { self?.arrived(item, message) } }
+        sender.connected = { [weak self] in self?.reconnect() }
         sender.start()
         rebuild()
     }
     private func reset() {
         generation += 1
-        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; hasOlder = false; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil
+        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; hasOlder = false; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset()
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
     func signOut() { reset(); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
@@ -174,6 +215,8 @@ struct ChatRow: Identifiable, Equatable {
             if features.messengerEnabled != true { loop?.cancel(); loop = nil; legacy = true; loading = false; typing = nil; adoptLegacy(); return }
             if legacy { legacy = false; messages = []; seq = 0; state = ""; hasOlder = false; ChatSender.shared.kick() }
         }
+        // The waiting request began before it was known what this server can do (first sign-in, server just updated): ask again, with everything.
+        if loop != nil, let now = app?.features?.liveEnabled, now != askedLive { loop?.cancel(); loop = nil; hurry = true; askedLive = now }
         if watchers + onlookers > 0, loop == nil { loop = Task { [weak self] in await self?.listen() } }
     }
     func disappear() {
@@ -195,13 +238,18 @@ struct ChatRow: Identifiable, Equatable {
         while !Task.isCancelled {
             do {
                 loading = messages.isEmpty
-                try await pull(wait: failures > 0 || seq == 0 ? 0 : 25)
+                let quick = failures > 0 || seq == 0 || hurry; hurry = false
+                try await pull(wait: quick ? 0 : 25)
+                guard !Task.isCancelled else { return }
                 if !online { ChatSender.shared.kick() }
                 online = true; loading = false; failures = 0
             } catch {
                 if Task.isCancelled { return }
-                online = false; loading = false; typing = nil; failures += 1
-                try? await Task.sleep(for: .seconds(min(12, 1.5 * Double(failures))))
+                failures += 1
+                // The first failure is often only an old connection that iOS closed meanwhile. The next try follows at once.
+                if failures > 1 { online = false; app?.lineBroke() }
+                loading = false; typing = nil
+                try? await Task.sleep(for: .seconds(failures == 1 ? 0.2 : min(12, 1.5 * Double(failures - 1))))
             }
         }
     }
@@ -209,13 +257,13 @@ struct ChatRow: Identifiable, Equatable {
         guard let app else { return false }
         let run = generation
         if seq == 0 {
-            let page = try await app.api.chat("", asking(["limit": "50"]), as: ChatPage.self, session: Self.line)
+            let page = try await app.api.chat("", asking(["limit": "50"], live: true), as: ChatPage.self, session: Self.line)
             guard run == generation else { return false }
             messages = page.messages; events = [:]; hasOlder = page.hasOlder ?? false; hasNewer = false
             absorb(page); return true
         }
-        let page = try await app.api.chat("", asking(["after": String(seq), "wait": String(wait), "state": wait > 0 ? state : ""]), as: ChatPage.self, session: Self.line)
-        guard run == generation else { return false }
+        let page = try await app.api.chat("", asking(["after": String(seq), "wait": String(wait), "state": wait > 0 ? state : ""], live: true), as: ChatPage.self, session: Self.line)
+        guard run == generation, !Task.isCancelled else { return false }
         if page.reset == true { seq = 0; return try await pull(wait: 0) }
         merge(page.messages, live: true); absorb(page)
         if page.more == true { try await pull(wait: 0) }
@@ -223,6 +271,8 @@ struct ChatRow: Identifiable, Equatable {
     }
     private func absorb(_ page: ChatPage, position: Bool = true) {
         if let date = ChatClock.date(page.serverTime) { clockOffset = date.timeIntervalSinceNow }
+        lastAnswer = .now
+        if let live = page.live, let fresh = page.liveMarks { adopt(live, fresh) }
         for message in page.replies ?? [] { quoted[message.id] = message }
         take(page.events); app?.partnerOffline(page.offline)
         if position { seq = page.seq; state = page.state ?? "" }
@@ -242,6 +292,7 @@ struct ChatRow: Identifiable, Equatable {
     }
     private func take(_ incoming: [ChatEvent]?) {
         for event in incoming ?? [] { if event.deleted { events[event.id] = nil } else if event.seq >= events[event.id]?.seq ?? 0 { events[event.id] = event } }
+        if let clips = incoming?.filter({ !$0.deleted }).compactMap(\.details.clip), !clips.isEmpty { app?.adopt(clips: clips) }
     }
     private func merge(_ incoming: [ChatMessage], live: Bool) {
         guard !incoming.isEmpty else { return }
@@ -255,7 +306,7 @@ struct ChatRow: Identifiable, Equatable {
             else if live, hasNewer, let fresh, fresh < message { arrivals += 1 }
             else {
                 known[message.id] = messages.count; messages.append(message)
-                if live, message.ownerID != me, !message.deleted, isVisible { arrivals += 1; Haptics.impact(.soft) }
+                if live, message.ownerID != me, !message.deleted, isVisible { arrivals += 1; if message.payload.silent != true { Haptics.impact(.soft) } }
             }
         }
         messages.sort(by: <)
@@ -312,7 +363,7 @@ struct ChatRow: Identifiable, Equatable {
         var list: [(ChatMessage, ChatRow.Outgoing?)] = messages.map { ($0, nil) }
         if !hasNewer {
             let known = Set(messages.map(\.id))
-            for item in sender.items where !known.contains(item.id) { list.append((ChatMessage(id: item.id, ownerID: me, date: item.date.addingTimeInterval(clockOffset), payload: item.payload), .init(failure: item.failure, hasFiles: !item.files.isEmpty))) }
+            for item in sender.items where item.plan == nil && !known.contains(item.id) { list.append((ChatMessage(id: item.id, ownerID: me, date: item.date.addingTimeInterval(clockOffset), payload: item.payload), .init(failure: item.failure, hasFiles: !item.files.isEmpty))) }
         }
         if legacy { list += underway.map { ($0, .init(failure: nil, hasFiles: false)) } }
         var result: [ChatRow] = []; result.reserveCapacity(list.count + 20)
@@ -354,6 +405,11 @@ struct ChatRow: Identifiable, Equatable {
 
     // MARK: Sending and changing
 
+    /// Kept in the outbox until the server has it, then on the server until its time. It never shows up as a message before.
+    func plan(_ payload: ChatPayload, drafts: [ChatDraft] = [], at time: ChatPlanTime) -> Bool {
+        do { try ChatSender.shared.add(payload, drafts: drafts, plan: time); lastTyping = .distantPast; return true }
+        catch { self.error = "Die Nachricht konnte nicht vorbereitet werden: " + error.localizedDescription; return false }
+    }
     func send(_ payload: ChatPayload, drafts: [ChatDraft] = []) {
         if legacy { Task { await sendLegacy(payload, drafts) }; return }
         #if DEBUG
@@ -379,7 +435,14 @@ struct ChatRow: Identifiable, Equatable {
     }
     func transcribe(_ message: ChatMessage) async {
         guard let app, !legacy else { return }
-        _ = await change { try await app.api.chatPost("/messages/\(message.id)/transcribe", [:], as: ChatAnswer.self) }
+        if SpeechEngine.chosen == .openai, app.features?.speechReady != true { error = "Auf eurem Server fehlt noch der OpenAI-Schlüssel. Du kannst Aufnahmen auch direkt auf diesem iPhone umwandeln: Einstellungen, „Sprachnachrichten & Text“."; Haptics.warning(); return }
+        guard SpeechEngine.chosen == .device else { _ = await change { try await app.api.chatPost("/messages/\(message.id)/transcribe", [:], as: ChatAnswer.self) }; return }
+        // The recording is turned into words here. If that fails it stays without words; it is never sent somewhere else instead.
+        guard let item = message.payload.items.first(where: { $0.kind == .audio }) else { return }
+        do {
+            let words = try await LocalSpeech.shared.words(of: ChatMedia.shared.file(item, api: app.api))
+            _ = await change { try await app.api.chatPost("/messages/\(message.id)/transcript", ["text": words.isEmpty ? "(Keine Worte erkannt)" : words], as: ChatAnswer.self) }
+        } catch { self.error = error.localizedDescription; Haptics.warning() }
     }
     func react(_ message: ChatMessage, _ emoji: String?, big: Bool = false) {
         if legacy { error = "Reaktionen brauchen das neue Server-Update. Danach geht es sofort."; return }
@@ -482,10 +545,12 @@ struct ChatRow: Identifiable, Equatable {
         struct Answer: Decodable { let seen: Bool }
         Task { _ = try? await app.api.chatPost("/messages/\(next.recordID)/super-seen", ["at": next.at], as: Answer.self) }
     }
-    private var uncovered: Bool {
+    /// Nothing lies above the conversation or the start page.
+    var uncovered: Bool {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         return window?.rootViewController?.presentedViewController == nil
     }
+    var playing: Bool { burst != nil || effect != nil }
     func burstEnded() { burst = nil; Task { try? await Task.sleep(for: .milliseconds(250)); playSupers() } }
     #if DEBUG
     func previewBurst(_ emoji: String) { burst = (UUID().uuidString, emoji, "Sonne zu „Bis später“") }

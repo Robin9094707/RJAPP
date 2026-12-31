@@ -15,6 +15,7 @@ struct PartnerPage: View {
                 PartnerPhone()
                 CompareTeaser()
                 PartnerShared()
+                ServerStorageCard()
                 PartnerPlaces()
             }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 30).frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
@@ -56,6 +57,8 @@ private struct PartnerPlaces: View {
         PlaceGrid("Alltag", [.health, .poop, .home])
         LoveGroup("Dieser Chat") {
             if app.features?.nicknameEnabled == true || NicknameEditor.preview { Button { naming = true } label: { PartnerLine(title: "Spitzname", symbol: "face.smiling.inverse", tint: LovePalette.coral, detail: app.partner?.realName == nil ? nil : app.partner?.displayName) }.buttonStyle(.plain); LoveRowDivider() }
+            if app.features?.scheduledEnabled == true { Button { app.open(.plans) } label: { PartnerLine(title: "Geplante Nachrichten", symbol: "calendar.badge.clock", tint: LovePalette.blue, detail: ChatStore.shared.planCount == 0 ? nil : "\(ChatStore.shared.planCount) geplant") }.buttonStyle(.plain).accessibilityIdentifier("partner-plans"); LoveRowDivider() }
+            if app.features?.surprisesEnabled == true { let waiting = ChatStore.shared.surprises.filter { $0.seenAt == nil }.count; Button { app.open(.surprises) } label: { PartnerLine(title: "Überraschungen", symbol: "gift.fill", tint: LovePalette.pink, detail: waiting == 0 ? nil : waiting == 1 ? "1 wartet" : "\(waiting) warten") }.buttonStyle(.plain).accessibilityIdentifier("partner-surprises"); LoveRowDivider() }
             PartnerRow("Hintergrund & Farben", "paintpalette.fill", LovePalette.pink, .setting(.look)); LoveRowDivider()
             Button { suggesting = true } label: { PartnerLine(title: "Profilbild vorschlagen", symbol: "person.crop.circle.badge.plus", tint: LovePalette.blue) }.buttonStyle(.plain).accessibilityIdentifier("partner-suggest-avatar"); LoveRowDivider()
             PartnerRow("Ereignisse im Chat", "rectangle.stack.fill", LovePalette.violet, .setting(.events)); LoveRowDivider()

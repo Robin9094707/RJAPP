@@ -44,42 +44,35 @@ enum ChatSaver {
             request.addResource(with: kind == .video ? .video : .photo, fileURL: file, options: nil)
             if let video { request.addResource(with: .pairedVideo, fileURL: video, options: nil) }
         }
+        // A large video is streamed again next time; its copy has done its work.
+        if kind == .video, VideoStreaming.streams(item.size) { ChatMedia.shared.drop(item) }
     }
 }
 private struct ChatViewerPage: View {
     let item: ChatViewerItem
     let active: Bool
     @Environment(AppState.self) private var app
-    @Environment(\.scenePhase) private var phase
     @State private var image: UIImage?
-    @State private var player: AVPlayer?
     @State private var live: [URL] = []
-    @State private var owner = UUID()
     @State private var error: String?
     @State private var attempt = 0
     var body: some View {
         ZStack {
             Color.black
             if item.attachment.kind == .gif { ChatGIF(item: item.attachment, message: item.message, fit: true) }
-            else if let player { VideoPlayer(player: player) }
+            else if item.attachment.kind == .video { ChatVideoView(item: item.attachment, message: item.message, active: active) }
             else if live.count == 2 { LivePhotoDisplay(files: live) }
             else if let image { MomentZoomImage(image: image) }
             else { ChatThumb(item: item.attachment, message: item.message, fit: true); if error == nil { ProgressView().tint(.white).padding(18).background(.black.opacity(0.4), in: Circle()) } }
             if let error { VStack(spacing: 14) { Text(error).multilineTextAlignment(.center); Button("Erneut laden") { attempt += 1 }.buttonStyle(.glassProminent) }.foregroundStyle(.white).padding(24) }
-        }.task(id: "\(active)\(attempt)") { await load() }.onDisappear(perform: stop).onChange(of: phase) { _, value in if value == .background { player?.pause() } }
+        }.task(id: "\(active)\(attempt)") { await load() }
     }
-    private func stop() { player?.pause(); if player != nil { MomentVideoAudio.shared.release(owner: owner) }; player = nil }
     private func load() async {
-        guard active else { stop(); return }
+        guard active else { return }
         error = nil; let attachment = item.attachment
         do {
             switch attachment.kind {
-            case .video:
-                // From the local copy if there is one, otherwise streamed: a long video starts at once and fills no storage.
-                let url: URL = if let stored = ChatMedia.shared.stored(attachment) { stored } else { try await app.api.playbackURL(assetID: attachment.assetID) }
-                guard !Task.isCancelled else { return }
-                ChatAudio.shared.stop(); let next = AVPlayer(url: url); try MomentVideoAudio.shared.activate(next, owner: owner); player = next; next.play()
-                for _ in 0..<60 { if next.currentItem?.status == .failed { stop(); throw MediaError.unreadable }; if next.currentItem?.status == .readyToPlay { break }; try await Task.sleep(for: .milliseconds(500)) }
+            case .video: break
             case .live where attachment.videoID != nil: live = [try await ChatMedia.shared.file(attachment, api: app.api), try await ChatMedia.shared.file(attachment, video: true, api: app.api)]
             case .gif: break
             default: image = await ChatMedia.decode(try await ChatMedia.shared.file(attachment, api: app.api), pixels: 3200); if image == nil { throw MediaError.unreadable }

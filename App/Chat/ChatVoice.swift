@@ -11,6 +11,8 @@ import SwiftUI
     /// Says why nothing could be recorded.
     var failed: ((String) -> Void)?
     var send: ((Clip) -> Void)?
+    /// Held instead of tapped: choose first how it goes out.
+    var prepared: ((Clip) -> Void)?
     var dictated: ((Clip) -> Void)?
     /// The words go into the input field instead of being sent as a voice.
     private(set) var dictating = false
@@ -74,11 +76,11 @@ import SwiftUI
         guard let clip else { return }
         if voice.playing { voice.stop() } else { do { try voice.play(clip.file) } catch { failed?("Die Aufnahme lässt sich nicht abspielen.") } }
     }
-    func finish() {
+    func finish(choosing: Bool = false) {
         if playing { voice.stop() }
         guard let clip = clip ?? stop() else { cancel(); return }
         run += 1; self.clip = nil; set(.idle); ChatStore.shared.stopTyping()
-        if dictating { dictated?(clip) } else { send?(clip) }; Haptics.impact(.light)
+        if dictating { dictated?(clip) } else if choosing { prepared?(clip) } else { send?(clip) }; Haptics.impact(.light)
     }
     func cancel() {
         guard active else { return }
@@ -163,5 +165,7 @@ struct ChatVoiceBar: View {
     private func bars(_ values: [Double], lit: @escaping (Int) -> Bool) -> some View {
         HStack(spacing: 2) { ForEach(values.indices, id: \.self) { index in Capsule().fill(theme.tint).opacity(lit(index) ? 1 : 0.3).frame(maxWidth: 3).frame(height: 3 + 24 * values[index]) } }.frame(maxWidth: .infinity).frame(height: 28).accessibilityHidden(true)
     }
-    private var arrow: some View { Button { model.finish() } label: { Image(systemName: model.dictating ? "text.badge.checkmark" : "arrow.up").font(.system(size: model.dictating ? 14 : 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).padding(4) }.buttonStyle(.plain).accessibilityLabel(model.dictating ? "In Text umwandeln" : "Sprachnachricht senden") }
+    private var arrow: some View { Image(systemName: model.dictating ? "text.badge.checkmark" : "arrow.up").font(.system(size: model.dictating ? 14 : 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).padding(4).contentShape(Circle())
+        .gesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in model.finish(choosing: !model.dictating) }.exclusively(before: TapGesture().onEnded { model.finish() }))
+        .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel(model.dictating ? "In Text umwandeln" : "Sprachnachricht senden").accessibilityAction { model.finish() }.accessibilityAction(named: "Still, geplant oder mit Effekt senden") { model.finish(choosing: true) } }
 }

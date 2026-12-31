@@ -97,6 +97,7 @@ struct ChatRowView: View, Equatable {
                     .overlay(alignment: mine ? .topLeading : .topTrailing) { if !message.reactions.isEmpty { ReactionBadge(reactions: message.reactions, own: ChatStore.shared.me, theme: theme).offset(x: mine ? -15 : 15, y: -19) } }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [frame] value in frame.rect = value }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { [frame] value in frame.size = value }
+                    .modifier(ChatLiftedAway(id: row.id))
                     .scaleEffect(pressed ? 0.955 : 1).animation(.spring(duration: 0.3, bounce: 0.3), value: pressed)
                     .gesture(ChatHold(pressing: { pressed = $0 && !message.deleted }) {
                         if row.outgoing != nil { actions.failed(row) } else if !message.deleted { Haptics.impact(.medium); actions.hold(row, frame.full) }
@@ -105,6 +106,7 @@ struct ChatRowView: View, Equatable {
             }
             if effect != nil, !message.deleted { Button { replay(message, effect!) } label: { Label("Mit \(effect!.title) gesendet", systemImage: "arrow.counterclockwise").font(.caption2.weight(.semibold)) }.tint(theme.tint).padding(.horizontal, 6).padding(.top, 1) }
             if message.payload.editedAt != nil, !message.deleted { Text("Bearbeitet").font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6) }
+            if mine, message.payload.silent == true, !message.deleted { Image(systemName: "bell.slash.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityLabel("Still gesendet").accessibilityIdentifier("chat-silent") }
             if row.outgoing != nil { sending(message) }
             else if let status = row.status { Text(status).font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6).contentTransition(.opacity).accessibilityIdentifier("chat-status") }
         }
@@ -253,6 +255,22 @@ struct ChatSwipe: UIGestureRecognizerRepresentable {
         }
     }
 }
+/// While a message is lifted out, its place in the conversation is empty, like in Messages. Otherwise it could be seen twice.
+@MainActor @Observable final class ChatLifted { static let shared = ChatLifted(); var id: String?; @ObservationIgnored var leaving: [String: CGFloat] = [:] }
+/// Takes over the place of a deleted message and closes the gap calmly, so nothing around it jumps.
+private struct ChatFarewell: View {
+    let id: String
+    let mine: Bool
+    @State private var spare: CGFloat
+    init(id: String, mine: Bool) { self.id = id; self.mine = mine; _spare = State(initialValue: max(0, (ChatLifted.shared.leaving[id] ?? 0) - 36)) }
+    var body: some View {
+        Label("Nachricht wurde gelöscht", systemImage: "nosign").font(.subheadline.italic()).foregroundStyle(.secondary)
+            .padding(.horizontal, 13).padding(.vertical, 8).background { BubbleShape(mine: mine, tail: false).stroke(Color.secondary.opacity(0.35), lineWidth: 1) }
+            .padding(.vertical, spare / 2)
+            .onAppear { guard spare > 0 else { return }; ChatLifted.shared.leaving[id] = nil; withAnimation(.smooth(duration: 0.4)) { spare = 0 } }
+    }
+}
+private struct ChatLiftedAway: ViewModifier { let id: String; func body(content: Content) -> some View { content.opacity(ChatLifted.shared.id == id ? 0 : 1) } }
 /// Pulling the conversation to the left shows the time of every message.
 @MainActor @Observable final class ChatReveal { static let shared = ChatReveal(); var offset: CGFloat = 0 }
 
@@ -271,8 +289,7 @@ struct ChatBubbleContent: View {
     private var ink: Color { mine || paint != nil ? look.ink : .primary }
     var body: some View {
         if message.deleted {
-            Label("Nachricht wurde gelöscht", systemImage: "nosign").font(.subheadline.italic()).foregroundStyle(.secondary)
-                .padding(.horizontal, 13).padding(.vertical, 8).background { BubbleShape(mine: mine, tail: false).stroke(Color.secondary.opacity(0.35), lineWidth: 1) }
+            ChatFarewell(id: row.id, mine: mine)
         } else {
             let items = payload.items, pictures = items.filter(\.visual), words = payload.words
             let parts = [!pictures.isEmpty, payload.place != nil, payload.referenceID != nil, !words.isEmpty].filter { $0 }.count + items.filter { !$0.visual }.count
@@ -283,7 +300,7 @@ struct ChatBubbleContent: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     switch item.kind {
                     case .sticker: ChatSticker(item: item, message: message)
-                    case .audio: VStack(alignment: .leading, spacing: 0) { ChatVoiceBubble(item: item, message: message, mine: mine, ink: ink); if row.outgoing == nil, item.assetID == items.first(where: { $0.kind == .audio })?.assetID { ChatTranscript(message: message, ink: ink) } }.padding(.horizontal, 11).padding(.vertical, 8).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty, painted: paint != nil) }
+                    case .audio: VStack(alignment: .leading, spacing: 0) { ChatVoiceBubble(item: item, message: message, mine: mine, ink: ink, row: row.outgoing == nil && item.assetID == items.first(where: { $0.kind == .audio })?.assetID); if row.outgoing == nil, item.assetID == items.first(where: { $0.kind == .audio })?.assetID { ChatTranscript(message: message, ink: ink) } }.padding(.horizontal, 11).padding(.vertical, 8).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty, painted: paint != nil) }
                     case .file: Button { actions.open(message, index) } label: { ChatFileLabel(item: item, ink: ink) }.buttonStyle(.plain).padding(.horizontal, 11).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: look, tail: row.last && words.isEmpty && index == items.count - 1, painted: paint != nil) }
                     default: EmptyView()
                     }
@@ -291,6 +308,7 @@ struct ChatBubbleContent: View {
                 if let place = payload.place { ChatPlaceCard(place: place, mine: mine, tail: row.last && words.isEmpty) }
                 if payload.referenceID != nil { NavigationLink { PlannerView() } label: { Label("Gemeinsamen Plan öffnen", systemImage: "alarm.fill").font(.subheadline.weight(.semibold)).foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: look, tail: false, painted: paint != nil) } }.buttonStyle(.plain) }
                 if !words.isEmpty { text(words) }
+                if let removed = payload.removed, !removed.isEmpty { ChatGoneNote(removed: removed, mine: mine, partner: partner) }
                 if payload.autoplay == true { Label("Süße Nachricht · beim Öffnen", systemImage: "heart.fill").font(.caption2).foregroundStyle(LovePalette.pink).padding(.horizontal, 6) }
             }
         }
@@ -301,7 +319,7 @@ struct ChatBubbleContent: View {
         } else {
             let link = payload.effect == "ink" ? nil : ChatLinks.first(in: words)
             VStack(alignment: .leading, spacing: 0) {
-                if let link { ChatLinkCard(url: link, mine: mine, ink: ink) }
+                if let link { ChatLinkCard(url: link, mine: mine, ink: ink, alone: words == link.absoluteString) }
                 if link == nil || words != link?.absoluteString { Text(ChatText.linked(words, ink: ink)).font(.body).foregroundStyle(ink).tint(ink).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 13).padding(.vertical, 8) }
             }
             .modifier(ChatInk(active: payload.effect == "ink", dust: ink))
@@ -481,21 +499,42 @@ private struct ChatPlaceCard: View {
 }
 
 private struct ChatLinkCard: View {
+    static let width: CGFloat = 252
     let url: URL
     let mine: Bool
     let ink: Color
+    /// Nothing but the link: the card is the whole bubble and has its round corners below as well.
+    let alone: Bool
     @State private var card: ChatLinks.Card?
+    @Environment(\.openURL) private var openURL
+    init(url: URL, mine: Bool, ink: Color, alone: Bool) {
+        self.url = url; self.mine = mine; self.ink = ink; self.alone = alone
+        // Known already: right from the start in its final size, also in the lifted copy.
+        _card = State(initialValue: ChatLinks.shared.peek(url))
+    }
+    /// The whole picture, not a strip of it. Only very tall ones are cut, evenly above and below.
+    private func height(_ image: UIImage) -> CGFloat { min(Self.width * 1.25, Self.width * image.size.height / max(1, image.size.width)) }
+    /// Small signs of a page stay small. Stretched over the whole width they were blurred and cut off.
+    private var wide: UIImage? { card?.image.flatMap { $0.size.width * $0.scale >= 300 && $0.size.width > $0.size.height * 0.6 ? $0 : nil } }
+    @ViewBuilder private var sign: some View {
+        if wide == nil {
+            if let icon = card?.image { Image(uiImage: icon).resizable().scaledToFit().frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous)) }
+            else { Image(systemName: "safari.fill").font(.title2).opacity(0.7) }
+        }
+    }
+    // A button, not a Link: iOS lifts a Link by itself when it is held, and the message then showed twice.
     var body: some View {
-        Link(destination: url) {
+        Button { openURL(url) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                if let image = card?.image { Image(uiImage: image).resizable().scaledToFill().frame(width: 252, height: min(150, max(100, 252 * image.size.height / max(1, image.size.width)))).clipped() }
-                HStack(spacing: 8) {
-                    if card?.image == nil { Image(systemName: "safari.fill").font(.title2).opacity(0.7) }
-                    VStack(alignment: .leading, spacing: 2) { Text(card?.title ?? url.host() ?? url.absoluteString).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading); Text(card?.host ?? url.host() ?? "").font(.caption).opacity(0.7).lineLimit(1) }
+                if let image = wide { Image(uiImage: image).resizable().scaledToFill().frame(width: Self.width, height: height(image)).clipped() }
+                HStack(spacing: 10) {
+                    sign
+                    VStack(alignment: .leading, spacing: 2) { Text(card?.title ?? url.host() ?? url.absoluteString).font(.subheadline.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Text(card?.host ?? url.host() ?? "").font(.caption).opacity(0.7).lineLimit(1) }
                     Spacer(minLength: 0)
-                }.foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 9).background(ink.opacity(0.10))
-            }.frame(width: 252).clipShape(UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))
-        }.buttonStyle(.plain).task(id: url) { card = ChatLinks.shared.peek(url); if card == nil { let loaded = await ChatLinks.shared.card(url); withAnimation(.easeOut(duration: 0.2)) { card = loaded } } }
+                }.foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 10).background(ink.opacity(0.10))
+            }.frame(width: Self.width).clipShape(UnevenRoundedRectangle(topLeadingRadius: 18.5, bottomLeadingRadius: alone ? 18.5 : 0, bottomTrailingRadius: alone ? 18.5 : 0, topTrailingRadius: 18.5, style: .continuous))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(.isLink).task(id: url) { card = ChatLinks.shared.peek(url); if card == nil { let loaded = await ChatLinks.shared.card(url); withAnimation(.easeOut(duration: 0.2)) { card = loaded } } }
     }
 }
 
@@ -564,6 +603,8 @@ struct ChatVoiceBubble: View {
     let message: ChatMessage
     let mine: Bool
     let ink: Color
+    /// The first recording of a message carries the sign for its words.
+    var row = false
     @Environment(AppState.self) private var app
     var body: some View {
         let audio = ChatAudio.shared, active = audio.loaded == item.assetID && !item.assetID.isEmpty, share = active ? audio.position : 0, wave = item.waveform?.isEmpty == false ? item.waveform! : (0..<34).map { 0.25 + 0.3 * abs(sin(Double($0) * 0.9)) }
@@ -576,6 +617,7 @@ struct ChatVoiceBubble: View {
                     .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onEnded { if active { audio.seek(min(1, max(0, $0.location.x / 156))) } })
                 HStack { if let seconds = item.duration { Text(Duration.seconds(active ? max(0, seconds * (1 - share)) : seconds).formatted(.time(pattern: .minuteSecond))) }; Spacer(minLength: 0) }.font(.caption2.monospacedDigit()).opacity(0.8)
             }.frame(width: 156)
+            if row { ChatTranscriptButton(message: message, ink: ink) }
             if active { Button { audio.speed = audio.speed == 1 ? 1.5 : audio.speed == 1.5 ? 2 : 1; Haptics.selection() } label: { Text(audio.speed == 1 ? "1×" : audio.speed == 1.5 ? "1,5×" : "2×").font(.caption.weight(.bold)).frame(width: 34, height: 26).background(ink.opacity(0.17), in: Capsule()) }.accessibilityLabel("Tempo") }
         }.foregroundStyle(ink).buttonStyle(.plain)
     }

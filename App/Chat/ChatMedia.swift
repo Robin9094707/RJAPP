@@ -122,12 +122,13 @@ import UniformTypeIdentifiers
             let home = ChatOutbox.home(item.id)
             if let image = peek("\(item.id)#\(entry.index)"), !entry.isVideo { keep(image, for: id) }
             if let thumb = entry.thumb { try? FileManager.default.moveItem(at: home.appendingPathComponent(thumb), to: Self.folder.appendingPathComponent("thumb-" + id + ".jpg")) }
-            if entry.size < 60 << 20 {
+            if attachment.kind == .video && !entry.isVideo ? !VideoStreaming.streams(Double(entry.size)) : entry.size < 60 << 20 {
                 try? FileManager.default.moveItem(at: home.appendingPathComponent(entry.file), to: Self.folder.appendingPathComponent("full-" + id + "." + Self.ending(attachment, video: entry.isVideo)))
                 count(Int(entry.size))
             }
         }
     }
+    func drop(_ item: ChatAttachment) { if let file = stored(item) { try? FileManager.default.removeItem(at: file) } }
     func forget(_ message: ChatMessage) {
         for item in message.payload.items { for id in [item.assetID, item.videoID ?? ""] where !id.isEmpty {
             memory.removeObject(forKey: id as NSString)

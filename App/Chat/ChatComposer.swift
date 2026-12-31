@@ -15,6 +15,11 @@ import UniformTypeIdentifiers
     var withEffect = false
     /// The colour of the next message only.
     var color: String?
+    /// No sound, no vibration, no lit display over there.
+    var silent = false
+    var time: ChatPlanTime?
+    var surprise: SurpriseWish?
+    struct SurpriseWish: Identifiable { let id = UUID(); var words = ""; var color: String?; var moment: Date? }
     var dictating = false
     var compact = false
     var sheet: Sheet?
@@ -32,7 +37,7 @@ import UniformTypeIdentifiers
         preparing += 1
         Task { let draft = media.kind == "video" ? await ChatDrafts.video(file) : ChatDrafts.image(file, kind: media.kind == "live" && media.files.count > 1 ? .live : .image, video: media.kind == "live" ? media.files.last : nil); withAnimation { drafts.append(draft) }; preparing -= 1 }
     }
-    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false; withEffect = false; color = nil }
+    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false; withEffect = false; color = nil; silent = false; time = nil }
 }
 
 struct ChatComposer: View {
@@ -81,13 +86,14 @@ struct ChatComposer: View {
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
         .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
         .fileImporter(isPresented: $model.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let files) = $0 { model.add(files: files) } }
-        .fullScreenCover(isPresented: $effects) { ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first, wantsEffect: model.withEffect) { effect, color in effects = false; model.color = color; send(effect) } }
+        .fullScreenCover(isPresented: $effects) { picker }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .init("rj-preview-paint"))) { _ in effects = true }
         #endif
         .fullScreenCover(item: $cropping) { draft in CropView(file: draft.original ?? draft.file, note: draft.kind == .live ? "Ein zugeschnittenes Live Photo wird zu einem normalen Foto." : nil) { cut(draft, $0) } }
         .onChange(of: focused) { _, on in if on { withAnimation { model.menu = false } } }
-        .onAppear { ChatVoiceModel.ready(); voice.failed = { model.note = $0 }; voice.send = { sendVoice($0) }; voice.dictated = { write($0) } }
+        .task { if SpeechEngine.chosen == .device { await LocalSpeech.shared.refresh() } }
+        .onAppear { ChatVoiceModel.ready(); voice.failed = { model.note = $0 }; voice.send = { sendVoice($0) }; voice.prepared = { prepare($0) }; voice.dictated = { write($0) } }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .init("rj-perf-plus"))) { _ in togglePlus() }
         .onReceive(NotificationCenter.default.publisher(for: .init("rj-perf-mic"))) { if $0.object as? String == "press" { voice.press() } else { voice.release() } }
@@ -100,19 +106,27 @@ struct ChatComposer: View {
         .onDisappear { if voice.playing { voice.togglePlay() } else { voice.listen() } }
     }
 
+    private var picker: some View {
+        ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first, wantsEffect: model.withEffect, start: ChatSendWish(silent: model.silent)) { wish in
+            effects = false; model.color = wish.color; model.silent = wish.silent; model.time = wish.time; send(wish.effect)
+        } surprise: { wish in
+            effects = false
+            Task { try? await Task.sleep(for: .milliseconds(450)); model.surprise = .init(words: text, color: wish.color, moment: wish.time?.date) }
+        }
+    }
     private func togglePlus() { withAnimation(.spring(duration: 0.38, bounce: 0.22)) { model.menu.toggle() }; if model.menu { focused = false }; Haptics.impact(.light) }
     private var field: some View {
         HStack(alignment: .bottom, spacing: 2) {
             ChatInput(text: $text, focused: $focused, placeholder: model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint, received: { model.drafts.append($0) }, dropped: { model.take($0, words: add) }, hovering: { model.hovering = $0 }).transaction { $0.animation = nil }.padding(.leading, 9)
             if focused, text.isEmpty { Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width: 34, height: 40) }.buttonStyle(.plain).accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").transition(.opacity) }
             if model.dictating { ProgressView().frame(width: 36, height: 40).accessibilityLabel("Wird in Text umgewandelt") }
-            else if app.features?.speechReady == true, text.isEmpty, model.editing == nil { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }
+            else if app.features?.speechReady == true || SpeechEngine.chosen == .device && LocalSpeech.shared.state == .ready, text.isEmpty, model.editing == nil { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }
             if ready || model.editing != nil {
                 Image(systemName: model.editing != nil ? "checkmark" : model.withEffect ? "sparkles" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).opacity(ready ? 1 : 0.4)
                     .padding(4).contentShape(Circle())
                     .gesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in if ready, model.editing == nil { Haptics.impact(.medium); focused = false; effects = true } }.exclusively(before: TapGesture().onEnded { if ready { if model.withEffect, model.editing == nil { focused = false; effects = true } else { send(nil) } } }))
                     .transition(.scale(scale: 0.3).combined(with: .opacity))
-                    .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel("Nachricht senden").accessibilityHint("Gedrückt halten für Farben und Effekte").accessibilityAction { if ready { send(nil) } }.accessibilityAction(named: "Mit Effekt senden") { effects = true }
+                    .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel("Nachricht senden").accessibilityHint("Gedrückt halten für Still, Planen, Überraschung, Farben und Effekte").accessibilityAction { if ready { send(nil) } }.accessibilityAction(named: "Mit Effekt senden") { effects = true }
             } else if model.preparing > 0 { ProgressView().frame(width: 40, height: 40) }
             else { Color.clear.frame(width: 40, height: 40) }  // the microphone lies above
         }.animation(.spring(duration: 0.28, bounce: 0.3), value: ready).frame(minHeight: 40)
@@ -173,11 +187,16 @@ struct ChatComposer: View {
         Task {
             defer { model.dictating = false; try? FileManager.default.removeItem(at: clip.file) }
             do {
-                let words = try await app.api.dictate(clip.file)
+                let words = SpeechEngine.chosen == .device ? try await LocalSpeech.shared.words(of: clip.file) : try await app.api.dictate(clip.file)
                 guard !words.isEmpty else { model.note = "Es wurden keine Worte erkannt."; return }
                 text = String([text.trimmingCharacters(in: .whitespacesAndNewlines), words].filter { !$0.isEmpty }.joined(separator: " ").prefix(4000)); focused = true
             } catch { model.note = error.localizedDescription }
         }
+    }
+    /// The send button was held: the recording lies above the field and the choice opens.
+    private func prepare(_ clip: ChatVoiceModel.Clip) {
+        withAnimation(.spring(duration: 0.3)) { model.drafts.append(ChatDraft(kind: .audio, file: clip.file, mime: "audio/mp4", name: "Sprachnachricht.m4a", duration: clip.seconds, waveform: clip.wave)) }
+        Haptics.impact(.medium); focused = false; Task { try? await Task.sleep(for: .milliseconds(250)); effects = true }
     }
     private func sendVoice(_ clip: ChatVoiceModel.Clip) {
         var payload = ChatPayload(); payload.answer(model.reply); payload.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false
@@ -202,6 +221,7 @@ struct ChatPlusMenu: View {
         Item(id: "Süße Stimme", symbol: "heart.fill", color: Color(chatRGB: 0xD13C8A)) { model.sheet = .voice },
         Item(id: "Termin", symbol: "alarm.fill", color: Color(chatRGB: 0x7B4FE0)) { model.sheet = .plan },
         Item(id: "Aussehen", symbol: "paintpalette.fill", color: Color(chatRGB: 0x1C9DB0)) { model.sheet = .look }] }
+    private func surprise() { if app.features?.surprisesEnabled == true { model.surprise = .init() } else { model.note = "Überraschungen brauchen das neue Server-Update 13.3.0." } }
     private var together: [Item] { [
         Item(id: "Furz", symbol: "wind", color: LovePalette.violet) { app.open(.recordFart) },
         Item(id: "Herz", symbol: "heart.fill", color: LovePalette.pink) { Task { await app.sendThought() } },
@@ -214,6 +234,8 @@ struct ChatPlusMenu: View {
         Item(id: "KI-Chat", symbol: "wand.and.sparkles", color: LovePalette.violet) { app.open(.aiChat) },
         Item(id: "Zu dritt", symbol: "person.3.fill", color: LovePalette.pink) { app.open(.groupChat) },
         Item(id: "Wecken", symbol: "sunrise.fill", color: LovePalette.coral) { app.open(.wake) },
+        Item(id: "Überraschung", symbol: "gift.fill", color: LovePalette.pink) { surprise() },
+        Item(id: "Geplant", symbol: "calendar.badge.clock", color: LovePalette.blue) { app.open(.plans) },
         Item(id: "Alles", symbol: "square.grid.2x2.fill", color: Color(chatRGB: 0x5E6472)) { app.open(.partner) }] }
     var body: some View {
         // Decided once. Asking for the fitting size again in every frame made the menu stutter while it opened.
@@ -241,13 +263,22 @@ struct ChatPlusMenu: View {
     }
 }
 
+/// Everything the held send button can add. All of it goes together, and nothing of it has to be chosen.
+struct ChatSendWish: Equatable { var effect: ChatEffect?; var color: String?; var silent = false; var time: ChatPlanTime? }
+
 /// "Mit Effekt senden": every effect can be tried before it goes out.
 struct ChatEffectPicker: View {
     let text: String
     let theme: ChatTheme
     let attachment: ChatDraft?
-    let send: (ChatEffect?, String?) -> Void
+    let send: (ChatSendWish) -> Void
+    let surprise: (ChatSendWish) -> Void
+    /// Only colour and effect are chosen, nothing is sent.
+    let choosing: Bool
     @Environment(\.dismiss) private var dismiss
+    @State private var silent: Bool
+    @State private var time: ChatPlanTime?
+    @State private var planning = false
     @State private var choice: ChatEffect?
     @State private var color: String?
     @State private var own = Color(chatRGB: 0xFF5A8A)
@@ -256,10 +287,36 @@ struct ChatEffectPicker: View {
     @State private var playing: UUID?
     private let paints = ChatStore.shared.colors
     private let groups = [("Blase", ChatEffect.bubble), ("Bildschirm", ChatEffect.screen), ("Für uns", ChatEffect.love)].map { ($0.0, ChatStore.shared.topics ? $0.1 : $0.1.filter { !ChatEffect.fresh.contains($0) }) }
-    init(text: String, theme: ChatTheme, attachment: ChatDraft?, wantsEffect: Bool, send: @escaping (ChatEffect?, String?) -> Void) {
-        self.text = text; self.theme = theme; self.attachment = attachment; self.send = send
-        let effects = wantsEffect || !ChatStore.shared.colors
-        _group = State(initialValue: effects ? 0 : -1); _choice = State(initialValue: effects ? .slam : nil)
+    init(text: String, theme: ChatTheme, attachment: ChatDraft?, wantsEffect: Bool, start: ChatSendWish = ChatSendWish(), choosing: Bool = false, send: @escaping (ChatSendWish) -> Void, surprise: @escaping (ChatSendWish) -> Void = { _ in }) {
+        self.text = text; self.theme = theme; self.attachment = attachment; self.send = send; self.surprise = surprise; self.choosing = choosing
+        let effects = wantsEffect || !ChatStore.shared.colors, known = start.effect
+        _group = State(initialValue: known.map { effect in ChatEffect.bubble.contains(effect) ? 0 : ChatEffect.screen.contains(effect) ? 1 : 2 } ?? (effects ? 0 : -1)); _choice = State(initialValue: known ?? (effects ? .slam : nil))
+        _color = State(initialValue: start.color); _silent = State(initialValue: start.silent); _time = State(initialValue: start.time)
+    }
+    private var wish: ChatSendWish { ChatSendWish(effect: choice, color: color, silent: silent, time: time) }
+    private var final: String {
+        if choosing { return "Übernehmen" }
+        if let time { return (time.rhythm == .none ? "Für " + ChatPlanTime.when(time.date ?? .now) : "Regelmäßig") + (silent ? " still planen" : " planen") }
+        if silent { return choice == nil && color == nil ? "Still senden" : "Still " + words.prefix(1).lowercased() + words.dropFirst() }
+        return words
+    }
+    /// The small row on top: quietly, later, or as a surprise.
+    @ViewBuilder private var extras: some View {
+        let features = ChatStore.shared.features
+        if !choosing, features?.silentEnabled == true || features?.scheduledEnabled == true || features?.surprisesEnabled == true {
+            GlassEffectContainer(spacing: 10) { HStack(spacing: 10) {
+                if features?.silentEnabled == true { extra("Still", silent ? "bell.slash.fill" : "bell.slash", silent) { silent.toggle() } }
+                if features?.scheduledEnabled == true { extra(time.map { $0.rhythm == .none ? ChatPlanTime.when($0.date ?? .now).localizedCapitalizedFirst : "Regelmäßig" } ?? "Planen", "calendar.badge.clock", time != nil) { planning = true } }
+                if features?.surprisesEnabled == true { extra("Überraschung", "gift.fill", false) { surprise(wish) } }
+            } }.padding(.horizontal)
+        }
+    }
+    private func extra(_ title: String, _ symbol: String, _ on: Bool, act: @escaping () -> Void) -> some View {
+        Button { Haptics.selection(); withAnimation(.smooth(duration: 0.25), act) } label: {
+            VStack(spacing: 5) { Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).contentTransition(.symbolEffect(.replace)).frame(height: 24); Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75).contentTransition(.opacity) }
+                .foregroundStyle(on ? AnyShapeStyle(look.ink) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity).padding(.horizontal, 6).frame(height: 62).contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+            .buttonStyle(.plain).glassEffect(on ? .regular.tint(look.tint).interactive() : .regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous)).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("send-" + symbol)
     }
     private var look: ChatTheme { theme.painted(color) ?? theme }
     private var words: String {
@@ -277,16 +334,18 @@ struct ChatEffectPicker: View {
             if let playing, let choice, choice.fullScreen { ChatScreenEffect(effect: choice, text: text) { self.playing = nil }.id(playing) }
             VStack(spacing: 18) {
                 ZStack { Text(paints ? "Farbe und Effekt" : "Mit Effekt senden").font(.headline); HStack { Button("Schließen", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large); Spacer() } }.padding(.horizontal)
+                extras
                 Spacer()
                 HStack { Spacer(minLength: 60); preview.modifier(ChatArrival(effect: choice, trigger: arrival, mine: true)).id(choice) }.padding(.horizontal, 22)
                 VStack(spacing: 14) {
                     Picker("Art", selection: $group) { if paints { Text("Farbe").tag(-1) }; ForEach(0..<3, id: \.self) { Text(groups[$0].0).tag($0) } }.pickerStyle(.segmented)
                     if group < 0 { colors } else { effects }
-                    Button { send(choice, color) } label: { Label(words, systemImage: "arrow.up").font(.headline).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(look.ink).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(look.tint).controlSize(.large).accessibilityIdentifier("chat-effect-send")
+                    Button { send(wish) } label: { Label(final, systemImage: choosing ? "checkmark" : time != nil ? "calendar.badge.clock" : "arrow.up").font(.headline).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(look.ink).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(look.tint).controlSize(.large).accessibilityIdentifier("chat-effect-send")
                 }.padding(18).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 34, style: .continuous)).padding(.horizontal, 12)
             }.padding(.vertical, 8)
         }
         .onAppear { if choice != nil { play() } }
+        .sheet(isPresented: $planning) { PlanTimeSheet(time: time) { value in withAnimation(.smooth(duration: 0.25)) { time = value } } }
     }
     private var effects: some View {
         ScrollView(.horizontal) {
@@ -320,6 +379,7 @@ struct ChatEffectPicker: View {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(alignment: .trailing, spacing: 4) {
             if let image = attachment?.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 190, maxHeight: 200).clipShape(BubbleShape(mine: true, tail: words.isEmpty)).modifier(ChatInk(active: choice == .ink, dust: .white)) }
+            if attachment?.kind == .audio { Label("Sprachnachricht", systemImage: "waveform").font(.subheadline.weight(.semibold)).foregroundStyle(look.ink).padding(.horizontal, 14).padding(.vertical, 11).background { BubbleShape(mine: true, tail: words.isEmpty).fill(look.gradient) } }
             if !words.isEmpty || attachment == nil { Text(words.isEmpty ? "💗" : words).lineLimit(6).foregroundStyle(look.ink).padding(.horizontal, 13).padding(.vertical, 8).modifier(ChatInk(active: choice == .ink, dust: look.ink)).background { BubbleShape(mine: true).fill(look.gradient) } }
         }
     }

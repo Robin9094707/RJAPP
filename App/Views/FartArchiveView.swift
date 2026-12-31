@@ -86,7 +86,7 @@ struct FartStudioView: View {
                 if room == .sammlung, app.studio.unsent != nil {
                     HStack(spacing: 12) {
                         Image(systemName: "exclamationmark.arrow.circlepath").font(.title3).foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 1) { Text("Noch nicht gesendet").font(.subheadline.weight(.semibold)); Text("Eine neue Aufnahme ersetzt sie.").font(.caption).foregroundStyle(.secondary) }
+                        VStack(alignment: .leading, spacing: 1) { Label("Wartet noch", systemImage: "clock").font(.subheadline.weight(.semibold)); Text("Noch nicht gesendet. Eine neue Aufnahme ersetzt sie.").font(.caption).foregroundStyle(.secondary) }
                         Spacer(minLength: 0)
                         Button("Erneut senden") { app.openFartRecorder(unsent: true) }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
                     }.padding(12).background(Color.chatTheirs, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityIdentifier("duft-unsent")

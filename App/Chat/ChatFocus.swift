@@ -13,6 +13,9 @@ struct ChatFocusView: View {
     let close: () -> Void
     @State private var shown = false
     @State private var catching = false
+    /// The question comes where the menu was, and the message stays where the eye is.
+    @State private var asking = false
+    @State private var dissolving = false
     /// The hint disappears once somebody knows how it works.
     @AppStorage("rjlove.super-learned") private var learned = 0
     @State private var recent = UserDefaults.standard.stringArray(forKey: "rjlove.chat-emoji") ?? []
@@ -31,15 +34,17 @@ struct ChatFocusView: View {
                 ChatBubbleContent(row: row, message: message, mine: mine, theme: theme, partner: partner, actions: ChatActions()).allowsHitTesting(false)
                     .frame(width: frame.width, height: frame.height).scaleEffect(scale * (shown ? 1.02 : 1), anchor: mine ? .topTrailing : .topLeading)
                     .shadow(color: .black.opacity(shown ? 0.16 : 0), radius: 18, y: 8)
-                    .offset(x: frame.minX, y: shown ? top : frame.minY - safe.top)
+                    .blur(radius: dissolving ? 14 : 0).opacity(dissolving ? 0 : 1)
+                    .offset(x: frame.minX, y: shown || dissolving ? top : frame.minY - safe.top)
                 bar.scaleEffect(shown ? 1 : 0.3, anchor: mine ? .bottomTrailing : .bottomLeading).opacity(shown ? 1 : 0)
                     .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading).padding(.horizontal, 12).offset(y: top - barHeight - 8)
-                menu.scaleEffect(shown ? 1 : 0.4, anchor: mine ? .topTrailing : .topLeading).opacity(shown && !catching ? 1 : 0)
+                panel.scaleEffect(shown ? 1 : 0.4, anchor: mine ? .topTrailing : .topLeading).opacity(shown && !catching ? 1 : 0)
                     .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading).padding(.horizontal, 14).offset(y: top + height + 12)
                 if catching { EmojiCatcher { emoji in remember(emoji); react(emoji, false); leave() }.frame(width: 1, height: 1).opacity(0.02) }
             }
         }
-        .onAppear { withAnimation(.spring(duration: 0.36, bounce: 0.24)) { shown = true } }
+        .onAppear { ChatLifted.shared.id = row.id; withAnimation(.spring(duration: 0.36, bounce: 0.24)) { shown = true } }
+        .onDisappear { if ChatLifted.shared.id == row.id, !dissolving { ChatLifted.shared.id = nil } }
     }
     private var bar: some View {
         HStack(spacing: 2) {
@@ -53,6 +58,22 @@ struct ChatFocusView: View {
             Button { withAnimation(.spring(duration: 0.3)) { catching.toggle() } } label: { Image(systemName: catching ? "xmark" : "face.smiling").font(.title3).foregroundStyle(.secondary).frame(width: 44, height: 44).background(.quaternary.opacity(0.6), in: Circle()) }.buttonStyle(.lovePress).accessibilityLabel(catching ? "Abbrechen" : "Anderes Emoji")
         }.padding(7).glassEffect(.regular, in: Capsule())
             .overlay(alignment: .top) { if ChatStore.shared.supers, learned < 3, !catching { Label("Gedrückt halten für eine Super-Reaktion", systemImage: "sparkles").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).fixedSize().offset(y: -20) } }
+    }
+    @ViewBuilder private var panel: some View { if asking { question.transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top))) } else { menu.transition(.opacity) } }
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Für beide löschen?").font(.headline)
+                Text("Bei euch beiden steht danach „Nachricht wurde gelöscht“. Inhalt und Anhänge verschwinden auch vom Server.").font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Button { dissolve() } label: { Text("Löschen").font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48).background(Color.red, in: Capsule()) }.buttonStyle(.lovePress).accessibilityIdentifier("chat-delete-yes")
+            Button { withAnimation(.spring(duration: 0.3)) { asking = false } } label: { Text("Abbrechen").font(.headline).frame(maxWidth: .infinity).frame(height: 48).background(.quaternary.opacity(0.7), in: Capsule()) }.buttonStyle(.lovePress)
+        }.padding(18).frame(width: 300).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+    }
+    private func dissolve() {
+        Haptics.impact(.medium); ChatLifted.shared.leaving[row.id] = frame.height
+        withAnimation(.easeOut(duration: 0.3)) { dissolving = true; shown = false }
+        Task { try? await Task.sleep(for: .milliseconds(300)); act(.delete); close() }
     }
     private struct Entry { let action: Action; let title: String; let symbol: String; var red = false }
     private var actions: [Entry] {
@@ -71,15 +92,15 @@ struct ChatFocusView: View {
     private var menu: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(actions, id: \.title) { entry in
-                Button { leave { act(entry.action) } } label: {
-                    HStack(spacing: 13) { Image(systemName: entry.symbol).frame(width: 24); Text(entry.title).lineLimit(1).minimumScaleFactor(0.85); Spacer(minLength: 8); if entry.red { Text(remaining).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) } }.foregroundStyle(entry.red ? Color.red : .primary).frame(height: 45).padding(.horizontal, 16).contentShape(Rectangle())
+                Button { if entry.action == .delete { Haptics.impact(.light); withAnimation(.spring(duration: 0.34, bounce: 0.16)) { asking = true } } else { leave { act(entry.action) } } } label: {
+                    HStack(spacing: 13) { Image(systemName: entry.symbol).frame(width: 24); Text(entry.title).lineLimit(1).fixedSize(); Spacer(minLength: 8); if entry.red { Text(remaining).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).fixedSize() } }.foregroundStyle(entry.red ? Color.red : .primary).frame(height: 45).padding(.horizontal, 16).contentShape(Rectangle())
                 }.buttonStyle(.lovePress)
             }
         }.padding(.vertical, 7).frame(width: 278).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
-    private var remaining: String { "noch \(max(1, Int((ChatStore.editSeconds - ChatStore.shared.now.timeIntervalSince(message.date)) / 60))) Min." }
+    private var remaining: String { "\(max(1, Int((ChatStore.editSeconds - ChatStore.shared.now.timeIntervalSince(message.date)) / 60))) Min." }
     private func remember(_ emoji: String) { var list = recent.filter { $0 != emoji }; list.insert(emoji, at: 0); UserDefaults.standard.set(Array(list.filter { !Self.taps.contains($0) }.prefix(8)), forKey: "rjlove.chat-emoji") }
-    private func leave(_ then: (() -> Void)? = nil) { withAnimation(.spring(duration: 0.26)) { shown = false; catching = false }; Task { try? await Task.sleep(for: .milliseconds(200)); close(); then?() } }
+    private func leave(_ then: (() -> Void)? = nil) { withAnimation(.spring(duration: 0.26)) { shown = false; catching = false }; Task { try? await Task.sleep(for: .milliseconds(270)); ChatLifted.shared.id = nil; close(); then?() } }
 }
 extension Array where Element: Hashable { func uniqued() -> [Element] { var seen = Set<Element>(); return filter { seen.insert($0).inserted } } }
 

@@ -24,7 +24,7 @@ struct MessengerView: View {
     @State private var lift: CGFloat = 0
     @State private var hop: CGFloat = 0
     private var tail: String { (store.rows.last?.id ?? "") + (store.typing ?? "") }
-    @MainActor private final class SeenRows { var ids: [String] = [], last: String?, tail = "", gap = 0.0, keyboard: CGFloat = 0, touched = false, closing: Task<Void, Never>?; var rescue: Task<Void, Never>? }
+    @MainActor private final class SeenRows { var ids: [String] = [], last: String?, tail = "", gap = 0.0, height: CGFloat = 0, measured: CGFloat = 0, keyboard: CGFloat = 0, touched = false, atEnd = true, closing: Task<Void, Never>?, settling: Task<Void, Never>?; var rescue: Task<Void, Never>? }
     @State private var held: Held?
     private struct Held: Identifiable { let row: ChatRow; let frame: CGRect; var id: String { row.id } }
     @State private var actions = ChatActions()
@@ -35,7 +35,6 @@ struct MessengerView: View {
     @State private var selecting: ChatMessage?
     @State private var forwarding: ChatMessage?
     @State private var sorting: ChatMessage?
-    @State private var deleting: ChatMessage?
     @State private var failed: ChatRow?
     @State private var toast: String?
     /// Only the pinned messages instead of the whole conversation.
@@ -50,9 +49,9 @@ struct MessengerView: View {
             .overlay { if model.menu { Color.black.opacity(0.08).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.28)) { model.menu = false } }.transition(.opacity).accessibilityHidden(true) } }
             .overlay { if model.hovering { ChatDropHint(tint: store.theme.tint).transition(.opacity.combined(with: .scale(scale: 0.97))) } }
             .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.horizontal, 12).padding(.bottom, 4).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
-            .safeAreaBar(edge: .bottom, spacing: 0) { ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send).offset(y: min(0, hop)) }  // never behind a taller keyboard, not even for a moment
+            .safeAreaBar(edge: .bottom, spacing: 0) { VStack(alignment: .trailing, spacing: 0) { PlanChip(theme: store.theme) { focused = false; app.open(.plans) }.padding(.trailing, 14); ChatComposer(model: model, text: $text, focused: $focused, theme: store.theme, partner: partner, send: send) }.offset(y: min(0, hop)) }  // never behind a taller keyboard, not even for a moment
             .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; app.open(.partner) }.frame(maxWidth: .infinity).overlay(alignment: .topLeading) { ChatStatusButton { focused = false; app.open(.status) }.padding(.leading, 20).offset(y: 56) }.overlay(alignment: .topTrailing) { ChatStatsButton { focused = false }.padding(.trailing, 20).offset(y: 56) }; ChatOfflineLine(online: store.online || store.legacy); ChatCalmLine { model.urgent = true; Task { try? await Task.sleep(for: .milliseconds(450)); focused = true } }; AvatarSuggestionCard(compact: true); pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
-            .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "") { store.effect = nil }.id(effect.id) } }
+            .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "", quiet: store.message(effect.id)?.payload.silent == true) { store.effect = nil }.id(effect.id) } }
             .overlay { if let burst = store.burst { ChatSuperEffect(emoji: burst.emoji, caption: burst.caption) { store.burstEnded() }.id(burst.key) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
     }
@@ -79,7 +78,6 @@ struct MessengerView: View {
             .onChange(of: store.pinned.isEmpty) { _, none in if none, onlyPinned { showPinned(false) } }
             .onChange(of: app.stackVersion) { _, _ in viewing = nil; document = nil; info = nil; selecting = nil; forwarding = nil; sorting = nil; model.sheet = nil; model.menu = false; chosen = nil }
             .fullScreenCover(item: $held) { held in ChatFocusView(row: held.row, frame: held.frame, mine: held.row.message?.ownerID == store.me, theme: store.theme, partner: partner, act: { perform($0, held.row.message!) }, react: { store.react(held.row.message!, $0, big: $1) }, close: { quietly { self.held = nil } }).presentationBackground(.clear) }
-            .alert("Für beide löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { message in Button("Löschen", role: .destructive) { Task { _ = await store.delete(message) } }; Button("Abbrechen", role: .cancel) {} } message: { _ in Text("Bei euch beiden steht danach „Nachricht wurde gelöscht“. Inhalt und Anhänge verschwinden auch vom Server.") }
             .confirmationDialog("Nachricht nicht gesendet", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } }), titleVisibility: .visible, presenting: failed) { row in Button("Erneut senden") { ChatSender.shared.retry(row.id) }; Button("Nicht senden und löschen", role: .destructive) { ChatSender.shared.discard(row.id) } } message: { Text($0.outgoing?.failure ?? "Die Nachricht wartet auf eine Verbindung und wird dann von selbst gesendet.") }
             .alert("Das hat nicht geklappt", isPresented: Binding(get: { store.error != nil || model.note != nil }, set: { if !$0 { store.error = nil; model.note = nil } })) { Button("OK", role: .cancel) {} } message: { Text(store.error ?? model.note ?? "") }
     }
@@ -128,15 +126,21 @@ struct MessengerView: View {
         }
         // At the bottom the list jumps up by the height of what is new. It starts where it was and glides there instead.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { old, new in
-            let grown = new - old, fresh = seen.tail != tail; seen.tail = tail
+            seen.height = new; let grown = new - old, fresh = seen.tail != tail; seen.tail = tail
             guard settled, atBottom, fresh, grown > 1, grown < 900 else { return }
             quietly { lift += grown }; withAnimation(.smooth(duration: 0.3)) { lift = 0 }
         }
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in seen.ids = ids; if let last = ids.last { seen.last = last }; guardRows() }
         .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.bottom } action: { _, _ in guardRows() }
         // How far the end of the conversation hangs above the input field. Zero is right, more is a hole.
-        .onScrollGeometryChange(for: Double.self) { $0.contentSize.height > $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom ? $0.visibleRect.maxY - $0.contentInsets.bottom - $0.contentSize.height : 0 } action: { _, value in seen.gap = value; closeGap() }
-        .onScrollPhaseChange { _, phase in seen.touched = phase == .interacting || phase == .tracking || phase == .decelerating; if phase == .idle { closeGap() } }
+        .onScrollGeometryChange(for: Double.self) { $0.contentSize.height > $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom ? $0.visibleRect.maxY - $0.contentInsets.bottom - $0.contentSize.height : 0 } action: { _, value in
+            // Moved away without anything having grown: a scroll, so the end is left on purpose.
+            if value > -3 { seen.atEnd = true } else if seen.touched || (value < seen.gap && seen.height == seen.measured) { seen.atEnd = false }
+            seen.measured = seen.height; seen.gap = value; closeGap(); settleEnd()
+        }
+        // A line that appears under the header, such as „Hat Ruhe“, must not push the last message behind the input field.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { old, new in keepEnd(new - old) }
+        .onScrollPhaseChange { _, phase in seen.touched = phase == .interacting || phase == .tracking || phase == .decelerating; if phase == .idle { closeGap(); settleEnd() } }
         .id(listVersion)
         .scrollPosition($position).defaultScrollAnchor(.bottom).defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively).scrollEdgeEffectStyle(.soft, for: .all)
@@ -183,6 +187,8 @@ struct MessengerView: View {
         try? await Task.sleep(for: .seconds(1.6))
         switch show {
         case "hold": if let row = store.rows.last(where: { $0.id == "c17" }) { actions.hold(row, CGRect(x: 148, y: 700, width: 238, height: 38)) }
+        case "send", "send-time": text = "Ich freu mich auf dich"; NotificationCenter.default.post(name: .init("rj-preview-paint"), object: nil)
+        case "surprise": model.surprise = .init(words: "Ich denk an dich, mein Schatz, ich liebe dich")
         case "keyboard": for _ in 0..<2 { focused = true; try? await Task.sleep(for: .seconds(1.5)); focused = false; try? await Task.sleep(for: .seconds(1.3)) }
         case "gap", "switch":
             text = ""; var lines: [String] = []
@@ -284,6 +290,22 @@ struct MessengerView: View {
     }
     /// Keyboard, menu and a new message can change the height in the same moment; the list then sometimes stops too high.
     /// Whatever hole is left once everything stands still closes softly.
+    /// A picture is first measured too small, so the list stops short of its end. Whoever was at the end gets there, gently;
+    /// only an own finger or a jump to another message leaves the end.
+    private func settleEnd() {
+        guard settled, seen.atEnd, seen.gap < -3 else { seen.settling?.cancel(); seen.settling = nil; return }
+        guard seen.settling == nil else { return }
+        seen.settling = Task {
+            defer { seen.settling = nil }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, seen.atEnd, seen.gap < -3, !seen.touched else { return }
+            withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) }
+        }
+    }
+    private func keepEnd(_ step: CGFloat) {
+        guard settled, atBottom, !seen.touched, step > 0.5, step < 200, abs(seen.gap) < 3 || abs(seen.gap + step) < 3 else { return }
+        quietly { position.scrollTo(edge: .bottom) }
+    }
     private func closeGap() {
         guard seen.gap > 2 else { seen.closing?.cancel(); seen.closing = nil; return }
         #if DEBUG
@@ -313,7 +335,7 @@ struct MessengerView: View {
         Task {
             guard await store.bring(id) else { say("Nachricht ist nicht mehr da"); return }
             try? await Task.sleep(for: .milliseconds(60))
-            withAnimation(.spring(duration: 0.5)) { position.scrollTo(id: id, anchor: .center) }
+            seen.atEnd = false; withAnimation(.spring(duration: 0.5)) { position.scrollTo(id: id, anchor: .center) }
             try? await Task.sleep(for: .milliseconds(250)); withAnimation { highlighted = id }
             try? await Task.sleep(for: .seconds(1.4)); withAnimation(.easeOut(duration: 0.6)) { if highlighted == id { highlighted = nil } }
         }
@@ -342,7 +364,9 @@ struct MessengerView: View {
         case .copy: UIPasteboard.general.string = message.payload.words.isEmpty ? message.payload.transcript ?? "" : message.payload.words; say("Kopiert")
         case .select: selecting = message
         case .edit: model.reply = nil; model.editing = message; text = message.payload.words; focused = true
-        case .delete: deleting = message
+        case .delete:
+            // Asked already, right below the lifted message. Its place stays empty until the server has answered.
+            Task { _ = await store.delete(message); withAnimation(.easeInOut(duration: 0.25)) { ChatLifted.shared.id = nil }; ChatLifted.shared.leaving[message.id] = nil }
         case .forward: forwarding = message
         case .pin: Task { await store.pin(message, message.pinnedAt == nil) }
         case .topic: sorting = message
@@ -357,16 +381,21 @@ struct MessengerView: View {
             Task { if words == message.payload.words { model.editing = nil; text = "" } else if await store.edit(message, text: words) { model.editing = nil; text = "" } }
             return
         }
-        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.color = store.colors ? model.color : nil; payload.notificationPriority = model.urgent ? "urgent" : nil
+        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.color = store.colors ? model.color : nil; payload.silent = model.silent ? true : nil; payload.notificationPriority = model.urgent && !model.silent ? "urgent" : nil
+        let time = model.time
         let drafts = model.drafts, compact = model.compact
         if store.legacy, !drafts.isEmpty { model.note = "Anhänge brauchen das neue Server-Update 13.0.0."; return }
         text = ""; withAnimation(.spring(duration: 0.3)) { model.clear() }
         if onlyPinned { showPinned(false) }
         if closeKeyboardAfterSend { focused = false }
         Haptics.impact(.light)
-        guard compact else { store.send(payload, drafts: drafts); return }
+        func hand(_ payload: ChatPayload, _ drafts: [ChatDraft]) {
+            guard let time else { store.send(payload, drafts: drafts); return }
+            if store.plan(payload, drafts: drafts, at: time) { say(time.rhythm == .none ? "Geplant für " + ChatPlanTime.when(time.date ?? .now) : "Regelmäßig geplant") }
+        }
+        guard compact else { hand(payload, drafts); return }
         model.preparing += 1
-        Task { var smaller: [ChatDraft] = []; for draft in drafts { smaller.append(await draft.compacted()) }; model.preparing -= 1; store.send(payload, drafts: smaller) }
+        Task { var smaller: [ChatDraft] = []; for draft in drafts { smaller.append(await draft.compacted()) }; model.preparing -= 1; hand(payload, smaller) }
     }
 }
 private struct ChatRevealShift: ViewModifier { func body(content: Content) -> some View { content.offset(x: ChatReveal.shared.offset) } }
@@ -406,6 +435,7 @@ private struct ChatSheets: ViewModifier {
                 case .look: NavigationStack { ChatLookView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { model.sheet = nil } } } }
                 }
             }
+            .sheet(item: $model.surprise) { wish in SurpriseEditor(words: wish.words, tint: wish.color, moment: wish.moment) { words in if !wish.words.isEmpty { UserDefaults.standard.set("", forKey: "rjlove.chat-draft") }; done(words) } }
             .fullScreenCover(item: $viewing) { item in ChatViewer(items: pictures.contains(item) ? pictures : [item], selection: item.id) }
             .sheet(item: $document) { ChatDocumentView(url: $0.url).ignoresSafeArea() }
             .sheet(item: $info) { ChatInfoSheet(message: $0, partner: partner) }

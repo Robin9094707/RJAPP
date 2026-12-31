@@ -98,6 +98,10 @@ final class NearbyService:NSObject,NISessionDelegate {
         permitCamera=await AVCaptureDevice.requestAccess(for:.video)
     }
     func start(api:APIClient) async {
+        #if targetEnvironment(simulator)
+        // With two simulators NearbyInteraction itself stops the app (NIServerConnection, iOS 27.3). iPhones are not affected.
+        message="Im Simulator nicht verfügbar.";return
+        #endif
         guard supported else{message="Dieses iPhone unterstützt keine präzise UWB-Messung.";return}
         guard !running,UIApplication.shared.applicationState == .active else{return}
         automaticBlocked=false;preparingBackground=false

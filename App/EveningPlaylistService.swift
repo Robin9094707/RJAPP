@@ -31,6 +31,7 @@ struct EveningTrack:Identifiable {
     var error:String?
     private var api:APIClient?
     private var nextLoad=0
+    private var told:String?
     private var generation=UUID()
     private var fillTask:Task<Void,Never>?
     private var sleepTask:Task<Void,Never>?
@@ -120,6 +121,7 @@ struct EveningTrack:Identifiable {
         guard let queue=player else{return}
         let time=queue.currentTime().seconds,d=queue.currentItem?.duration.seconds ?? 0
         elapsed=time.isFinite ? max(0,time):0;duration=d.isFinite ? max(0,d):0
+        if let current,!current.isVideo,duration>0,elapsed>=min(1,duration*0.4),told != current.id {told=current.id;FartEars.heard(current.id)}
         if let sleepUntil,sleepUntil<=Date.now{pause();setSleep(minutes:0)}
         updateNowPlaying()
     }

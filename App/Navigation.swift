@@ -7,6 +7,9 @@ enum AppPlace: Hashable {
     case shared(ChatDetailsView.Tab)
     case facts
     case compare
+    case plans
+    case surprises
+    case serverStorage
 }
 
 extension AppState {
@@ -73,6 +76,8 @@ extension AppState {
 }
 
 @MainActor enum StackTrim {
+    /// How many pages lie on each other, including those opened by links inside a page.
+    static var depth: Int { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first.flatMap(find)?.viewControllers.count ?? 0 }
     static func trim(to count: Int) {
         let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
         guard let stack = root.flatMap(find), stack.viewControllers.count > count else { return }
@@ -94,6 +99,9 @@ struct AppPlaceView: View {
         case .shared(let tab): ChatDetailsView(start: tab)
         case .facts: PartnerFactsView()
         case .compare: SurroundingsPage()
+        case .plans: PlansPage()
+        case .surprises: SurprisesPage()
+        case .serverStorage: ServerStoragePage()
         }
     }
 }
@@ -135,6 +143,7 @@ struct MainView: View {
         .animation(LoveMotion.gentle, value: miniPlayer)
         .tint(LovePalette.pink)
         .onChange(of: cinema.mediaID) { _, _ in cinema.miniPlayerHidden = false }
+        .overlay { SurpriseOverlay() }
         .overlay(alignment: .top) { TVConnectionBanner() }
         .overlay(alignment: .top) { WalkieNowPlayingPill() }
         #if DEBUG

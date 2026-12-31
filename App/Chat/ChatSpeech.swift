@@ -33,11 +33,12 @@ struct SpeechSettingsView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "waveform.badge.mic").font(.system(size: 40)).foregroundStyle(LovePalette.pink)
                     Text("Aus Stimme wird Text").font(.title2.bold())
-                    Text("Sprachnachrichten bekommen ihren Text darunter, und im Chat könnt ihr diktieren. Ein Schlüssel reicht für euch beide.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text("Tippe im Chat auf das kleine A neben einer Sprachnachricht, dann steht ihr Text darunter. Diktieren könnt ihr auch.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity).padding(.vertical, 8)
             }
             Section { Toggle("Ganz leicht tippen beim Aufnehmen", isOn: $haptic).tint(.green).accessibilityIdentifier("voice-haptic") } header: { Text("Mikrofon-Knopf") } footer: { Text("Du spürst sofort, dass die Aufnahme beginnt. Unabhängig vom Schalter „Vibration“.") }
             Section { Toggle("Auch über Text hinweg abspielen", isOn: $skipText).tint(.green).accessibilityIdentifier("voice-skip-text") } header: { Text("Nacheinander abspielen") } footer: { Text("Direkt aufeinanderfolgende Sprachnachrichten laufen immer von selbst weiter. Eingeschaltet auch dann, wenn bis zu fünf Textnachrichten dazwischenstehen. Gilt nur für dich.") }
+            LocalSpeechSection(keyReady: status?.ready == true, supported: app.features?.localTranscriptEnabled == true)
             if app.features?.speechEnabled != true { Section { Label("Dafür braucht euer Server die Version 12.1.0.", systemImage: "server.rack") } }
             else {
                 Section {
@@ -47,9 +48,9 @@ struct SpeechSettingsView: View {
                     if status?.ownKey == true { Button("Schlüssel entfernen", role: .destructive) { removing = true }.disabled(busy) }
                 } header: { Text("OpenAI") } footer: { Text("Der Schlüssel liegt nur auf eurem Server. Keine App bekommt ihn zurück. Du erstellst ihn auf platform.openai.com unter „API keys“; OpenAI rechnet die Nutzung über dieses Konto ab.") }
                 if status?.ready == true {
-                    Section { Toggle("Neue Sprachnachrichten automatisch", isOn: Binding(get: { status?.automatic ?? true }, set: { status?.automatic = $0; save(["automatic": $0]) })).disabled(busy) } footer: { Text("Gilt für euch beide. Aus: Ihr tippt bei einer Sprachnachricht auf „In Text umwandeln“.") }
+                    Section { Toggle("Neue Sprachnachrichten automatisch", isOn: Binding(get: { status?.automatic ?? false }, set: { status?.automatic = $0; save(["automatic": $0]) })).disabled(busy) } footer: { Text("Gilt für euch beide und läuft über OpenAI. Aus: Umgewandelt wird erst, wenn jemand auf das kleine A neben der Aufnahme tippt.") }
                 }
-                Section { Text("Zum Umwandeln schickt euer Server die Aufnahme an OpenAI. Ohne Schlüssel verlässt keine Aufnahme euren Server.").font(.footnote).foregroundStyle(.secondary) }
+                Section { Text("Nur über OpenAI schickt euer Server die Aufnahme weiter. Mit „Auf diesem iPhone“ oder ohne Schlüssel verlässt keine Aufnahme euren Server. Das Diktieren im Textfeld nutzt denselben Weg, den du oben gewählt hast.").font(.footnote).foregroundStyle(.secondary) }
             }
         }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Sprachnachrichten & Text").navigationBarTitleDisplayMode(.inline)
             .task { if app.features?.speechEnabled == true { do { status = try await app.api.speech() } catch { self.error = error.localizedDescription } } }
@@ -64,22 +65,4 @@ struct SpeechSettingsView: View {
             catch { self.error = error.localizedDescription; status = (try? await app.api.speech()) ?? status }
         }
     }
-}
-
-/// Below a voice message: its words, or the button that asks for them.
-struct ChatTranscript: View {
-    let message: ChatMessage
-    let ink: Color
-    @Environment(AppState.self) private var app
-    @State private var busy = false
-    @State private var whole = false
-    var body: some View {
-        if let words = message.payload.transcript, !words.isEmpty {
-            Text(words).font(.subheadline).foregroundStyle(ink.opacity(0.92)).lineLimit(whole ? nil : 6).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 236, alignment: .leading).padding(.top, 5)
-                .contentShape(Rectangle()).onTapGesture { withAnimation(.smooth(duration: 0.25)) { whole.toggle() } }.accessibilityLabel("Text der Sprachnachricht: " + words)
-        } else if app.features?.speechReady == true, message.seq > 0 {
-            Button { convert() } label: { HStack(spacing: 5) { if busy { ProgressView().controlSize(.mini).tint(ink) } else { Image(systemName: "text.quote") }; Text(busy ? "Wird umgewandelt …" : "In Text umwandeln") }.font(.caption.weight(.medium)).foregroundStyle(ink.opacity(0.75)) }.buttonStyle(.plain).disabled(busy).padding(.top, 4)
-        }
-    }
-    private func convert() { busy = true; Task { await ChatStore.shared.transcribe(message); busy = false } }
 }

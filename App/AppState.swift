@@ -342,20 +342,56 @@ final class AppState {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    @discardableResult
     /// Most syncs bring nothing new. Writing the same values again would redraw every open page for nothing.
     private func keep<Value: Equatable>(_ path: ReferenceWritableKeyPath<AppState, Value>, _ value: Value) { if self[keyPath: path] != value { self[keyPath: path] = value } }
+    /// What the waiting chat request brought. Only the values that changed are touched, so nothing else is drawn again.
+    func adopt(_ live: ChatLiveParts, first: Bool) {
+        guard phase == .authenticated else { return }
+        if let people = live.people {
+            keep(\.me, people.me)
+            // Position, battery and the rest come in their own part.
+            keep(\.partners, people.partners.map { person in var person = person; if person.presence == nil { person.presence = partners.first { $0.id == person.id }?.presence }; return person })
+            if features?.avatarEnabled == true { AvatarStore.shared.adopt(me: people.me, partner: people.partners.first, api: api) }
+        }
+        if let presence = live.presence, !partners.isEmpty, partners[0].presence != presence { partners[0].presence = presence }
+        if let mine = live.mine { keep(\.myStatus, mine) }
+        if let value = live.activity { keep(\.activity, value.activity); keep(\.lastOpened, value.lastOpened) }
+        if let value = live.storage { keep(\.storageByUser, value) }
+        if live.people != nil || live.presence != nil { updateWidgetSnapshot() }
+        // Whether these are new or only unknown yet: right after a full comparison nothing has to be loaded again.
+        if first, lastSync.map({ Date.now.timeIntervalSince($0) < 3 }) ?? true { return }
+        if live.farts != nil { Task { await refreshFarts() } }
+        if live.rest != nil { if isSyncing { syncAgain = true } else { Task { await syncNow(showErrors: false) } } }
+    }
+    func lineBroke() { for id in activity.keys where activity[id]?.online != nil { activity[id]?.online = nil } }
+    /// Newer states of recordings that came along with their card in the chat.
+    func adopt(clips: [FartClip]) {
+        for clip in clips { if let index = farts.firstIndex(where: { $0.id == clip.id }), farts[index] != clip, (clip.revision ?? 0) >= (farts[index].revision ?? 0) { farts[index] = clip } }
+    }
+    private func refreshFarts() async {
+        if fartArchiveVisible { await loadFartArchive(); return }
+        let revision = sessionRevision
+        guard let page = try? await api.newestFarts(), revision == sessionRevision else { return }
+        let known = Set(page.map(\.id)), oldest = page.last?.createdAt ?? ""
+        keep(\.farts, page + farts.filter { !known.contains($0.id) && !page.isEmpty && $0.createdAt < oldest })
+    }
+    /// Something changed while a comparison was already running: it may have missed it, so one more follows.
+    @ObservationIgnored private var syncAgain = false
+    @discardableResult
     func syncNow(showErrors: Bool = true) async -> Bool {
         guard phase == .authenticated, !isSyncing else { return false }
         isSyncing = true
         let revision = sessionRevision
         let syncAPI = api.sessionCopy()
-        defer { isSyncing = false }
+        syncAgain = false
+        defer { isSyncing = false; if syncAgain { syncAgain = false; Task { await syncNow(showErrors: false) } } }
         do {
             try await syncAPI.checkCompatibility()
             let snapshot = try await syncAPI.bootstrap()
             guard revision == sessionRevision else { return false }
             keep(\.me, snapshot.me)
+            // First of all: the settings backup must know what this server can keep.
+            keep(\.features, snapshot.features)
             acceptQuickCaptureRequest()
             CinemaCoordinator.shared.configure(app:self)
             await SettingsBackup.shared.sync(app:self)
@@ -365,7 +401,7 @@ final class AppState {
             keep(\.partners, snapshot.partners)
             if snapshot.features.avatarEnabled == true { AvatarStore.shared.adopt(me: snapshot.me, partner: snapshot.partners.first, api: api) }
             Task{await refreshNearbySearch()}
-            keep(\.activity, snapshot.activity ?? [:])
+            keep(\.activity, snapshot.activity ?? [:]); FartEars.app = self; FartEars.tell()
             keep(\.myStatus, snapshot.myPresence)
             if let preferences = snapshot.preferences { applyPreferences(preferences) }
             let snapshotIDs=Set(snapshot.records.map(\.id));let deleted=Set(snapshot.deletedRecordIDs ?? [])
@@ -385,7 +421,6 @@ final class AppState {
             keep(\.thoughtHistory, snapshot.thoughtHistory ?? [])
             keep(\.lastOpened, snapshot.lastOpened ?? [:])
             keep(\.openedRecords, snapshot.openedRecords ?? [])
-            keep(\.features, snapshot.features)
             LoveNotesService.adopt(address: snapshot.features.widgetURL, base: profile?.baseURL)
             Task { await LoveNotesService.shared.refresh(app: self) }
             if let question = snapshot.dailyQuestion { dailyQuestion = question }
@@ -929,8 +964,13 @@ final class AppState {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 12_000_000_000)
-                guard !Task.isCancelled else { return }
+                // The waiting chat request brings changes by itself. As long as it stands, this is only the safety net.
+                for step in 0..<5 {
+                    try? await Task.sleep(for: .seconds(step == 0 ? 12 : 6))
+                    guard !Task.isCancelled else { return }
+                    if !ChatStore.shared.lineStands { break }
+                    if step == 3 { break }
+                }
                 await self?.syncNow(showErrors: false)
             }
         }
@@ -1239,6 +1279,9 @@ extension AppState {
             if argument.hasPrefix("--setting="), let page = SettingsPage(rawValue: value) { open(.setting(page)) }
             if argument.hasPrefix("--shared"), let tab = ChatDetailsView.Tab.allCases.first(where: { $0.key == value }) { open(.shared(tab)) }
             if argument == "--facts" { open(.facts) }
+            if argument == "--plans" { open(.plans) }
+            if argument == "--surprises" { open(.surprises) }
+            if argument == "--server-storage" { open(.serverStorage) }
             if argument == "--compare" { open(.compare) }
             if argument == "--invite" { showingInvite = true }
             if argument.hasPrefix("--search") { showingSearch = true }

@@ -7,7 +7,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps.
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server132`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server133`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -47,3 +47,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Der Chat bleibt auch im Hintergrund „sichtbar“ (`isVisible`). Was jemand wirklich sehen soll, zusätzlich an `applicationState == .active` knüpfen.
 - Super-Reaktionen warten auf dem Server (`chat_super`), bis der Chat wirklich frei ist; liegt ein Blatt oder eine Seite darüber, spielt `playSupers` erst danach. Spitznamen (`nicknames`) gelten nur für den Betrachter: Namen in Antworten, Mitteilungen und Widgets immer über `name_for` holen.
 - Die Uhr von `AVAudioRecorder` läuft weiter, auch wenn der Ton abgeschaltet wurde. Aufnahmen immer an der Datei prüfen (`afinfo`). Neue Aufnahmearten gehören in `AudioSessionGate.recording`, sonst schaltet ein anderer Teil ihnen das Mikrofon ab.
+- Einstellungen erst abgleichen, wenn die Fähigkeiten des Servers bekannt sind (`features`). Sonst gelten neuere Einstellungen als gelöscht und verschwinden auch auf dem Server.
+- Live-Teile (`live` in `GET /v1/chat`): neue Dinge im Chat oder Chatprofil dort eintragen statt eigene Abfragen zu bauen. Ändert sich ein Original, die Karte mit `happenings.refresh` erneuern.
+- `NearbyInteraction` stürzt ab, wenn zwei Simulatoren gleichzeitig laufen; die Nahsuche ist im Simulator deshalb aus.
+- Die Fokus-Abfrage von iOS macht die App nicht inaktiv. Was ungestört spielen soll, zusätzlich an `FocusService.shared.asking` knüpfen.
+- Bilder misst die Chatliste zuerst zu klein. Wer am Ende war, wird durch `settleEnd` nachgeführt; nicht noch einen zweiten Mechanismus dafür bauen.

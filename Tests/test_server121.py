@@ -52,7 +52,7 @@ class Server121Tests(unittest.TestCase):
         self.call('/v1/speech', 0, 'POST', {'api_key': KEY})
         for who in (0, 1):
             status = self.call('/v1/speech', who)
-            self.assertTrue(status['ready'] and status['automatic']); self.assertEqual(status['hint'], KEY[-4:])
+            self.assertTrue(status['ready']); self.assertFalse(status['automatic']); self.assertEqual(status['hint'], KEY[-4:])
             self.assertNotIn(KEY, json.dumps(status)); boot = self.call('/v1/bootstrap', who)
             self.assertTrue(boot['features']['speech_ready']); self.assertNotIn(KEY, json.dumps(boot))
         self.assertEqual(self.app.speech.file.stat().st_mode & 0o777, 0o600)
@@ -74,7 +74,7 @@ class Server121Tests(unittest.TestCase):
         self.assertEqual(self.app.speech.key(), KEY)
 
     def test_voice_messages_get_their_words_for_both(self):
-        self.call('/v1/speech', 0, 'POST', {'api_key': KEY})
+        self.call('/v1/speech', 0, 'POST', {'api_key': KEY, 'automatic': True})
         sent = self.voice()
         words = self.until(lambda: self.message(sent['id'], 1)['payload'].get('transcript'))
         self.assertEqual(words, 'Ich hab dich lieb')

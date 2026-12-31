@@ -16,8 +16,9 @@ struct ChatPage: Decodable {
     var pinned: [String]?
     var state: String?
     var unread: Int?
+    var offline: PresencePayload.Offline?
     enum CodingKeys: String, CodingKey {
-        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread
+        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline
         case hasOlder = "has_older", hasNewer = "has_newer", serverTime = "server_time"
     }
 }
@@ -211,7 +212,7 @@ struct ChatRow: Identifiable, Equatable {
     private func absorb(_ page: ChatPage, position: Bool = true) {
         if let date = ChatClock.date(page.serverTime) { clockOffset = date.timeIntervalSinceNow }
         for message in page.replies ?? [] { quoted[message.id] = message }
-        take(page.events)
+        take(page.events); app?.partnerOffline(page.offline)
         if position { seq = page.seq; state = page.state ?? "" }
         let look = page.theme ?? ChatTheme()
         if look != theme { withAnimation(.easeInOut(duration: 0.6)) { theme = look } }
@@ -287,6 +288,9 @@ struct ChatRow: Identifiable, Equatable {
     }
     func seenNewest() { if arrivals != 0, !hasNewer { arrivals = 0 } }
 
+    /// Offline or back again can also arrive with a normal sync; the line under the last message follows.
+    func partnerReachabilityChanged() { rebuild() }
+
     // MARK: Rows
 
     private func rebuild() {
@@ -321,7 +325,7 @@ struct ChatRow: Identifiable, Equatable {
             let ends = after.map { $0.ownerID != message.ownerID || $0.date.timeIntervalSince(message.date) > 120 || !Calendar.current.isDate($0.date, inSameDayAs: message.date) || between(message.date, $0.date) } ?? true
             var row = ChatRow(id: shownAs[message.id] ?? message.id, kind: .message, message: message, first: pause || interrupted || before?.ownerID != message.ownerID || gap > 120, last: ends, outgoing: outgoing)
             if message.id == lastRead, let read = message.readAt.flatMap(ChatClock.date) { row.status = "Gelesen " + Self.when(read) }
-            else if message.id == lastMine?.id { row.status = message.deliveredAt != nil ? "Zugestellt" : "Gesendet" }
+            else if message.id == lastMine?.id { row.status = message.deliveredAt != nil ? "Zugestellt" : app?.partner?.presence?.offline != nil ? "Eingereiht · wartet auf \(app?.partner?.displayName ?? "Schatzi")" : "Gesendet" }
             result.append(row); shown = message.date
         }
         if !hasNewer { place(before: nil) }

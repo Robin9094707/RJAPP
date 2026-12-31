@@ -7,7 +7,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps.
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server130`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server131`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -40,5 +40,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Neue Effekte in `ChatEffect.fresh` (App) und `EFFECTS` (Server) eintragen; ältere Server lehnen unbekannte Effekte ab.
 - Neue gesicherte Einstellungen gehören in `BACKUP_KEYS` (Server) und in `newestKeys` (`SettingsBackup.swift`, an eine neue Serverfunktion gebunden), sonst lehnen ältere Server die Sicherung ab.
 - `ForEach($liste)` mit Schaltern stürzt ab, wenn ein Eintrag verschwindet oder die Liste neu geladen wird. Stattdessen `ForEach(liste)` und `$liste.element(eintrag)` (`DesignSystem.swift`).
+- „Offline“ (`LifeSigns` im Server) braucht immer einen Beleg: unbestätigte Nachricht oder unbeantwortete leise Fragen. Reines Schweigen ist bei iOS normal und darf nie als offline gelten.
+- Bildschirmzeit läuft über `com.apple.developer.family-controls.app-and-website-usage` (ohne Antrag, nur EU, ab iOS 26.4). Das alte `family-controls` darf nicht in die Rechte: dafür müsste Apple zustimmen, sonst scheitert das Signieren.
+- Neue Bonjour-Typen in `NetworkScan` müssen auch in `NSBonjourServices` stehen, sonst findet iOS nichts.
 - Eine leere `Group` erscheint nie, ihr `.task` läuft also nicht. Zum Nachladen einen `VStack` nehmen.
 - Der Chat bleibt auch im Hintergrund „sichtbar“ (`isVisible`). Was jemand wirklich sehen soll, zusätzlich an `applicationState == .active` knüpfen.

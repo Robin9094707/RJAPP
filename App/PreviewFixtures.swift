@@ -26,9 +26,18 @@ import UIKit
     static func enrich(_ p: inout PresencePayload) {
         p.batteryLevel=17;p.lowPowerMode=true;p.focused=true;p.networkType="cellular";p.networkDetail="5G";p.motion="Auto";p.speed=14
         p.locationSharing=true;p.latitude=51.2277;p.longitude=6.7735;p.horizontalAccuracy=12;p.locationTimestamp=Date.now.addingTimeInterval(-20).rjISO8601
-        p.radioPauseUntil=Date.now.addingTimeInterval(5400).rjISO8601;p.radioPauseMessage="Bin kurz im Kino 🍿";p.appVersion="13.0.3";p.deviceName="iPhone"
+        p.radioPauseUntil=Date.now.addingTimeInterval(5400).rjISO8601;p.radioPauseMessage="Bin kurz im Kino 🍿";p.appVersion="13.1.0";p.deviceName="iPhone"
         var permissions=PhonePermissions();permissions.outputVolume=0.35;permissions.focusAllowed=true;p.permissions=permissions
         p.audio=AudioPresence(kind:"airpods_pro",name:"AirPods Pro",playing:true,volume:0.55,limit:0.4,limitOn:true);p.music=MusicPresence(title:"Unser Lied",artist:"Die Lieblingsband",source:"Apple Music")
+    }
+    static func surroundings() {
+        func screen(_ hours: [Double]) -> SurroundingsReport.Screen { .init(days: zip(SurroundingsReport.Screen.week(), hours).map { .init(day: $0.0.key, seconds: Int($0.1 * 3600)) }, updatedAt: Date.now.addingTimeInterval(-240).rjISO8601) }
+        func at(_ minutes: Double) -> String { Date.now.addingTimeInterval(-minutes * 60).rjISO8601 }
+        let theirs = SurroundingsReport(
+            bluetooth: .init(devices: [.init(name: "AirPods Pro", kind: "headphones", connected: true), .init(name: "Apple Watch", kind: "watch", strength: -48), .init(name: "Soundbar", kind: "speaker", strength: -63), .init(name: "Fernseher", kind: "tv", strength: -76), .init(name: "Zahnbürste", kind: "health", strength: -84), .init(name: "LED-Streifen", kind: "light", strength: -91)], unnamed: 9, updatedAt: at(34)),
+            network: .init(wifi: "Sternennetz", type: "wifi", devices: [.init(name: "Drucker im Flur", kind: "printer", detail: "Drucken, Weboberfläche"), .init(name: "Hue Bridge", kind: "light", detail: "HomeKit, Hue"), .init(name: "Küche", kind: "speaker", detail: "AirPlay, AirPlay-Ton"), .init(name: "Wohnzimmer", kind: "tv", detail: "AirPlay, Apple-Gerät")], updatedAt: at(4)), screen: screen([4.2, 5.1, 3.6, 4.9, 6.2, 5.7, 3.35]))
+        let mine = SurroundingsReport(bluetooth: .init(devices: [.init(name: "Tastatur", kind: "keyboard", connected: true)], unnamed: 3, updatedAt: at(1)), network: .init(wifi: "Mondlicht", type: "wifi", devices: [.init(name: "Büro", kind: "computer", detail: "Dateifreigabe")], updatedAt: at(1)), screen: screen([3.1, 4.4, 5.0, 2.8, 4.1, 6.5, 2.6]))
+        SurroundingsService.shared.pretend(.init(mine: mine, partner: theirs), sharing: Set(SurroundingsPart.allCases))
     }
     /// Invented ways through a big city, measured by nobody.
     static func journey(owner: String) -> Journey {

@@ -69,6 +69,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        if userInfo["rj_event_kind"] as? String == "heartbeat" {
+            let completion = BackgroundPushCompletion(completionHandler), link = userInfo["rj_alive"] as? String
+            Task { @MainActor in await Heartbeat.answer(link); completion.finish(.noData) }
+            return
+        }
+        if userInfo["rj_event_kind"] as? String == "surroundings_refresh" {
+            Task { @MainActor in
+                let completion = BackgroundPushCompletion(completionHandler)
+                let limit = Task { @MainActor in try? await Task.sleep(for: .seconds(24)); if !Task.isCancelled { completion.finish(.newData) } }
+                DeviceStatusService.shared.start()
+                await SurroundingsService.shared.answer()
+                limit.cancel(); completion.finish(.newData)
+            }
+            return
+        }
         if userInfo["rj_event_kind"] as? String == "profile_refresh" {
             Task { @MainActor in
                 let completion = BackgroundPushCompletion(completionHandler)

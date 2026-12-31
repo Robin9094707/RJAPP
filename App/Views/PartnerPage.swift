@@ -13,6 +13,7 @@ struct PartnerPage: View {
                 PushNotice(); PartnerNotice()
                 PartnerPlace()
                 PartnerPhone()
+                CompareTeaser()
                 PartnerShared()
                 PartnerPlaces()
             }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 30).frame(maxWidth: 720).frame(maxWidth: .infinity)
@@ -30,7 +31,7 @@ private struct PartnerHead: View {
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         VStack(spacing: 5) {
-            Button { suggesting = true } label: { PartnerAvatar(name: name, size: 104).background { SkyHalo(size: 104) } }.buttonStyle(.lovePress).padding(.bottom, 5).accessibilityHint("Profilbild vorschlagen").accessibilityIdentifier("partner-avatar")
+            Button { suggesting = true } label: { PartnerAvatar(name: name, size: 104).background { SkyHalo(size: 104) }.overlay(alignment: .bottomTrailing) { if app.partner?.presence?.offline != nil { OfflineBadge(size: 32).offset(x: -1, y: -1) } } }.buttonStyle(.lovePress).padding(.bottom, 5).accessibilityHint("Profilbild vorschlagen").accessibilityIdentifier("partner-avatar")
             Text(name).font(.loveDisplay(30, weight: .bold)).multilineTextAlignment(.center)
             PartnerSeenLine(typing: ChatStore.shared.typing).font(.subheadline.weight(.medium))
             if let status = app.partner?.presence?.visibleStatus { Text(status).font(.body).multilineTextAlignment(.center).padding(.top, 3) }
@@ -205,13 +206,14 @@ struct PartnerSeenLine: View {
     @Environment(AppState.self) private var app
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { line in
-            let words = Self.words(typing: typing, activity: app.partner.flatMap { app.activity[$0.id] }, now: line.date), live = typing != nil || words == "online"
+            let words = Self.words(typing: typing, activity: app.partner.flatMap { app.activity[$0.id] }, now: line.date), live = typing != nil || words == "online", away = live ? nil : app.partner?.presence?.offline.map { OfflineText.words($0, now: line.date) }
             ZStack {
                 HStack(spacing: 5) {
                     if live { Circle().fill(.green).frame(width: 7, height: 7) }
-                    Text(words).foregroundStyle(live ? AnyShapeStyle(Color.green) : AnyShapeStyle(.secondary))
-                }.lineLimit(1).fixedSize().id(words).transition(.blurReplace)
-            }.animation(.smooth(duration: 0.35), value: words)
+                    if away != nil { Image(systemName: OfflineText.symbol).imageScale(.small).fontWeight(.bold) }
+                    Text(away ?? words)
+                }.foregroundStyle(live ? AnyShapeStyle(Color.green) : away != nil ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary)).lineLimit(1).fixedSize().id(away ?? words).transition(.blurReplace)
+            }.animation(.smooth(duration: 0.35), value: away ?? words)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("partner-seen")
     }
     static func words(typing: String?, activity: PartnerActivity?, now: Date) -> String {

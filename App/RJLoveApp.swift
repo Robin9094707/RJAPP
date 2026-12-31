@@ -27,7 +27,7 @@ struct RJLoveApp: App {
                 ChatUploadKeeper.shared.returned()
                 appState.nearby.resumeForeground()
                 Task { await appState.refreshNearbySearch() }
-                Task { await appState.activate() }
+                Task { await appState.activate(); SurroundingsService.shared.whenActive(app: appState) }
                 Task { await appState.returnToRadio() }
             case .inactive:
                 appState.prepareToLeaveForeground()

@@ -54,13 +54,14 @@ struct ChatHeader: View {
         Button(action: open) {
             VStack(spacing: 5) {
                 PartnerAvatar(name: name, size: nameInFront ? 54 : 48).zIndex(nameInFront ? 0 : 1)
+                    .overlay(alignment: .bottomTrailing) { if online, presence?.offline != nil { OfflineBadge().offset(x: 3, y: 2) } }
                     .overlay(alignment: .topTrailing) { ChatStatusBubble(words: presence?.ownWords) }
                 VStack(spacing: 0) {
                     HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) }
                     PartnerSeenLine(typing: typing).font(.caption.weight(.medium))
                 }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.vertical, nameInFront ? 6 : 5).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 25, style: .continuous)).padding(.top, nameInFront ? -11 : 0)
                 if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date) } }
-                else { Label("Keine Verbindung", systemImage: "wifi.slash").font(.caption2.weight(.semibold)).foregroundStyle(.orange).padding(.vertical, 2).transition(.opacity) }
+                else { Label("Keine Verbindung", systemImage: OfflineText.symbol).font(.caption2.weight(.semibold)).foregroundStyle(.red).padding(.vertical, 2).transition(.opacity) }
             }
             .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil).offset(y: nameInFront ? -21 : -24) }
         }.buttonStyle(.plain)

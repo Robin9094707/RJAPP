@@ -6,6 +6,7 @@ enum AppPlace: Hashable {
     case setting(SettingsPage)
     case shared(ChatDetailsView.Tab)
     case facts
+    case compare
 }
 
 extension AppState {
@@ -67,7 +68,7 @@ extension AppState {
     private func dismissEverything() {
         stackVersion += 1
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        showingStatus = false; showingEvening = false; showingDiagnosis = false; showingUpdate = false; showingRadio = false; showingSearch = false; showingWake = false; notificationDestination = nil
+        showingStatus = false; showingEvening = false; showingDiagnosis = false; showingUpdate = false; showingInvite = false; showingRadio = false; showingSearch = false; showingWake = false; notificationDestination = nil
     }
 }
 
@@ -92,6 +93,7 @@ struct AppPlaceView: View {
         case .setting(let page): SettingsPageView(page: page)
         case .shared(let tab): ChatDetailsView(start: tab)
         case .facts: PartnerFactsView()
+        case .compare: SurroundingsPage()
         }
     }
 }
@@ -167,6 +169,7 @@ private struct MainSheets: ViewModifier {
             .sheet(isPresented: $state.showingHealthUpgrade, onDismiss: { appState.health.deferExpandedAccess(); appState.offerForegroundMoments() }) { HealthPermissionsUpgradeView() }
             .sheet(isPresented: $state.showingDiagnosis) { NavigationStack { PhoneDiagnosisView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { state.showingDiagnosis = false } } } } }
             .sheet(isPresented: $state.showingPermissionReminder, onDismiss: { appState.offerForegroundMoments() }) { PermissionReminderView() }
+            .sheet(isPresented: $state.showingInvite, onDismiss: { appState.offerForegroundMoments() }) { SurroundingsInvite() }
             .sheet(isPresented: $state.showingUpdate, onDismiss: { appState.offerForegroundMoments() }) { NewVersionView() }
             .sheet(isPresented: $state.showingStatus) { StatusEditorSheet() }
             .sheet(isPresented: $state.showingSearch) { SearchView() }

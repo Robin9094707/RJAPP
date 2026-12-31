@@ -71,6 +71,10 @@ final class AppState {
     var push: ExternalPushStatus?
     var showingPermissionReminder = false
     var showingUpdate = false
+    var showingInvite = false
+    #if DEBUG
+    @ObservationIgnored private var labSignIn = false
+    #endif
     /// Trip that a notification asked for.
     var openedTrip: String?
     var showingEvening = false
@@ -174,6 +178,8 @@ final class AppState {
         #endif
         #if DEBUG
         if let entry = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-login=") }) {
+            // Two starts at once would sign each other out.
+            guard !labSignIn else { return }; labSignIn = true; defer { labSignIn = false }
             let parts = entry.dropFirst(12).split(separator: "|").map(String.init)
             if parts.count == 3, profile?.username != parts[1] || profile?.baseURL != parts[0] || phase != .authenticated { await login(server: parts[0], username: parts[1], password: parts[2]) }
             if phase == .authenticated { openFromArguments() }
@@ -328,6 +334,7 @@ final class AppState {
         AppCache.clear()
         ChatStore.shared.signOut()
         AvatarStore.shared.signOut()
+        SurroundingsService.shared.signOut()
         LoveNotesService.shared.reset()
         WidgetSharedStore.clearPendingThoughts()
         WidgetSharedStore.saveSnapshot(WidgetSnapshot())
@@ -560,7 +567,8 @@ final class AppState {
     func queuePresenceUpload(force: Bool = false) {
         queuedPresenceTask?.cancel()
         let interval:Double = UIApplication.shared.applicationState == .active ? 8:30
-        let delay = force ? 0.0 : max(0, interval - Date.now.timeIntervalSince(lastPresenceUpload))
+        let dying = deviceStatus.batteryLevel.map { $0 <= 5 } == true && deviceStatus.batteryState == "unplugged"  // the last words must not wait
+        let delay = force || dying && Date.now.timeIntervalSince(lastPresenceUpload) > 3 ? 0.0 : max(0, interval - Date.now.timeIntervalSince(lastPresenceUpload))
         queuedPresenceTask = Task { [weak self] in
             if delay > 0 {
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -647,6 +655,11 @@ final class AppState {
         }
     }
 
+    /// The chat hears of it first, often before the next full sync.
+    func partnerOffline(_ value: PresencePayload.Offline?) {
+        guard !partners.isEmpty, partners[0].presence != nil, partners[0].presence?.offline != value else { return }
+        partners[0].presence?.offline = value
+    }
     func receivePartnerPresence(_ presence: PresencePayload) {
         guard !partners.isEmpty else { return }
         partners[0].presence = presence
@@ -673,12 +686,14 @@ final class AppState {
     func offerForegroundMoments() {
         if pendingQuickCapture != nil { acceptQuickCaptureRequest(); return }
         presentPendingNotification()
-        guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingSearch, !showingWake, !showingStatus, !showingHealthUpgrade, !showingDiagnosis, !showingPermissionReminder, !showingUpdate, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
+        guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingSearch, !showingWake, !showingStatus, !showingHealthUpgrade, !showingDiagnosis, !showingPermissionReminder, !showingUpdate, !showingInvite, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
         // A new iPhone goes through the setup first; nothing else may take its place.
         guard setupJourney.finished || ProcessInfo.processInfo.arguments.contains("--preview") else { return }
         let defaults = UserDefaults.standard
         if defaults.string(forKey:"rjlove.changelog-seen") != RJVersion.app {showingChangelog=true;return}
         if updateDue {showingUpdate=true;return}
+        // Asked once, and only when the server can keep the answer. iOS itself asks only after a yes here.
+        if features?.surroundingsEnabled == true, !SurroundingsService.asked, partner != nil {showingInvite=true;return}
         if permissionReminderDue {defaults.set(Date.now,forKey:Self.permissionAskedKey);showingPermissionReminder=true;return}
         if health.needsExpandedAccess {showingHealthUpgrade=true;return}
         if defaults.object(forKey:"rjlove.sweet-autoplay") == nil || defaults.bool(forKey:"rjlove.sweet-autoplay") {
@@ -863,7 +878,7 @@ final class AppState {
             return
         }
         
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingSearch=false
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingInvite=false; showingSearch=false
         notificationDestination=nil; pendingSweet=nil; pendingPhotoRequest=nil
         alert=nil
         // Wait for actual sheet dismissal instead of presenting two sheets in one frame.
@@ -1001,7 +1016,7 @@ final class AppState {
         
         showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false
         pendingSweet=nil; pendingPhotoRequest=nil
-        showingSearch=false; showingUpdate=false; showingRadio=false
+        showingSearch=false; showingUpdate=false; showingInvite=false; showingRadio=false
         // Whole pages open in the stack, a single post lies above it.
         let pages: [String: HomeQuickAction] = ["home": .home, "partner": .partner, "planner": .planner, "moments": .moments, "farts": .studio, "poop": .poop, "countdowns": .countdowns, "question": .question, "instant": .instant, "feed": .feed]
         if route.target == "chat" { chatJump = route.identifier; openChat() }
@@ -1212,6 +1227,8 @@ extension AppState {
             if argument.hasPrefix("--setting="), let page = SettingsPage(rawValue: value) { open(.setting(page)) }
             if argument.hasPrefix("--shared"), let tab = ChatDetailsView.Tab.allCases.first(where: { $0.key == value }) { open(.shared(tab)) }
             if argument == "--facts" { open(.facts) }
+            if argument == "--compare" { open(.compare) }
+            if argument == "--invite" { showingInvite = true }
             if argument.hasPrefix("--search") { showingSearch = true }
         }
     }
@@ -1238,6 +1255,8 @@ extension AppState {
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
         if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
         if ProcessInfo.processInfo.arguments.contains("--focus") { presence.focused = true }
+        if let value = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--offline") }) { presence.offline = .init(since: Date.now.addingTimeInterval(-1500).rjISO8601, sure: !value.hasSuffix("maybe")) }
+        if !ProcessInfo.processInfo.arguments.contains("--no-compare") { PreviewFixtures.surroundings() }
         if ProcessInfo.processInfo.arguments.contains("--quiet") { presence.quiet = .init(label: "Ich schlafe gerade 😴", until: Date.now.addingTimeInterval(19000).rjISO8601) }
         if ProcessInfo.processInfo.arguments.contains("--my-quiet") { var mine = myStatus ?? PresencePayload(); mine.quiet = .init(label: "Ruhezeit", until: Date.now.addingTimeInterval(22000).rjISO8601); mine.statusMessage = "😴 Schlafe gerade"; myStatus = mine }
         partners = [PartnerSnapshot(id: "partner", displayName: ProcessInfo.processInfo.arguments.contains("--long-name") ? "Allerliebster Sonnenschein Maximiliane" : "Sonne", accent: "pink", storageLimitMB: 0, presence: presence)]

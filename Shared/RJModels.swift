@@ -60,6 +60,9 @@ struct PresencePayload: Codable, Hashable, Sendable {
     /// A running quiet time, also one from a plan. Sent from server 13.0.3 on.
     var quiet: Quiet?
     struct Quiet: Codable, Hashable, Sendable { var label: String?; var until: String? }
+    /// No connection at all, as far as the server can tell. Sent from server 13.1.0 on.
+    var offline: Offline?
+    struct Offline: Codable, Hashable, Sendable { var since: String?; var sure: Bool?; var reason: String?; var empty: Bool { reason == "battery" } }
     /// Radio break of up to eight hours, with the words for the other person.
     var radioPauseUntil: String?
     var radioPauseMessage: String?
@@ -91,7 +94,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version"
@@ -362,12 +365,14 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var avatarEnabled: Bool? = nil, sendingEnabled: Bool? = nil, tagsEnabled: Bool? = nil
     /// From 13.0.3: quiet time of any kind is seen by both and can be changed for once.
     var quietEnabled: Bool? = nil
+    /// From 13.1.0: offline detection and what is around both iPhones.
+    var surroundingsEnabled: Bool? = nil
     var profileRefreshEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case quietEnabled = "quiet_enabled"
+        case quietEnabled = "quiet_enabled", surroundingsEnabled = "surroundings_enabled"
         case avatarEnabled = "avatar_enabled", sendingEnabled = "sending_enabled", tagsEnabled = "tags_enabled"
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"

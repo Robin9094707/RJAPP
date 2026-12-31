@@ -153,7 +153,7 @@ private struct ChatSendingLine: View {
         let sender = ChatSender.shared, value = sender.progress[id]
         HStack(spacing: 6) {
             if hasFiles, let value { ProgressView(value: value).frame(width: 74).tint(tint); Text("\(Int(value * 100)) %").monospacedDigit() }
-            Text(sender.waiting ? "Wartet auf Verbindung" : "Wird gesendet …")
+            Text(sender.waiting ? "Eingereiht · wartet auf Internet" : "Wird gesendet …")
         }.font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6)
     }
 }

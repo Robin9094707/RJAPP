@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.0.3 (Build 1303), Python-Server 13.0.3, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.1.0 (Build 1310), Python-Server 13.1.0, Protokoll 5.**
 
+- **[13.1.0 – Offline, Bildschirmzeit und Nerd-Ecke](RELEASE-13.1.0.md):** Rotes Zeichen, wenn der andere kein Internet hat, Vergleich von Bildschirmzeit, Bluetooth und Netzwerk, freiwillig und einzeln abschaltbar
 - **[13.0.3 – Ruhe, Fokus und schneller Status](RELEASE-13.0.3.md):** Ruhezeit und Fokus im Chat sehen und ändern, Status mit einem Tipp, Bilder und Dateien in den Chat ziehen, Absturz in den Einstellungen behoben. Auf dem Server nur die Python-Datei ersetzen.
 - **[13.0.2 – Aufnahmen leicht verwerfen](RELEASE-13.0.2.md):** nur die App; der Server bleibt auf 13.0.1.
 - **[13.0.1 – Schöner, leichter, persönlicher](RELEASE-13.0.1.md):** eigenes Profilbild, Zuschneiden, Zeitleiste, Themen, Himmel am Profilbild, neue Effekte, zuverlässiger Ton, flüssiger. Auf dem Server nur die Python-Datei ersetzen.

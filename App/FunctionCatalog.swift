@@ -56,7 +56,8 @@ struct FunctionEntry: Identifiable {
         + ChatDetailsView.Tab.allCases.map { FunctionEntry(id: "t-" + $0.key, title: "Geteilt: " + $0.rawValue, symbol: $0.symbol, tint: LovePalette.blue, words: "geteilt chat " + $0.rawValue + ($0 == .tags ? " thema tag ordnen schlagwort" : $0 == .media ? " zeitleiste timeline datum" : ""), place: .shared($0)) }
         + [FunctionEntry(id: "vibration", title: "Vibration", symbol: "iphone.radiowaves.left.and.right", tint: LovePalette.coral, words: "vibrieren haptik rütteln", place: .action(.profile)),
            FunctionEntry(id: "widgets", title: "Widgets verbinden", symbol: "widget.small", tint: LovePalette.pink, words: "widget sperrbildschirm home bildschirm", place: .setting(.delivery)),
-           FunctionEntry(id: "facts", title: "Beide iPhones im Vergleich", symbol: "iphone.gen3", tint: LovePalette.cyan, words: "akku netz genaue angaben zeiten aktualisieren", place: .facts)]
+           FunctionEntry(id: "facts", title: "Beide iPhones im Vergleich", symbol: "iphone.gen3", tint: LovePalette.cyan, words: "akku netz genaue angaben zeiten aktualisieren", place: .facts),
+           FunctionEntry(id: "compare", title: "Vergleich", symbol: "hourglass", tint: LovePalette.violet, words: "bildschirmzeit bluetooth wlan netzwerk geräte umgebung nerd statistik teilen", place: .compare)]
     static func find(_ query: String) -> [FunctionEntry] {
         let wanted = FuzzyWords.words(query); guard !wanted.isEmpty else { return [] }
         return all.compactMap { entry -> (FunctionEntry, Int)? in

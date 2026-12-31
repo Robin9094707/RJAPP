@@ -1,0 +1,92 @@
+import SwiftUI
+
+enum OfflineText {
+    static let symbol = "wifi.slash"
+    static func since(_ date: Date?, now: Date = .now) -> String {
+        guard let date else { return "" }
+        let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)), calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) { return " seit " + time }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return " seit gestern, " + time }
+        return " seit " + date.formatted(.dateTime.weekday(.abbreviated).day().month(.defaultDigits)) + ", " + time
+    }
+    static func words(_ value: PresencePayload.Offline, now: Date = .now) -> String { (value.empty ? "wohl Akku leer" : value.sure == true ? "offline" : "wohl offline") + since(value.since?.rjDate, now: now) }
+}
+/// The red mark on the picture.
+struct OfflineBadge: View {
+    var size: CGFloat = 20
+    var body: some View {
+        Image(systemName: OfflineText.symbol).font(.system(size: size * 0.48, weight: .bold)).foregroundStyle(.white).frame(width: size, height: size)
+            .background(Color.red.gradient, in: Circle()).overlay { Circle().strokeBorder(Color.chatPage, lineWidth: size * 0.09) }
+            .transition(.scale(scale: 0.3).combined(with: .opacity)).accessibilityHidden(true)
+    }
+}
+
+/// Under the name: messages wait right now, either for this iPhone or for the other one.
+struct ChatOfflineLine: View {
+    let online: Bool
+    @Environment(AppState.self) private var app
+    @State private var showing = false
+    private var away: PresencePayload.Offline? { app.partner?.presence?.offline }
+    private var name: String { app.partner?.displayName ?? "Schatzi" }
+    var body: some View {
+        ZStack {
+            if !online || away != nil {
+                Button { Haptics.impact(.soft); showing = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: OfflineText.symbol).font(.system(size: 11, weight: .bold))
+                        Text(!online ? "Du bist offline · Nachrichten warten hier" : "Nachrichten warten auf \(name)").font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    }.foregroundStyle(.red).padding(.horizontal, 12).padding(.vertical, 6).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).dynamicTypeSize(...DynamicTypeSize.xxxLarge).glassEffect(.regular.tint(Color.red.opacity(0.12)).interactive(), in: Capsule())
+                .transition(.scale(scale: 0.7).combined(with: .opacity)).accessibilityHint("Zeigt, was das bedeutet").accessibilityIdentifier("chat-offline").padding(.horizontal, 20)
+            }
+        }
+        .animation(.spring(duration: 0.45, bounce: 0.2), value: away).animation(.spring(duration: 0.45, bounce: 0.2), value: online)
+        .onChange(of: away) { _, _ in ChatStore.shared.partnerReachabilityChanged() }
+        .sheet(isPresented: $showing) { OfflineSheet(own: !online) }
+        #if DEBUG
+        .task { if ProcessInfo.processInfo.arguments.contains("--chat-show=offline") { try? await Task.sleep(for: .seconds(1)); showing = true } }
+        #endif
+    }
+}
+
+struct OfflineSheet: View {
+    let own: Bool
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    private var name: String { app.partner?.displayName ?? "Schatzi" }
+    private var away: PresencePayload.Offline? { app.partner?.presence?.offline }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    PartnerAvatar(name: own ? app.me?.displayName ?? "Du" : name, size: 84, mine: own).overlay(alignment: .bottomTrailing) { if own || away != nil { OfflineBadge(size: 30).offset(x: 4, y: 4) } }.padding(.top, 8)
+                    VStack(spacing: 4) {
+                        Text(own ? "Du bist offline" : away?.empty == true ? "\(name)s Akku ist wohl leer 🪫" : away == nil ? "\(name) ist wieder erreichbar" : away?.sure == true ? "\(name) ist offline" : "\(name) ist wohl offline").font(.title2.bold()).multilineTextAlignment(.center)
+                        if !own, let since = away?.since?.rjDate { Text("Letztes Lebenszeichen:" + OfflineText.since(since).replacingOccurrences(of: " seit", with: "")).font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        line("tray.and.arrow.up.fill", LovePalette.blue, "Schreib ruhig weiter", own ? "Deine Nachrichten reihen sich auf diesem iPhone ein und gehen von selbst raus, sobald du Internet hast." : "Deine Nachrichten reihen sich ein und kommen in der richtigen Reihenfolge an, sobald wieder Internet da ist.")
+                        if !own {
+                            line(away?.empty == true ? "battery.0percent" : "waveform.path.ecg", .red, "Woran RJ Love das merkt", (away?.empty == true ? "Zuletzt waren nur noch \(app.partner?.presence?.batteryLevel ?? 0) % Akku da. Seitdem ist Funkstille. " : "") + (away?.sure == true ? "Eine Nachricht ging raus, aber das iPhone hat den Empfang nicht bestätigt. Das passiert ohne Internet oder wenn es aus ist." : "Das iPhone antwortet seit einer Weile nicht mehr auf leise Nachfragen. Ganz sicher ist das erst nach einer Nachricht."))
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).loveCard()
+                }.padding(.horizontal, 18).padding(.bottom, 24)
+            }.scrollIndicators(.hidden).background(LoveBackground()).navigationTitle("").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        }.presentationDetents([.fraction(0.62), .large]).presentationDragIndicator(.visible)
+    }
+    private func line(_ symbol: String, _ tint: Color, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 13) { LoveIcon(symbol: symbol, tint: tint, size: 30); VStack(alignment: .leading, spacing: 2) { Text(title).font(.subheadline.weight(.semibold)); Text(detail).font(.footnote).foregroundStyle(.secondary) } }
+    }
+}
+
+/// The server asks quietly whether this iPhone has a connection. The address is secret and needs no sign-in, so it also works while locked.
+enum Heartbeat {
+    static func answer(_ link: String?) async {
+        guard let link, let url = URL(string: link), ["https", "http"].contains(url.scheme ?? "") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 15); request.httpMethod = "POST"; request.httpBody = Data("{}".utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        _ = try? await URLSession.shared.data(for: request)
+    }
+}

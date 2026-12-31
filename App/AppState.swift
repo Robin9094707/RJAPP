@@ -832,6 +832,7 @@ final class AppState {
     /// Lets "Teilen" send from other apps with this sign-in.
     private func shareAccess() {
         guard let profile, let me, let token = KeychainStore.get(Self.tokenKey) else { return }
+        ChatAccess.leaveMark()
         ChatAccess.save(.init(base: profile.baseURL, token: token, userID: me.id, ready: features?.messengerEnabled == true))
         PhoneWatchLink.shared.tell()
     }

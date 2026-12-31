@@ -4,7 +4,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 
 ## Aufbau
 - `project.yml` (XcodeGen) erzeugt `RJLove.xcodeproj`; das Projekt selbst wird nicht eingecheckt. Swift-5-Modus, mindestens iOS 26.1.
-- `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps.
+- `App/`, `Shared/`: SwiftUI-App `RJLove`. `WidgetExtension/`: Widgets. `NotificationExtension/`: Mitteilungen mit Absenderbild. `ShareExtension/`: „Teilen“ aus anderen Apps. `ChatPreview/`: Chat-Vorschau und Ton beim Halten einer Mitteilung (Kategorie `RJ_CHAT`).
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
@@ -74,3 +74,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Die Karte des Partners hat ein eigenes Blatt (`MapPanel`), kein `.sheet`: Sonst könnte sich kein weiteres Blatt öffnen.
 - Ein gehaltenes Chatmenü erst schließen, dann das nächste Blatt öffnen (`leave` in `ChatFocus`), sonst rutscht die Nachricht nach unten.
 - Siri: „Per Siri gesendet“ (`sent_via: siri`) setzt der Server nach `X-RJ-Reply: siri`. Ein fremder Name wird nie einfach übernommen, Siri fragt nach. Das Recht `com.apple.developer.siri` haben App und Uhr.
+- `ChatStore.messages` ist alles Geladene, `rows` nur das Ende davon (`from`). Beim Hochscrollen kommt erst das Vorhandene, dann der Server. `hasOlder` gilt für die Anzeige, `olderOnServer` für den Server.
+- Die Chat-Vorschau zeigt bei gesperrtem iPhone nur ungelesene Nachrichten; ob gesperrt ist, verrät `ChatAccess.unlockedMark`. Mitteilungen im Simulator ansehen: `--lab-quiet-push` (Debug), dann `simctl push` mit Kategorie `RJ_CHAT`.
+- `ChatPreview` braucht `-needed_framework,UserNotificationsUI` in `project.yml`: Der Code nutzt nichts daraus, ohne den Eintrag fehlt es im Programm und die Vorschau stürzt beim Öffnen ab.
+- Älteres im Chat lädt `fillUp` in `MessengerView`, nicht ein `.task(id:)`: Beim schnellen Wischen springt `edge` kurz hin und her, und der Auslöser ging verloren.

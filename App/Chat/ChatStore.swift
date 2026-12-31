@@ -112,6 +112,11 @@ struct ChatRow: Identifiable, Equatable {
     @ObservationIgnored var landing: String?
     private var seen: Bool { isVisible && UIApplication.shared.applicationState == .active }
     @ObservationIgnored private var generation = 0
+    /// The conversation shows only its end. What lies before this message is already here, but costs nothing until somebody scrolls there.
+    @ObservationIgnored private var from: String?
+    /// There is more on the server than what is loaded.
+    @ObservationIgnored private var olderOnServer = false
+    static let shownAtOnce = 60
     /// Older servers only: words on their way, and the row a sent message keeps so that it does not blink.
     @ObservationIgnored private var underway: [ChatMessage] = []
     @ObservationIgnored private var shownAs: [String: String] = [:]
@@ -187,8 +192,9 @@ struct ChatRow: Identifiable, Equatable {
         guard scope != account else { return }
         reset(); scope = account
         if let cached = ChatArchive.load(account) {
-            messages = cached.messages; for event in cached.events ?? [] { events[event.id] = event }; seq = cached.events == nil && app.features?.chatEventsEnabled != false ? 0 : cached.seq; theme = cached.theme ?? ChatTheme(); pinned = cached.pinned; hasOlder = true
+            messages = cached.messages; for event in cached.events ?? [] { events[event.id] = event }; seq = cached.events == nil && app.features?.chatEventsEnabled != false ? 0 : cached.seq; theme = cached.theme ?? ChatTheme(); pinned = cached.pinned; olderOnServer = true
             for message in cached.quoted { quoted[message.id] = message }
+            if messages.count > Self.shownAtOnce { from = messages[messages.count - Self.shownAtOnce].id }
         }
         let sender = ChatSender.shared
         sender.changed = { [weak self] in self?.rebuild(); self?.announceSending() }
@@ -199,7 +205,7 @@ struct ChatRow: Identifiable, Equatable {
     }
     private func reset() {
         generation += 1
-        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; hasOlder = false; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset()
+        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset()
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
     func signOut() { reset(); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
@@ -213,7 +219,7 @@ struct ChatRow: Identifiable, Equatable {
     private func decide() {
         if let features = app?.features {
             if features.messengerEnabled != true { loop?.cancel(); loop = nil; legacy = true; loading = false; typing = nil; adoptLegacy(); return }
-            if legacy { legacy = false; messages = []; seq = 0; state = ""; hasOlder = false; ChatSender.shared.kick() }
+            if legacy { legacy = false; messages = []; seq = 0; state = ""; olderOnServer = false; ChatSender.shared.kick() }
         }
         // The waiting request began before it was known what this server can do (first sign-in, server just updated): ask again, with everything.
         if loop != nil, let now = app?.features?.liveEnabled, now != askedLive { loop?.cancel(); loop = nil; hurry = true; askedLive = now }
@@ -259,7 +265,7 @@ struct ChatRow: Identifiable, Equatable {
         if seq == 0 {
             let page = try await app.api.chat("", asking(["limit": "50"], live: true), as: ChatPage.self, session: Self.line)
             guard run == generation else { return false }
-            messages = page.messages; events = [:]; hasOlder = page.hasOlder ?? false; hasNewer = false
+            messages = page.messages; events = [:]; olderOnServer = page.hasOlder ?? false; hasNewer = false
             absorb(page); return true
         }
         let page = try await app.api.chat("", asking(["after": String(seq), "wait": String(wait), "state": wait > 0 ? state : ""], live: true), as: ChatPage.self, session: Self.line)
@@ -270,14 +276,15 @@ struct ChatRow: Identifiable, Equatable {
         return true
     }
     private func absorb(_ page: ChatPage, position: Bool = true) {
+        let changed = position && page.seq != seq || !page.messages.isEmpty || page.events?.isEmpty == false || page.replies?.isEmpty == false || page.pinned.map { $0 != pinned } ?? false
         if let date = ChatClock.date(page.serverTime) { clockOffset = date.timeIntervalSinceNow }
         lastAnswer = .now
         if let live = page.live, let fresh = page.liveMarks { adopt(live, fresh) }
         for message in page.replies ?? [] { quoted[message.id] = message }
         take(page.events); app?.partnerOffline(page.offline)
         if position { seq = page.seq; state = page.state ?? "" }
-        let look = page.theme ?? ChatTheme()
-        if look != theme { withAnimation(.easeInOut(duration: 0.6)) { theme = look } }
+        let look = page.theme ?? ChatTheme(), restyled = look != theme
+        if restyled { withAnimation(.easeInOut(duration: 0.6)) { theme = look } }
         pinned = page.pinned ?? pinned; unread = isVisible && UIApplication.shared.applicationState == .active ? 0 : page.unread ?? unread  // whoever looks at the chat has read it
         if typing != nil, page.typing == nil, page.messages.contains(where: { $0.ownerID != me }) {
             // The words take the place of the dots at once. Animated, both need room for a moment and the list jumps up and back.
@@ -287,7 +294,8 @@ struct ChatRow: Identifiable, Equatable {
             if typing != page.typing { withAnimation(.smooth(duration: 0.3)) { typing = page.typing } }
             rebuild()
         }
-        save()
+        // The server also answers every 25 seconds when nothing happened. Then there is nothing to write down.
+        if changed || restyled { save() }
         if let list = page.supers { waitingSupers = list; playSupers() }
     }
     private func take(_ incoming: [ChatEvent]?) {
@@ -302,7 +310,7 @@ struct ChatRow: Identifiable, Equatable {
             if quoted[message.id] != nil { quoted[message.id] = message }
             if let index = pinnedMessages.firstIndex(where: { $0.id == message.id }), message.seq >= pinnedMessages[index].seq { pinnedMessages[index] = message }
             if let index = known[message.id] { if message.seq >= messages[index].seq { messages[index] = message } }
-            else if let oldest, message < oldest, hasOlder { continue }  // arrives with its page when somebody scrolls there
+            else if let oldest, message < oldest, olderOnServer { continue }  // arrives with its page when somebody scrolls there
             else if live, hasNewer, let fresh, fresh < message { arrivals += 1 }
             else {
                 known[message.id] = messages.count; messages.append(message)
@@ -320,7 +328,12 @@ struct ChatRow: Identifiable, Equatable {
     // MARK: Pages
 
     func loadOlder() async {
-        guard hasOlder, !paging, !legacy, let app, let first = messages.first else { return }
+        guard hasOlder, !paging else { return }
+        // First what is here already: at once and without the network.
+        if let start = from.flatMap({ id in messages.firstIndex { $0.id == id } }), start > 0 {
+            let next = max(0, start - 50); from = next == 0 ? nil : messages[next].id; rebuild(); return
+        }
+        guard olderOnServer, !legacy, let app, let first = messages.first else { return }
         paging = true; defer { paging = false }
         let run = generation
         guard let page = try? await app.api.chat("", asking(["before": first.id, "limit": "50"]), as: ChatPage.self), run == generation, messages.first?.id == first.id else { return }
@@ -328,7 +341,7 @@ struct ChatRow: Identifiable, Equatable {
         take(page.events)
         let known = Set(messages.map(\.id))
         messages = page.messages.filter { !known.contains($0.id) } + messages
-        hasOlder = page.hasOlder ?? false; rebuild()
+        olderOnServer = page.hasOlder ?? false; rebuild()
     }
     func loadNewer() async {
         guard hasNewer, !paging, let app, let last = messages.last else { return }
@@ -341,15 +354,22 @@ struct ChatRow: Identifiable, Equatable {
     }
     /// Makes a message visible that may be years away. Returns false when it no longer exists.
     func bring(_ id: String) async -> Bool {
-        if messages.contains(where: { $0.id == id }) || rows.contains(where: { $0.id == id }) { return true }
+        if rows.contains(where: { $0.id == id }) { return true }
+        if let index = messages.firstIndex(where: { $0.id == id }) { let next = max(0, index - 20); from = next == 0 ? nil : messages[next].id; rebuild(); return true }
         guard let app, !legacy, let page = try? await app.api.chat("", asking(["around": id, "limit": "40"]), as: ChatPage.self), page.messages.contains(where: { $0.id == id }) else { return false }
         for message in page.replies ?? [] { quoted[message.id] = message }
-        take(page.events); messages = page.messages; hasOlder = page.hasOlder ?? false; hasNewer = page.hasNewer ?? false; rebuild()
+        take(page.events); messages = page.messages; olderOnServer = page.hasOlder ?? false; hasNewer = page.hasNewer ?? false; rebuild()
         return true
+    }
+    /// Back at the end and out of sight: the long way that was scrolled up is put away again.
+    func trim() {
+        guard !hasNewer, messages.count > Self.shownAtOnce else { return }
+        let next = messages[messages.count - Self.shownAtOnce].id
+        if from != next { from = next; rebuild() }
     }
     func showNewest() async {
         guard let app, hasNewer, let page = try? await app.api.chat("", asking(["limit": "50"]), as: ChatPage.self) else { return }
-        messages = page.messages; hasOlder = page.hasOlder ?? false; hasNewer = false; arrivals = 0; absorb(page, position: false)
+        messages = page.messages; olderOnServer = page.hasOlder ?? false; hasNewer = false; arrivals = 0; absorb(page, position: false)
     }
     func seenNewest() { if arrivals != 0, !hasNewer { arrivals = 0 } }
 
@@ -360,6 +380,9 @@ struct ChatRow: Identifiable, Equatable {
 
     private func rebuild() {
         let sender = ChatSender.shared
+        let start = from.flatMap { id in messages.firstIndex { $0.id == id } } ?? 0
+        let messages = self.messages[start...], hasOlder = olderOnServer || start > 0
+        if self.hasOlder != hasOlder { self.hasOlder = hasOlder }
         var list: [(ChatMessage, ChatRow.Outgoing?)] = messages.map { ($0, nil) }
         if !hasNewer {
             let known = Set(messages.map(\.id))
@@ -575,7 +598,7 @@ struct ChatRow: Identifiable, Equatable {
             if let id = message.payload.items.first?.assetID, let poster = record.payload.posterBase64.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: poster) { ChatMedia.shared.keep(image, for: id) }
             return message
         }.sorted(by: <)
-        hasOlder = false; rebuild()
+        olderOnServer = false; rebuild()
     }
     private func sendLegacy(_ payload: ChatPayload, _ drafts: [ChatDraft]) async {
         guard let app else { return }

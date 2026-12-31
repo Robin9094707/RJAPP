@@ -13,8 +13,10 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "peek", symbol: "bubble.left.and.text.bubble.right.fill", tint: LovePalette.pink, title: "Chat-Vorschau in der Mitteilung",
+                        detail: "Mitteilung gedrückt halten und den Chat sehen. Sprachnachrichten spielst du direkt dort ab, auch auf dem Sperrbildschirm."),
         WhatsNewFeature(id: "find", symbol: "location.fill", tint: LovePalette.blue, title: "Die neue Karte",
-                        detail: "Fast wie „Wo ist“: Karte über den ganzen Bildschirm, alles Wichtige zum Hochziehen. Fährt der andere Auto, siehst du die Strecke live."),
+                        detail: "Fast wie „Wo ist“: Karte über den ganzen Bildschirm, alles Wichtige zum Hochziehen. Tipp auf die Person für Details, der Pfeil fragt nach der neuen Position."),
         WhatsNewFeature(id: "place-alert", symbol: "figure.walk.departure", tint: LovePalette.coral, title: "Sag mir einmal Bescheid",
                         detail: "Wenn der andere losgeht oder irgendwo ankommt. Die Mitteilung kommt genau einmal, und vorher kannst du sie wieder entfernen."),
         WhatsNewFeature(id: "care", symbol: "bell.badge.fill", tint: LovePalette.pink, title: "Mitteilungen füreinander",

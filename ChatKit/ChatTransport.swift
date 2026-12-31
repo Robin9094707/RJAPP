@@ -7,6 +7,11 @@ enum ChatAccess {
     /// `ready` is false while the server is still older than this chat: then everything waits in the outbox.
     struct Account: Codable { var base: String; var token: String; var userID: String; var ready: Bool? }
     static let group = "group.de.rj.love"
+    /// Can only be read while the iPhone is unlocked. The preview in a notification then knows whether it may show older messages.
+    static var unlockedMark: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("unlocked.mark") }
+    #if os(iOS)
+    static func leaveMark() { if let file = unlockedMark, !FileManager.default.fileExists(atPath: file.path) { try? Data("1".utf8).write(to: file, options: .completeFileProtection) } }
+    #endif
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "de.rj.love.share", kSecAttrAccount as String: "account", kSecAttrAccessGroup as String: group]
     }
@@ -63,7 +68,7 @@ struct ChatTransport: Sendable {
         if !query.isEmpty { parts.queryItems = query }
         guard let url = parts.url else { throw ChatSendError.signedOut }
         var request = URLRequest(url: url); request.httpMethod = method; request.httpBody = json
-        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.7.0", forHTTPHeaderField: "X-RJ-App-Version")
+        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.7.1", forHTTPHeaderField: "X-RJ-App-Version")
         request.setValue("5", forHTTPHeaderField: "X-RJ-Protocol")
         #if os(watchOS)
         request.setValue("watch", forHTTPHeaderField: "X-RJ-Device")
@@ -93,6 +98,22 @@ struct ChatTransport: Sendable {
         var call = try request("/v1/chat/messages", "POST", json: JSONSerialization.data(withJSONObject: body))
         if let reply { call.setValue(reply, forHTTPHeaderField: "X-RJ-Reply") }
         return try decoded(await answer(call), as: Answer.self).message
+    }
+
+    /// The end of the conversation, for the preview in a notification. Reading it there does not count as read.
+    struct Recent: Decodable { let messages: [ChatMessage]; var theme: Theme?; struct Theme: Decodable { var theme: String?; var bubble: String?; var bubble2: String? } }
+    func recent(_ count: Int) async throws -> Recent {
+        var call = try request("/v1/chat", "GET", query: [URLQueryItem(name: "limit", value: String(count))]); call.timeoutInterval = 12
+        return try decoded(await answer(call), as: Recent.self)
+    }
+    func asset(_ id: String, small: Bool = false) async throws -> Data {
+        let result = try await answer(request("/v1/assets/\(id)" + (small ? "/thumbnail" : ""), "GET"))
+        guard result.0 == 200 else { throw ChatSendError.refused(result.0, "Nicht mehr da.") }
+        return result.1
+    }
+    func heard(_ message: String, _ asset: String, _ share: Double) async {
+        guard let body = try? JSONSerialization.data(withJSONObject: ["id": message, "asset_id": asset, "share": share]), let call = try? request("/v1/chat/heard", "POST", json: body) else { return }
+        _ = try? await answer(call)
     }
 
     func schedule(id: String, payload: ChatPayload, plan: ChatPlanTime) async throws {

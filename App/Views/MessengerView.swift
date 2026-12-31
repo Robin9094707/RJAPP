@@ -24,7 +24,7 @@ struct MessengerView: View {
     @State private var lift: CGFloat = 0
     @State private var hop: CGFloat = 0
     private var tail: String { (store.rows.last?.id ?? "") + (store.typing ?? "") }
-    @MainActor private final class SeenRows { var ids: [String] = [], last: String?, tail = "", gap = 0.0, height: CGFloat = 0, measured: CGFloat = 0, keyboard: CGFloat = 0, touched = false, atEnd = true, closing: Task<Void, Never>?, settling: Task<Void, Never>?; var rescue: Task<Void, Never>? }
+    @MainActor private final class SeenRows { var ids: [String] = [], last: String?, tail = "", gap = 0.0, height: CGFloat = 0, measured: CGFloat = 0, keyboard: CGFloat = 0, touched = false, filling = false, atEnd = true, closing: Task<Void, Never>?, settling: Task<Void, Never>?; var rescue: Task<Void, Never>? }
     @State private var held: Held?
     private struct Held: Identifiable { let row: ChatRow; let frame: CGRect; var id: String { row.id } }
     @State private var actions = ChatActions()
@@ -93,6 +93,8 @@ struct MessengerView: View {
             .task { await preview() }
             #endif
             .task(id: phase) { if phase == .active { await store.readThrough() } }
+            // Nobody looks right now: what was scrolled up is put away, so coming back is light again.
+            .onChange(of: phase == .background || !app.path.isEmpty) { _, away in if away, atBottom, seen.atEnd { store.trim() } }
             // Opened from the Home Screen: what is on the screen now needs no notification any more.
             .task(id: phase == .active && app.path.isEmpty) {
                 guard phase == .active, app.path.isEmpty else { return }
@@ -146,14 +148,28 @@ struct MessengerView: View {
         .scrollDismissesKeyboard(.interactively).scrollEdgeEffectStyle(.soft, for: .all)
         .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY - $0.contentInsets.bottom > $0.contentSize.height - 170 } action: { _, value in atBottom = value; if value { store.seenNewest() } }
         // The next page is fetched long before the end of the loaded part is reached, so nobody ever waits or jumps.
-        .onScrollGeometryChange(for: Edge.self) { $0.visibleRect.minY < 1800 ? .top : $0.visibleRect.maxY > $0.contentSize.height - 1200 ? .bottom : .none } action: { _, value in edge = value }
-        .task(id: "\(edge)\(settled)\(store.rows.first?.id ?? "")\(store.rows.last?.id ?? "")") { if settled { if edge == .top { await store.loadOlder() }; if store.hasNewer, edge == .bottom || store.rows.count < 60 { await store.loadNewer() } } }
+        .onScrollGeometryChange(for: Edge.self) { $0.visibleRect.minY < 1800 ? .top : $0.visibleRect.maxY > $0.contentSize.height - 1200 ? .bottom : .none } action: { _, value in edge = value; if value == .top { fillUp() } }
+        .task(id: "\(edge)\(settled)\(store.rows.first?.id ?? "")\(store.rows.last?.id ?? "")") { if settled { fillUp(); if store.hasNewer, edge == .bottom || store.rows.count < 60 { await store.loadNewer() } } }
         // Both: an unsent message of your own stays last while new ones arrive above it.
         .onChange(of: [store.rows.last?.id, store.messages.last?.id]) { _, _ in follow() }
         .overlay { if store.rows.isEmpty { if store.loading { ProgressView() } else { ContentUnavailableView { Label("Schreib den ersten Satz", systemImage: "heart.text.square.fill") } description: { Text("Alles hier bleibt zwischen euch beiden und auf eurem Server.") } } } }
         .overlay(alignment: .bottomTrailing) { if !atBottom, !store.rows.isEmpty { newest.transition(.scale(scale: 0.5).combined(with: .opacity)) } }
         .animation(.spring(duration: 0.3), value: atBottom)
         .task { try? await Task.sleep(for: .milliseconds(500)); settled = true }
+    }
+    /// Older messages, for as long as somebody is near the top. Not tied to the view's state: a fast swipe flips `edge` back and forth within one frame, and a task that starts right then would see the wrong side and never be asked again.
+    private func fillUp() {
+        guard settled, edge == .top, store.hasOlder, !seen.filling else { return }
+        seen.filling = true
+        Task {
+            defer { seen.filling = false }
+            while edge == .top, store.hasOlder, store.isVisible {
+                let first = store.rows.first?.id
+                await store.loadOlder()
+                // The list needs a moment to take in what is new. Without an answer: again, but not at once.
+                try? await Task.sleep(for: .milliseconds(store.rows.first?.id == first ? 1500 : 120))
+            }
+        }
     }
     private var newest: some View {
         Button { Task { await store.showNewest(); withAnimation(.spring(duration: 0.4)) { position.scrollTo(edge: .bottom) } } } label: { Image(systemName: "chevron.down").font(.headline).frame(width: 42, height: 42).contentShape(Circle()) }

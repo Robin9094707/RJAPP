@@ -35,6 +35,8 @@ with zipfile.ZipFile(root/'RJ-Love-unsigned.ipa') as archive:
     assert notifications['CFBundleIdentifier']=='de.rj.love.notifications' and notifications['CFBundleVersion']==build
     share=plistlib.loads(archive.read(app+'PlugIns/RJLoveShare.appex/Info.plist'))
     assert share['CFBundleIdentifier']=='de.rj.love.share' and share['CFBundleVersion']==build
+    preview=plistlib.loads(archive.read(app+'PlugIns/RJLoveChatPreview.appex/Info.plist'))
+    assert preview['CFBundleIdentifier']=='de.rj.love.chatpreview' and preview['CFBundleVersion']==build
     watch=plistlib.loads(archive.read(app+'Watch/RJLoveWatch.app/Info.plist'))
     assert (watch['CFBundleIdentifier'],watch['WKCompanionAppBundleIdentifier'])==('de.rj.love.watchkitapp','de.rj.love') and watch['CFBundleVersion']==build and watch['CFBundleShortVersionString']==version
     faces=plistlib.loads(archive.read(app+'Watch/RJLoveWatch.app/PlugIns/RJLoveWatchWidgets.appex/Info.plist'))

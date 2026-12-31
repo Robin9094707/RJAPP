@@ -30,6 +30,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             UNNotificationCategory(identifier: "RJ_TRIP", actions: ["car", "bus", "tram", "train"].map { UNNotificationAction(identifier: "RJ_TRIP_" + $0, title: "Es war " + ($0 == "car" ? "das Auto" : $0 == "bus" ? "der Bus" : $0 == "tram" ? "die Bahn" : "der Zug"), options: [], icon: UNNotificationActionIcon(systemImageName: PresencePayload.Ride.symbol($0))) }, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "RJ_CHAT", actions: [UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")], intentIdentifiers: ["INSendMessageIntent"], options: [])])
         application.registerForRemoteNotifications()
+        #if DEBUG
+        // Quiet delivery needs no question, so notifications can be looked at in the simulator.
+        if ProcessInfo.processInfo.arguments.contains("--lab-quiet-push") { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .provisional]) { _, _ in } }
+        #endif
         PhoneReport.noteLaunch()
         // Ask for the next background refresh at every start, also when iOS started the app itself.
         BackgroundRefreshCoordinator.shared.schedule()

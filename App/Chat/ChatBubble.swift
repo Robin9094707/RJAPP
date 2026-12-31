@@ -137,7 +137,7 @@ struct ChatRowView: View, Equatable {
     private func quote(_ message: ChatMessage) -> some View {
         Button { actions.jump(message.id) } label: {
             HStack(spacing: 7) {
-                if let item = message.payload.items.first, item.visual || item.kind == .sticker, !message.deleted { ChatThumb(item: item, message: message).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 7)) }
+                if let item = message.payload.items.first, item.visual || item.kind == .sticker, !message.deleted { ChatThumb(item: item, message: message, small: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 7)) }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(quotedMine ? "Du" : partner).font(.caption2.weight(.semibold))
                     Text(message.deleted ? "Nachricht wurde gelöscht" : message.payload.effect == "ink" ? "Geheimtinte" : message.payload.summary).font(.footnote).lineLimit(2).multilineTextAlignment(.leading)
@@ -357,19 +357,24 @@ struct ChatThumb: View {
     let item: ChatAttachment
     let message: ChatMessage
     var fit = false
+    /// A small tile or the picture beside a quote.
+    var small = false
     @Environment(AppState.self) private var app
     @State private var image: UIImage?
     @State private var blurred: UIImage?
+    private var known: UIImage? { ChatMedia.shared.peek(item.assetID) ?? (small ? ChatMedia.shared.peek(item.assetID + "-small") : nil) }
     var body: some View {
         Color.clear.overlay {
-            if let image = image ?? ChatMedia.shared.peek(item.assetID) { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill).transition(.opacity) }
+            if let image = image ?? known { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill).transition(.opacity) }
             else if let blurred { Image(uiImage: blurred).resizable().aspectRatio(contentMode: fit ? .fit : .fill).blur(radius: 10, opaque: true) }
             else if !fit { Rectangle().fill(.quaternary).overlay { Image(systemName: item.kind == .video ? "video.fill" : "photo.fill").foregroundStyle(.tertiary) } }
         }
         .clipped()
         .task(id: item.assetID + message.id) {
-            if image == nil, let small = item.preview.flatMap({ Data(base64Encoded: $0) }) { blurred = UIImage(data: small) }
-            if let loaded = await ChatMedia.shared.thumbnail(item, of: message, api: app.api) { withAnimation(.easeOut(duration: image == nil && blurred != nil ? 0.25 : 0)) { image = loaded } }
+            // Already in memory, for example when scrolling back: nothing to prepare a second time.
+            if let known { image = known; return }
+            if image == nil, let data = item.preview.flatMap({ Data(base64Encoded: $0) }) { blurred = UIImage(data: data) }
+            if let loaded = await small ? ChatMedia.shared.tile(item, of: message, api: app.api) : ChatMedia.shared.thumbnail(item, of: message, api: app.api) { withAnimation(.easeOut(duration: image == nil && blurred != nil ? 0.25 : 0)) { image = loaded } }
         }
     }
 }

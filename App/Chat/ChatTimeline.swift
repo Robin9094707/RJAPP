@@ -71,7 +71,7 @@ struct ChatMediaTimeline: View {
     }
     private func tile(_ item: ChatViewerItem) -> some View {
         Button { viewing = item } label: {
-            ChatThumb(item: item.attachment, message: item.message).aspectRatio(1, contentMode: .fill)
+            ChatThumb(item: item.attachment, message: item.message, small: columns > 2).aspectRatio(1, contentMode: .fill)
                 .overlay(alignment: .bottom) {
                     HStack(spacing: 3) {
                         if times { Text(item.message.date.formatted(columns > 3 ? .dateTime.day().month(.defaultDigits) : .dateTime.day().month(.defaultDigits).hour().minute())) }

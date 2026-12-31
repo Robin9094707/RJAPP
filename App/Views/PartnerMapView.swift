@@ -24,6 +24,7 @@ struct PartnerMapView: View {
 
     @State private var care = CareCenter.shared
     @State private var addingAlert = false
+    @State private var showingDetails = false
     @State private var sendingTrip = false
     @State private var level = PanelLevel.middle
     @State private var arrived = false
@@ -49,6 +50,9 @@ struct PartnerMapView: View {
         .sheet(isPresented: $showingPlaceEditor) { GeofenceEditorView(initialCoordinate: partnerCoordinate) }
         .sheet(isPresented: $showingPlaces) { GeofenceListView() }
         .sheet(isPresented: $addingAlert) { PlaceAlertSheet() }
+        .sheet(isPresented: $showingDetails, onDismiss: { withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) { centerOnPartner() } }) {
+            PlaceDetails(place: placeName, address: address, coordinate: partnerCoordinate, accuracy: partnerAccuracy, distance: distance, minutes: walkMinutes, route: openRoute)
+        }
         .sheet(isPresented: $sendingTrip) { CompanionSheet() }
         .modifier(CareProblem())
         .task { await arrive() }
@@ -83,8 +87,9 @@ struct PartnerMapView: View {
                 Marker(trip.name ?? "Ziel", systemImage: "flag.checkered", coordinate: .init(latitude: trip.latitude, longitude: trip.longitude)).tint(LovePalette.pink)
             }
             if let coordinate = partnerCoordinate {
-                if let accuracy = partnerAccuracy, accuracy > 25 {
-                    MapCircle(center: coordinate, radius: accuracy).foregroundStyle(LovePalette.blue.opacity(0.13)).stroke(LovePalette.blue.opacity(0.4), lineWidth: 1)
+                if let accuracy = partnerAccuracy {
+                    // Above the labels, otherwise the 3D houses hide it.
+                    MapCircle(center: coordinate, radius: accuracy).foregroundStyle(LovePalette.blue.opacity(0.18)).stroke(LovePalette.blue.opacity(0.7), lineWidth: 1.5).mapOverlayLevel(level: .aboveLabels)
                 }
                 Annotation(partnerName, coordinate: coordinate, anchor: .bottom) { pin }.annotationTitles(.hidden)
             }
@@ -109,7 +114,8 @@ struct PartnerMapView: View {
                     .overlay(alignment: .topTrailing) { if let ride { RideGlyph(ride: ride, size: 12).foregroundStyle(.white).padding(6).background(LovePalette.blue, in: Capsule()).offset(x: 10, y: -4) } }
             }
             Image(systemName: "triangle.fill").font(.system(size: 13)).foregroundStyle(.white).rotationEffect(.degrees(180)).shadow(color: .black.opacity(0.2), radius: 2, y: 2)
-        }.scaleEffect(arrived ? 1 : 0.2, anchor: .bottom).onTapGesture { appState.open(.partner) }
+        }.scaleEffect(arrived ? 1 : 0.2, anchor: .bottom).onTapGesture { showDetails() }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Standort von \(partnerName)").accessibilityHint("Zeigt mehr Details").accessibilityAddTraits(.isButton).accessibilityAction { showDetails() }.accessibilityIdentifier("map-pin")
     }
     private var mapButtons: some View {
         VStack(spacing: 0) {
@@ -141,7 +147,7 @@ struct PartnerMapView: View {
 
     private var panelHead: some View {
         HStack(spacing: 13) {
-            BatteryRingAvatar(name: partnerName, level: appState.partner?.presence?.batteryLevel, charging: appState.partner?.presence?.batteryState == "charging", size: 56).onTapGesture{appState.open(.partner)}
+            BatteryRingAvatar(name: partnerName, level: appState.partner?.presence?.batteryLevel, charging: appState.partner?.presence?.batteryState == "charging", size: 56).onTapGesture { showDetails() }
             VStack(alignment: .leading, spacing: 2) {
                 Text(partnerName).font(.title2.bold()).lineLimit(1)
                 Text(placeLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -151,10 +157,21 @@ struct PartnerMapView: View {
                         if let distance { Text("· " + distance.formatted(.measurement(width: .abbreviated, usage: .road))).foregroundStyle(.secondary) }
                     }.font(.caption.weight(.semibold))
                 }
-            }
+                if let locateNote { Text(locateNote).font(.caption).foregroundStyle(.secondary).lineLimit(2).transition(.opacity) }
+            }.animation(.smooth(duration: 0.25), value: locateNote)
             Spacer(minLength: 0)
             BatteryBadge(level: appState.partner?.presence?.batteryLevel, state: appState.partner?.presence?.batteryState)
+            refreshButton
         }
+    }
+    /// Always in reach, also when the card is small.
+    private var refreshButton: some View {
+        Button { locate() } label: {
+            ZStack {
+                if refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold)).foregroundStyle(LovePalette.pink) }
+            }.frame(width: 40, height: 40).background(LovePalette.pink.opacity(0.13), in: Circle()).contentShape(Circle())
+        }.buttonStyle(.plain).disabled(refreshing || partnerCoordinate == nil && appState.partner?.presence?.locationSharing != true)
+            .accessibilityLabel("Standort aktualisieren").accessibilityIdentifier("map-refresh")
     }
     /// A shop or café says more than its house number.
     private var placeLine: String { if let ride { return ride.words.prefix(1).uppercased() + ride.words.dropFirst() }; guard let placeName, placeName != address else { return address }; return placeName + " · " + address }
@@ -257,8 +274,18 @@ struct PartnerMapView: View {
         return Measurement(value: meters, unit: UnitLength.meters)
     }
 
+    /// Stays on the map: closer, so that the circle is seen, with everything known about the place below.
+    private func showDetails() {
+        guard partnerCoordinate != nil else { return }
+        Haptics.impact(.soft); showingDetails = true
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { level = .middle; centerOnPartner() }
+    }
     private func centerOnPartner() {
         guard let coordinate = partnerCoordinate else { return }
+        if showingDetails {
+            position = .camera(MapCamera(centerCoordinate: coordinate, distance: max(170, min((partnerAccuracy ?? 0) * 11, 20_000_000)), heading: 0, pitch: 0))
+            return
+        }
         position = .camera(
             MapCamera(centerCoordinate: coordinate, distance: max(ride == nil ? 1_100 : 2_200,min((partnerAccuracy ?? 0)*5,20_000_000)), heading: 0, pitch: 35)
         )
@@ -334,7 +361,8 @@ struct PartnerMapView: View {
                         appState.receivePartnerPresence(presence)
                         if let date=presence.locationTimestamp?.rjDate,date.timeIntervalSince(asked) > -15 {
                             resolveAddress();withAnimation(reduceMotion ? nil:.smooth(duration:0.6)) {centerOnPartner()}
-                            locateNote="Gerade aktualisiert";Haptics.success();return
+                            locateNote="Gerade aktualisiert";Haptics.success();refreshing=false
+                            try? await Task.sleep(for:.seconds(4));if !Task.isCancelled,!refreshing {locateNote=nil};return
                         }
                     }
                     if cursor == nil {try await Task.sleep(for:.seconds(2))}

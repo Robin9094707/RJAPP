@@ -24,7 +24,7 @@ import UniformTypeIdentifiers
     private init() {
         automatic = UserDefaults.standard.object(forKey: "rjlove.cache-auto") as? Bool ?? true
         limitMB = UserDefaults.standard.object(forKey: "rjlove.cache-limit-mb") as? Int ?? 500
-        memory.totalCostLimit = 60 << 20
+        memory.totalCostLimit = 80 << 20
     }
     func reloadPreferences() {
         automatic = UserDefaults.standard.object(forKey: "rjlove.cache-auto") as? Bool ?? true
@@ -36,6 +36,14 @@ import UniformTypeIdentifiers
     func peek(_ id: String) -> UIImage? { id.isEmpty ? nil : memory.object(forKey: id as NSString) }
     func keep(_ image: UIImage, for id: String) { memory.setObject(image, forKey: id as NSString, cost: Int(image.size.width * image.scale * image.size.height * image.scale * 4)) }
 
+    /// For small tiles: a tenth of the memory of the picture in the conversation.
+    func tile(_ item: ChatAttachment, of message: ChatMessage, api: APIClient) async -> UIImage? {
+        let id = item.assetID, key = id + "-small"
+        if let image = peek(key) ?? peek(id) { return image }
+        let file = Self.folder.appendingPathComponent("thumb-" + id + ".jpg")
+        guard !id.isEmpty, FileManager.default.fileExists(atPath: file.path), let image = await Self.decode(file, pixels: 420) else { return await thumbnail(item, of: message, api: api) }
+        Self.touch(file); keep(image, for: key); return image
+    }
     /// The preview only, a few hundred kilobytes at most, never the original of a large photo.
     func thumbnail(_ item: ChatAttachment, of message: ChatMessage, api: APIClient) async -> UIImage? {
         let id = item.assetID
@@ -131,7 +139,7 @@ import UniformTypeIdentifiers
     func drop(_ item: ChatAttachment) { if let file = stored(item) { try? FileManager.default.removeItem(at: file) } }
     func forget(_ message: ChatMessage) {
         for item in message.payload.items { for id in [item.assetID, item.videoID ?? ""] where !id.isEmpty {
-            memory.removeObject(forKey: id as NSString)
+            memory.removeObject(forKey: id as NSString); memory.removeObject(forKey: (id + "-small") as NSString)
             for file in (try? FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent.contains(id) { try? FileManager.default.removeItem(at: file) }
         } }
     }

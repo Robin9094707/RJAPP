@@ -380,8 +380,12 @@ struct ChatRow: Identifiable, Equatable {
 
     private func rebuild() {
         let sender = ChatSender.shared
-        let start = from.flatMap { id in messages.firstIndex { $0.id == id } } ?? 0
-        let messages = self.messages[start...], hasOlder = olderOnServer || start > 0
+        // Older compilers trip over a local name that is also used in the lines before it, hence `all`.
+        let all: [ChatMessage] = self.messages
+        var start = 0
+        if let from { start = all.firstIndex { $0.id == from } ?? 0 }
+        let messages: ArraySlice<ChatMessage> = all[start...]
+        let hasOlder: Bool = olderOnServer || start > 0
         if self.hasOlder != hasOlder { self.hasOlder = hasOlder }
         var list: [(ChatMessage, ChatRow.Outgoing?)] = messages.map { ($0, nil) }
         if !hasNewer {
@@ -391,7 +395,13 @@ struct ChatRow: Identifiable, Equatable {
         if legacy { list += underway.map { ($0, .init(failure: nil, hasFiles: false)) } }
         var result: [ChatRow] = []; result.reserveCapacity(list.count + 20)
         // Cards from pages that are not loaded wait until somebody scrolls there.
-        var waiting = events.values.filter { !$0.deleted && !hiddenEvents.contains($0.group.rawValue) && !$0.refs.isEmpty && !(hasOlder && $0.date < messages.first?.date ?? .distantPast) && !(hasNewer && $0.date > messages.last?.date ?? .distantFuture) }.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
+        let earliest: Date = hasOlder ? messages.first?.date ?? .distantPast : .distantPast
+        let latest: Date = hasNewer ? messages.last?.date ?? .distantFuture : .distantFuture
+        let open: [ChatEvent] = events.values.filter { event in
+            guard !event.deleted, !event.refs.isEmpty, !hiddenEvents.contains(event.group.rawValue) else { return false }
+            return event.date >= earliest && event.date <= latest
+        }
+        var waiting: [ChatEvent] = open.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
         func between(_ start: Date?, _ end: Date?) -> Bool { waiting.last.map { event in event.date < end ?? .distantFuture } ?? false }
         var shown: Date?
         func place(before end: Date?) {

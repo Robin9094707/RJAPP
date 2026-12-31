@@ -430,7 +430,7 @@ final class AppState {
             LoveNotesService.adopt(address: snapshot.features.widgetURL, base: profile?.baseURL)
             Task { await LoveNotesService.shared.refresh(app: self) }
             if let question = snapshot.dailyQuestion { dailyQuestion = question }
-            WalkieService.shared.attach(self)
+            WalkieService.shared.attach(self); CallCenter.shared.attach(self)
             if UIApplication.shared.applicationState == .active { WalkieService.shared.refresh() }
             lastSync = .now
             connectionMessage = "Gerade synchronisiert"
@@ -1342,6 +1342,8 @@ extension AppState {
             if argument.hasPrefix("--open="), let page = HomeQuickAction(rawValue: value) { open(page) }
             if argument.hasPrefix("--setting="), let page = SettingsPage(rawValue: value) { open(.setting(page)) }
             if argument.hasPrefix("--shared"), let tab = ChatDetailsView.Tab.allCases.first(where: { $0.key == value }) { open(.shared(tab)) }
+            if argument.hasPrefix("--call=") { CallCenter.shared.app = self; CallCenter.shared.pretend(value) }
+            if argument == "--calls" { open(AppPlace.calls) }
             if argument == "--hearts" { open(AppPlace.hearts) }
             if argument == "--facts" { open(.facts) }
             if argument == "--plans" { open(.plans) }

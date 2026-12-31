@@ -66,10 +66,13 @@ struct MessengerView: View {
             }
             .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { focused = false; app.open(.profile) } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Mein Profil und Einstellungen").accessibilityIdentifier("chat-profile") }
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button { focused = false; app.open(.profile) } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Mein Profil und Einstellungen").accessibilityIdentifier("chat-profile")
+                    Button("Suchen", systemImage: "magnifyingglass") { focused = false; app.showingSearch = true }.accessibilityIdentifier("chat-search")
+                }
                 // The picture of the other one lies beneath the navigation bar, which takes every touch there. So the touch belongs to the bar itself.
                 ToolbarItem(placement: .principal) { Button { focused = false; app.open(.partner) } label: { Color.clear.frame(width: 96, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Profil öffnen") }
-                ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { focused = false; app.showingSearch = true }.accessibilityIdentifier("chat-search") }
+                ToolbarItem(placement: .topBarTrailing) { Button("Anrufen", systemImage: "phone") { focused = false; CallCenter.shared.call() }.accessibilityLabel("\(partner) anrufen").accessibilityIdentifier("chat-call") }
             }
             .confirmationDialog(chosen?.title(mine: chosen?.ownerID == store.me, partner: partner) ?? "", isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }), titleVisibility: .visible, presenting: chosen) { event in
                 Button("Antworten") { actions.answer(event) }

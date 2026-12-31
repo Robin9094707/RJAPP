@@ -52,7 +52,7 @@ extension APIClient {
     private static var turn = 0
     /// Somebody is recording. Nobody else may switch the session off or change it until that is over.
     static var recording: Bool {
-        AudioStudioService.shared.hasRecording || VoiceNoteService.shared.starting || VoiceNoteService.shared.recording
+        CallCenter.shared.usesSound || AudioStudioService.shared.hasRecording || VoiceNoteService.shared.starting || VoiceNoteService.shared.recording
             || WalkieService.shared.recording || RadioTones.shared.recording != nil || LiveTranscriber.listening
     }
     /// Lets go shortly afterwards, unless something else plays or records by then.

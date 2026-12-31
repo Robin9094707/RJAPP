@@ -59,6 +59,7 @@ private struct PartnerPlaces: View {
         PlaceGrid("Kino & Zuhause", [.cinema, .playlist, .airplay, .homeKit, .documents])
         PlaceGrid("Alltag", [.health, .poop, .live])
         LoveGroup("Dieser Chat") {
+            PartnerRow("Anrufe", "phone.fill", .green, .calls); LoveRowDivider()
             PartnerRow("Herzen & Monate", "heart.fill", LovePalette.pink, .hearts); LoveRowDivider()
             if app.features?.nicknameEnabled == true || NicknameEditor.preview { Button { naming = true } label: { PartnerLine(title: "Spitzname", symbol: "face.smiling.inverse", tint: LovePalette.coral, detail: app.partner?.realName == nil ? nil : app.partner?.displayName) }.buttonStyle(.plain); LoveRowDivider() }
             if app.features?.scheduledEnabled == true { Button { app.open(.plans) } label: { PartnerLine(title: "Geplante Nachrichten", symbol: "calendar.badge.clock", tint: LovePalette.blue, detail: ChatStore.shared.planCount == 0 ? nil : "\(ChatStore.shared.planCount) geplant") }.buttonStyle(.plain).accessibilityIdentifier("partner-plans"); LoveRowDivider() }
@@ -80,7 +81,7 @@ private struct PartnerQuick: View {
     private var quick: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            button("Chat", "message.fill") { app.openChat() }
+            button("Anruf", "phone.fill") { CallCenter.shared.call() }
             button("Funk", "antenna.radiowaves.left.and.right") { app.open(.walkie) }
             button("Karte", "location.fill") { app.open(.map) }
             button("Furz", "wind") { app.open(.recordFart) }
@@ -288,6 +289,7 @@ struct PartnerSeenLine: View {
         switch typing {
         case nil: break
         case "audio": return "nimmt auf …"
+        case "dictate": return "diktiert einen Text …"
         case "send_photo": return "sendet Foto …"
         case "send_video": return "sendet Video …"
         case "send_pdf": return "sendet PDF …"

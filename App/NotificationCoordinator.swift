@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) -> Bool {
         SiriMessageHandler.post = { await ChatReplies.siri($0) }; SendLoveMessageIntent.post = { await ChatReplies.siri($0) }; SiriPeople.teach()
         UNUserNotificationCenter.current().delegate = self
-        PhoneWatchLink.shared.start()
+        PhoneWatchLink.shared.start(); CallCenter.shared.begin()
         BackgroundRefreshCoordinator.shared.handler = { await BackgroundDeliveryService.shared.run(source: "iOS-Hintergrundaktualisierung") }
         BackgroundRefreshCoordinator.shared.register()
         let action = UNNotificationAction(identifier: "RJ_SCHEDULE_WAKE", title: "Weckruf jetzt einplanen", options: [])

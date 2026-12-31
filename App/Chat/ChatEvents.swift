@@ -7,6 +7,7 @@ extension AppState {
         case "chat": if let id { chatJump = id }; openChat()
         case "fart": studioFocus = id; open(.studio)
         case "heart": showingSearch = false; notificationDestination = nil; open(AppPlace.hearts)
+        case "call": showingSearch = false; open(AppPlace.calls)
         case "lovenote": open(.loveNotes)
         case "question": open(.question)
         case "visit": open(.timeline)
@@ -36,6 +37,7 @@ struct ChatEventView: View {
     var body: some View {
         Group {
             if event.kind == "fart", let clip = event.details.clip { sided { ChatFartCard(clip: clip, mine: mine, theme: theme, partner: partner, open: open) } }
+            else if event.kind == "call" { sided { ChatCallCard(event: event, mine: mine, theme: theme, partner: partner, open: open) } }
             else if event.kind == "instant", event.details.picture == true { sided { ChatInstantCard(event: event, mine: mine, partner: partner, original: open) } }
             else if event.quiet { line.frame(maxWidth: .infinity).padding(.vertical, 5) }
             else { sided { card } }

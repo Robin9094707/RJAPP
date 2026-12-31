@@ -12,6 +12,7 @@ enum AppPlace: Hashable {
     case serverStorage
     case care
     case hearts
+    case calls
 }
 
 extension AppState {
@@ -92,6 +93,7 @@ struct AppPlaceView: View {
         case .serverStorage: ServerStoragePage()
         case .care: CarePage()
         case .hearts: HeartsPage()
+        case .calls: CallHistoryPage()
         }
     }
 }
@@ -215,6 +217,7 @@ struct MainView: View {
             if old.contains(.action(.timeline)), !new.contains(.action(.timeline)) { appState.openedTrip = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now; appState.hurryPhotoWish(); CelebrationStage.shared.appeared(); DuetCenter.shared.look() }
+        .modifier(CallLayer())
         .modifier(MainSheets())
         .modifier(MainCovers())
     }

@@ -45,7 +45,7 @@ import SwiftUI
             await voice.record(limit: 600)
             guard mine == run, active else { if mine == run { discardFile() }; return }
             guard voice.recording else { set(.idle); if let error = voice.error { failed?(error) }; return }
-            while mine == run, voice.recording { ChatStore.shared.type("audio"); try? await Task.sleep(for: .seconds(1)) }
+            while mine == run, voice.recording { ChatStore.shared.type(dictating ? "dictate" : "audio"); try? await Task.sleep(for: .seconds(1)) }
             // The time limit or a phone call ended it: keep what was said.
             if mine == run, phase == .holding || phase == .locked { listen() }
         }

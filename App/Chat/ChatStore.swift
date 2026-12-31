@@ -17,12 +17,13 @@ struct ChatPage: Decodable {
     var state: String?
     var unread: Int?
     var hearing: ChatHearing?
+    var call: CallHint?
     var offline: PresencePayload.Offline?
     var supers: [ChatSuper]?
     var live: ChatLiveParts?
     var liveMarks: [String: String]?
     enum CodingKeys: String, CodingKey {
-        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers, live, hearing
+        case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers, live, hearing, call
         case liveMarks = "live_marks"
         case hasOlder = "has_older", hasNewer = "has_newer", serverTime = "server_time"
     }
@@ -306,6 +307,7 @@ struct ChatRow: Identifiable, Equatable {
         }
         // The server also answers every 25 seconds when nothing happened. Then there is nothing to write down.
         if changed || restyled { save() }
+        CallCenter.shared.hint(page.call)
         if let list = page.supers { waitingSupers = list; playSupers() }
     }
     private func take(_ incoming: [ChatEvent]?) {
@@ -538,7 +540,7 @@ struct ChatRow: Identifiable, Equatable {
     func type(_ kind: String = "text") {
         guard let app, !legacy, sending == nil, scope != "preview", Date.now.timeIntervalSince(lastTyping) > 3 else { return }
         lastTyping = .now
-        Task { _ = try? await app.api.chatPost("/typing", ["active": true, "kind": kind], as: EmptyResponse.self) }
+        Task { _ = try? await app.api.chatPost("/typing", ["active": true, "kind": kind == "dictate" && app.features?.dictatingEnabled != true ? "text" : kind], as: EmptyResponse.self) }
     }
     func stopTyping() {
         guard let app, !legacy, sending == nil, lastTyping != .distantPast else { return }

@@ -72,6 +72,9 @@ struct ChatRow: Identifiable, Equatable {
     private(set) var theme = ChatTheme()
     private(set) var pinned: [String] = []
     private(set) var unread = 0
+    /// What the icon shows. Only told when it is certain, so a start without a connection clears nothing.
+    private func count(_ value: Int) { if unread != value { unread = value }; if badge != value { badge = value; AppBadge.set(value) } }
+    @ObservationIgnored private var badge: Int?
     /// Counts what arrived while the reader was further up.
     private(set) var arrivals = 0
     private(set) var legacy = false
@@ -110,7 +113,8 @@ struct ChatRow: Identifiable, Equatable {
     @ObservationIgnored private var played: Set<String> = []
     /// A bubble whose own effect should play as soon as it is on the screen.
     @ObservationIgnored var landing: String?
-    private var seen: Bool { isVisible && UIApplication.shared.applicationState == .active }
+    /// The conversation is what somebody looks at right now, not only something below another page.
+    var seen: Bool { isVisible && UIApplication.shared.applicationState == .active && (app?.chatOnTop ?? true) }
     @ObservationIgnored private var generation = 0
     /// The conversation shows only its end. What lies before this message is already here, but costs nothing until somebody scrolls there.
     @ObservationIgnored private var from: String?
@@ -205,10 +209,10 @@ struct ChatRow: Identifiable, Equatable {
     }
     private func reset() {
         generation += 1
-        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset()
+        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); messages = []; events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset(); DuetCenter.shared.reset()
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
-    func signOut() { reset(); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
+    func signOut() { reset(); badge = nil; AppBadge.set(0); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
 
     func appear(_ app: AppState) {
         attach(app); watchers += 1
@@ -285,7 +289,7 @@ struct ChatRow: Identifiable, Equatable {
         if position { seq = page.seq; state = page.state ?? "" }
         let look = page.theme ?? ChatTheme(), restyled = look != theme
         if restyled { withAnimation(.easeInOut(duration: 0.6)) { theme = look } }
-        pinned = page.pinned ?? pinned; unread = isVisible && UIApplication.shared.applicationState == .active ? 0 : page.unread ?? unread  // whoever looks at the chat has read it
+        pinned = page.pinned ?? pinned; if let value = page.unread { count(seen ? 0 : value) }  // whoever looks at the chat has read it
         if typing != nil, page.typing == nil, page.messages.contains(where: { $0.ownerID != me }) {
             // The words take the place of the dots at once. Animated, both need room for a moment and the list jumps up and back.
             var swap = Transaction(); swap.disablesAnimations = true
@@ -439,17 +443,17 @@ struct ChatRow: Identifiable, Equatable {
     // MARK: Sending and changing
 
     /// Kept in the outbox until the server has it, then on the server until its time. It never shows up as a message before.
-    func plan(_ payload: ChatPayload, drafts: [ChatDraft] = [], at time: ChatPlanTime) -> Bool {
-        do { try ChatSender.shared.add(payload, drafts: drafts, plan: time); lastTyping = .distantPast; return true }
+    func plan(_ payload: ChatPayload, drafts: [ChatDraft] = [], at time: ChatPlanTime, shrink: Bool = ChatShrink.on) -> Bool {
+        do { try ChatSender.shared.add(payload, drafts: drafts, plan: time, shrink: shrink); lastTyping = .distantPast; return true }
         catch { self.error = "Die Nachricht konnte nicht vorbereitet werden: " + error.localizedDescription; return false }
     }
-    func send(_ payload: ChatPayload, drafts: [ChatDraft] = []) {
+    func send(_ payload: ChatPayload, drafts: [ChatDraft] = [], shrink: Bool = ChatShrink.on) {
         if legacy { Task { await sendLegacy(payload, drafts) }; return }
         #if DEBUG
         if scope == "preview" { messages.append(ChatMessage(id: UUID().uuidString, ownerID: me, date: .now, payload: payload)); rebuild(); if let name = payload.effect { effect = (UUID().uuidString, name) }; return }
         #endif
         do {
-            let item = try ChatSender.shared.add(payload, drafts: drafts)
+            let item = try ChatSender.shared.add(payload, drafts: drafts, shrink: shrink)
             lastTyping = .distantPast
             if let name = payload.effect { played.insert(item.id); if ChatEffect(rawValue: name)?.fullScreen == true { effect = (item.id, name) } }
         } catch { self.error = "Die Nachricht konnte nicht vorbereitet werden: " + error.localizedDescription }
@@ -513,10 +517,10 @@ struct ChatRow: Identifiable, Equatable {
     }
     func readThrough() async {
         greet()
-        guard let app, !legacy, isVisible, UIApplication.shared.applicationState == .active, !hasNewer, let last = messages.last(where: { $0.ownerID != me && !$0.deleted }), last.readAt == nil else { return }
+        guard let app, !legacy, seen, !hasNewer, let last = messages.last(where: { $0.ownerID != me && !$0.deleted }), last.readAt == nil else { return }
         for message in messages where message.ownerID != me && message.payload.autoplay == true { UserDefaults.standard.set(true, forKey: "rjlove.opened." + message.id) }
         struct Answer: Decodable { let read: Int }
-        if (try? await app.api.chatPost("/read", ["through": last.id], as: Answer.self)) != nil { unread = 0 }
+        if (try? await app.api.chatPost("/read", ["through": last.id], as: Answer.self)) != nil { count(0) }
     }
     var topics: Bool { !legacy && app?.features?.tagsEnabled == true }
     func type(_ kind: String = "text") {

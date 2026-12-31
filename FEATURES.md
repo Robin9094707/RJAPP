@@ -1,4 +1,12 @@
-# RJ Love – aktuelle Funktionen (App 13.7.0)
+# RJ Love – aktuelle Funktionen (App 13.8.0)
+
+## Stand 13.8.0
+
+- Die Zahl am App-Symbol zeigt genau die ungelesenen Chatnachrichten, auch wenn auf der Uhr gelesen wurde.
+- RJ Love meldet sich bei Siri als Nachrichten-App an; ab iOS 27 auch über die neuen Nachrichten-Befehle.
+- Fotos und Videos werden platzsparend gesendet; „Originalqualität“ gibt es je Nachricht oder für immer.
+- Das Profil wächst aus dem Profilbild, die Karte aus der Standortkarte.
+- Eine kleine Überraschung für euch zwei.
 
 ## Stand 13.7.0
 - Karte im Stil von „Wo ist“: ganzer Bildschirm, Karte zum Hochziehen, Satellit, beide zusammen zeigen, laufende Fahrt mit gezeichneter Strecke.

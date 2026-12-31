@@ -41,6 +41,8 @@ struct OutboxItem: Codable, Identifiable, Hashable, Sendable {
     var plan: ChatPlanTime?
     /// Answered in a notification (13.6): "notification", or "wrist" for the watch. "siri": spoken to Siri (13.7).
     var reply: String?
+    /// Pictures and videos still have to be made smaller (13.8).
+    var shrink: Bool?
 }
 
 /// Messages on their way. Each has a folder of its own that survives a crash, a restart and a dead connection.
@@ -57,10 +59,10 @@ enum ChatOutbox {
     static func write(_ item: OutboxItem) throws { try JSONEncoder().encode(item).write(to: home(item.id).appendingPathComponent("item.json"), options: .atomic) }
     static func remove(_ id: String) { try? FileManager.default.removeItem(at: home(id)) }
 
-    static func add(payload: ChatPayload, drafts: [ChatDraft], id: String = UUID().uuidString, plan: ChatPlanTime? = nil, reply: String? = nil) throws -> OutboxItem {
+    static func add(payload: ChatPayload, drafts: [ChatDraft], id: String = UUID().uuidString, plan: ChatPlanTime? = nil, reply: String? = nil, shrink: Bool = false) throws -> OutboxItem {
         let home = home(id); try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         do {
-            var item = OutboxItem(id: id, date: .now, payload: payload, files: [], plan: plan, reply: reply)
+            var item = OutboxItem(id: id, date: .now, payload: payload, files: [], plan: plan, reply: reply, shrink: shrink && !drafts.isEmpty ? true : nil)
             var attachments = payload.attachments ?? []
             for draft in drafts {
                 let index = attachments.count
@@ -93,6 +95,7 @@ enum ChatOutbox {
 
     static func deliver(_ original: OutboxItem, over transport: ChatTransport, claiming: Bool = false, progress: @escaping @Sendable (Double) -> Void) async throws -> (OutboxItem, ChatMessage) {
         var item = original
+        if item.shrink == true { item = try await ChatShrink.run(item, claiming: claiming) }
         let home = home(item.id)
         for index in item.files.indices where item.files[index].sha == nil {
             let (sha, size) = try await Task.detached { [name = item.files[index].file] in try ChatTransport.fingerprint(home.appendingPathComponent(name)) }.value
@@ -181,8 +184,8 @@ enum ChatOutbox {
     }
     func reload() { items = ChatOutbox.all(); changed?() }
 
-    @discardableResult func add(_ payload: ChatPayload, drafts: [ChatDraft] = [], plan: ChatPlanTime? = nil) throws -> OutboxItem {
-        let item = try ChatOutbox.add(payload: payload, drafts: drafts, plan: plan)
+    @discardableResult func add(_ payload: ChatPayload, drafts: [ChatDraft] = [], plan: ChatPlanTime? = nil, shrink: Bool = ChatShrink.on) throws -> OutboxItem {
+        let item = try ChatOutbox.add(payload: payload, drafts: drafts, plan: plan, shrink: shrink)
         items.append(item); changed?(); kick(); SiriPeople.donate()
         return item
     }

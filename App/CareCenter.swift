@@ -124,7 +124,7 @@ import SwiftUI
 
     /// Looks what is due. Every great scene comes once and waits until somebody really sees it.
     func look(_ now: Date = .now) {
-        guard open, show == nil, let app = CareCenter.shared.app, !app.showingChangelog, !app.setupJourney.presented else { return }
+        guard open, show == nil, !DuetCenter.shared.shown, let app = CareCenter.shared.app, !app.showingChangelog, !app.setupJourney.presented else { return }
         let care = CareCenter.shared, calendar = Calendar(identifier: .gregorian), year = calendar.component(.year, from: now)
         if let trip = care.arrived { put(.arrival(trip)); return }
         // The whole first week counts, so nobody misses it. A new iPhone in June gets none.

@@ -1,3 +1,4 @@
+import Intents
 import ActivityKit
 import CoreLocation
 import Foundation
@@ -360,6 +361,7 @@ final class AppState {
         if let value = live.activity { keep(\.activity, value.activity); keep(\.lastOpened, value.lastOpened) }
         if let value = live.storage { keep(\.storageByUser, value) }
         if let value = live.care { CareCenter.shared.adopt(value) }
+        if let value = live.duet { DuetCenter.shared.adopt(value) }
         if live.people != nil || live.presence != nil { updateWidgetSnapshot() }
         // Whether these are new or only unknown yet: right after a full comparison nothing has to be loaded again.
         if first, lastSync.map({ Date.now.timeIntervalSince($0) < 3 }) ?? true { return }
@@ -733,7 +735,9 @@ final class AppState {
         get {updateOfferedDay==WidgetSharedStore.localDayStamp() ? updateOfferedVersion:nil}
         set {updateOfferedVersion=newValue;updateOfferedDay=WidgetSharedStore.localDayStamp()}
     }
+    @ObservationIgnored private var askingSiri = false
     func offerForegroundMoments() {
+        guard !askingSiri else { return }
         if pendingQuickCapture != nil { acceptQuickCaptureRequest(); return }
         presentPendingNotification()
         guard notificationDestination == nil, pendingNotificationRoute == nil, UIApplication.shared.applicationState == .active, !showingChangelog, !showingSearch, !showingWake, !showingStatus, !showingHealthUpgrade, !showingDiagnosis, !showingPermissionReminder, !showingUpdate, !showingInvite, !showingEvening, myStatus?.isQuiet != true, !setupJourney.presented, !showingFartRecorder, pendingSweet == nil, pendingPhotoRequest == nil else { return }
@@ -745,9 +749,16 @@ final class AppState {
         // Asked once, and only when the server can keep the answer. iOS itself asks only after a yes here.
         if features?.surroundingsEnabled == true, !SurroundingsService.asked, partner != nil {showingInvite=true;return}
         CelebrationStage.shared.look()
-        if CelebrationStage.shared.show != nil {return}
+        DuetCenter.shared.look()
+        if CelebrationStage.shared.show != nil || DuetCenter.shared.shown {return}
         // Asked once. Whoever says later finds it in the profile.
         if CareCenter.shared.enabled, CareCenter.shared.known, CareCenter.shared.myBirthday == nil, !defaults.bool(forKey:"rjlove.birthday-asked") {defaults.set(true,forKey:"rjlove.birthday-asked");CelebrationStage.shared.askingBirthday=true;return}
+        // Without this question iOS never offers RJ Love when somebody writes with Siri. Asked once; the settings have it too.
+        if INPreferences.siriAuthorizationStatus() == .notDetermined, SiriPeople.partner != nil, !defaults.bool(forKey:"rjlove.siri-asked"), !ProcessInfo.processInfo.arguments.contains("--preview") {
+            defaults.set(true,forKey:"rjlove.siri-asked"); askingSiri = true
+            INPreferences.requestSiriAuthorization { _ in Task { @MainActor [weak self] in self?.askingSiri = false; SiriPeople.teach(); self?.offerForegroundMoments() } }
+            return
+        }
         if permissionReminderDue {defaults.set(Date.now,forKey:Self.permissionAskedKey);showingPermissionReminder=true;return}
         if health.needsExpandedAccess {showingHealthUpgrade=true;return}
         if defaults.object(forKey:"rjlove.sweet-autoplay") == nil || defaults.bool(forKey:"rjlove.sweet-autoplay") {
@@ -1020,8 +1031,17 @@ final class AppState {
         }
     }
 
+    @ObservationIgnored private var taughtPerson: SiriPeople.Person?
+    /// Once per start and name: Siri then knows whom one writes to in RJ Love.
+    private func teachChatIndex() {
+        #if compiler(>=6.4)
+        guard #available(iOS 27.0, *), let person = SiriPeople.partner, person != taughtPerson else { return }
+        taughtPerson = person; Task(priority: .utility) { await ChatIndex.teach() }
+        #endif
+    }
     private func updateWidgetSnapshot() {
         if let partner { SiriPeople.know(id: partner.id, name: partner.displayName, other: partner.realName) }
+        teachChatIndex()
         var value = WidgetSnapshot(
             partnerName: partner?.displayName ?? "Schatzi",
             partnerBattery: partner?.presence?.batteryLevel,

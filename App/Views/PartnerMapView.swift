@@ -5,6 +5,7 @@ import SwiftUI
 struct PartnerMapView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.grown) private var grown
     @State private var refreshing=false
     @State private var liveTask:Task<Void,Never>?
     @State private var live=false
@@ -39,6 +40,7 @@ struct PartnerMapView: View {
         GeometryReader { area in
             ZStack(alignment: .bottom) {
                 map(bottom: level.height(area.size.height)).ignoresSafeArea()
+                    .overlay { if grown == .map, !satellite, let spot = partnerCoordinate { StillMapVeil(latitude: spot.latitude, longitude: spot.longitude) } }
                 MapPanel(level: $level, room: area.size.height) { panelHead } content: { panelBody }
                     .offset(y: arrived ? 0 : area.size.height * 0.6)
             }
@@ -69,7 +71,12 @@ struct PartnerMapView: View {
     /// From high above the town down to the person, while the card rises from below.
     private func arrive() async {
         guard !arrived else { return }
-        if let spot = partnerCoordinate, !reduceMotion {
+        if grown == .map, let spot = partnerCoordinate {
+            // Out of the card: the same piece of the world, then a little closer. No flight from high above.
+            position = .region(MKCoordinateRegion(center: spot, latitudinalMeters: 900, longitudinalMeters: 900))
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 380))
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.9)) { centerOnPartner() }
+        } else if let spot = partnerCoordinate, !reduceMotion {
             position = .camera(MapCamera(centerCoordinate: spot, distance: 26_000, heading: 0, pitch: 0))
             try? await Task.sleep(for: .milliseconds(120))
             withAnimation(.smooth(duration: 1.25)) { centerOnPartner() }
@@ -114,7 +121,7 @@ struct PartnerMapView: View {
                     .overlay(alignment: .topTrailing) { if let ride { RideGlyph(ride: ride, size: 12).foregroundStyle(.white).padding(6).background(LovePalette.blue, in: Capsule()).offset(x: 10, y: -4) } }
             }
             Image(systemName: "triangle.fill").font(.system(size: 13)).foregroundStyle(.white).rotationEffect(.degrees(180)).shadow(color: .black.opacity(0.2), radius: 2, y: 2)
-        }.scaleEffect(arrived ? 1 : 0.2, anchor: .bottom).onTapGesture { showDetails() }
+        }.scaleEffect(arrived || grown == .map ? 1 : 0.2, anchor: .bottom).onTapGesture { showDetails() }
             .accessibilityElement(children: .ignore).accessibilityLabel("Standort von \(partnerName)").accessibilityHint("Zeigt mehr Details").accessibilityAddTraits(.isButton).accessibilityAction { showDetails() }.accessibilityIdentifier("map-pin")
     }
     private var mapButtons: some View {

@@ -35,7 +35,10 @@ enum SiriPeople {
     }
     static func fits(_ spoken: INPerson, _ partner: Person) -> Bool {
         if spoken.customIdentifier == partner.id || spoken.personHandle?.value == partner.id { return true }
-        let said = plain(spoken.displayName)
+        return fits(spoken.displayName, partner)
+    }
+    static func fits(_ spoken: String, _ partner: Person) -> Bool {
+        let said = plain(spoken)
         guard !said.isEmpty else { return false }
         for known in partner.names {
             let name = plain(known)
@@ -51,6 +54,8 @@ enum SiriPeople {
 final class SiriMessageHandler: NSObject, INSendMessageIntentHandling {
     /// Puts the words into the outbox of this device and says whether they left already.
     @MainActor static var post: (String) async -> Bool = { _ in false }
+    private let own: (@MainActor (String) async -> Bool)?
+    init(_ own: (@MainActor (String) async -> Bool)? = nil) { self.own = own; super.init() }
 
     func resolveRecipients(for intent: INSendMessageIntent) async -> [INSendMessageRecipientResolutionResult] {
         guard let partner = SiriPeople.partner else { return [INSendMessageRecipientResolutionResult.unsupported()] }
@@ -67,7 +72,7 @@ final class SiriMessageHandler: NSObject, INSendMessageIntentHandling {
     func handle(intent: INSendMessageIntent) async -> INSendMessageIntentResponse {
         guard ChatAccess.load() != nil, let words = intent.content?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return INSendMessageIntentResponse(code: .failureRequiringAppLaunch, userActivity: nil) }
         // Kept safely in the outbox either way, so a missing connection only delays it.
-        let left = await Self.post(words)
+        let left = if let own { await own(words) } else { await Self.post(words) }
         return INSendMessageIntentResponse(code: left ? .success : .inProgress, userActivity: nil)
     }
 }

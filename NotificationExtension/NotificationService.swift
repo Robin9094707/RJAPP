@@ -17,7 +17,7 @@ final class NotificationService: UNNotificationServiceExtension {
             var call = URLRequest(url: url, timeoutInterval: 12); call.httpMethod = "POST"; call.httpBody = Data("{}".utf8); call.setValue("application/json", forHTTPHeaderField: "Content-Type")
             URLSession.shared.dataTask(with: call).resume()
         }
-        if content.userInfo["rj_event_kind"] as? String == "record_chat" { content.categoryIdentifier = "RJ_CHAT" }
+        if content.userInfo["rj_event_kind"] as? String == "record_chat" { content.categoryIdentifier = "RJ_CHAT"; number(content) }
         let note = content.userInfo["rj_event_kind"] as? String == "love_note"
         guard let link = content.userInfo["rj_image"] as? String, let url = URL(string: link), url.scheme == "https" else { if note { refreshWidgets() } else if content.categoryIdentifier == "RJ_CHAT" { refreshChat() } else { finish() }; return }
         download = URLSession.shared.downloadTask(with: url) { [weak self] file, response, _ in
@@ -32,6 +32,12 @@ final class NotificationService: UNNotificationServiceExtension {
             if note { self?.refreshWidgets() } else { self?.finish() }
         }
         download?.resume()
+    }
+    /// The server says how many messages wait. An older one does not, then this iPhone counts on from what the app knew last.
+    private func number(_ content: UNMutableNotificationContent) {
+        let store = UserDefaults(suiteName: "group.de.rj.love")
+        let count = content.badge?.intValue ?? (store?.integer(forKey: "rjlove.badge") ?? 0) + 1
+        content.badge = NSNumber(value: count); store?.set(count, forKey: "rjlove.badge")
     }
     private func refreshWidgets() {
         Task { _ = await LoveWidgetLink.refresh(); WidgetCenter.shared.reloadAllTimelines(); finish() }

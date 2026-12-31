@@ -37,6 +37,8 @@ with zipfile.ZipFile(root/'RJ-Love-unsigned.ipa') as archive:
     assert share['CFBundleIdentifier']=='de.rj.love.share' and share['CFBundleVersion']==build
     preview=plistlib.loads(archive.read(app+'PlugIns/RJLoveChatPreview.appex/Info.plist'))
     assert preview['CFBundleIdentifier']=='de.rj.love.chatpreview' and preview['CFBundleVersion']==build
+    siri=plistlib.loads(archive.read(app+'PlugIns/RJLoveSiri.appex/Info.plist'))
+    assert siri['CFBundleIdentifier']=='de.rj.love.siri' and siri['CFBundleVersion']==build and siri['NSExtension']['NSExtensionAttributes']['IntentsSupported']==['INSendMessageIntent'], 'Siri extension wrong'
     watch=plistlib.loads(archive.read(app+'Watch/RJLoveWatch.app/Info.plist'))
     assert (watch['CFBundleIdentifier'],watch['WKCompanionAppBundleIdentifier'])==('de.rj.love.watchkitapp','de.rj.love') and watch['CFBundleVersion']==build and watch['CFBundleShortVersionString']==version
     faces=plistlib.loads(archive.read(app+'Watch/RJLoveWatch.app/PlugIns/RJLoveWatchWidgets.appex/Info.plist'))

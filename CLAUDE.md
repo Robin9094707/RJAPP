@@ -77,4 +77,9 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `ChatStore.messages` ist alles Geladene, `rows` nur das Ende davon (`from`). Beim Hochscrollen kommt erst das Vorhandene, dann der Server. `hasOlder` gilt für die Anzeige, `olderOnServer` für den Server.
 - Die Chat-Vorschau zeigt bei gesperrtem iPhone nur ungelesene Nachrichten; ob gesperrt ist, verrät `ChatAccess.unlockedMark`. Mitteilungen im Simulator ansehen: `--lab-quiet-push` (Debug), dann `simctl push` mit Kategorie `RJ_CHAT`.
 - `ChatPreview` braucht `-needed_framework,UserNotificationsUI` in `project.yml`: Der Code nutzt nichts daraus, ohne den Eintrag fehlt es im Programm und die Vorschau stürzt beim Öffnen ab.
+- Die Zahl am App-Symbol kommt vom Server (`ChatService.unread`), in der App setzt sie nur `AppBadge`. Nirgends sonst `setBadgeCount` aufrufen.
+- Siri als Nachrichten-App: `SiriExtension/` (INSendMessageIntent, deshalb nicht in `App/Info.plist`) und `App/SiriMessaging.swift` (iOS 27, nur mit `#if compiler(>=6.4)`). `sendMessage` und `draftMessage` gehören zusammen, Namen von `EntityQuery`-Typen müssen eindeutig sein.
+- Verkleinert wird erst im Ausgang (`ChatShrink` in `ChatOutbox.deliver`), nie beim Auswählen.
+- Unter der Navigationsleiste kommen keine Berührungen an: Das Profilbild im Chatkopf öffnet ein unsichtbarer Knopf in der Leiste (`principal`).
+- Profil und Karte wachsen aus ihrer Vorlage (`GrowPlace`, `GrowSource`). `GrowGestures` schaltet dabei das Schließen durch Ziehen nach unten ab, sonst gehen Aktualisieren und Karte verschieben nicht.
 - Älteres im Chat lädt `fillUp` in `MessengerView`, nicht ein `.task(id:)`: Beim schnellen Wischen springt `edge` kurz hin und her, und der Auslöser ging verloren.

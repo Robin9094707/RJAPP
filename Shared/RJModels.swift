@@ -445,6 +445,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var rideEnabled: Bool? = nil, voiceHeardEnabled: Bool? = nil
     /// From 13.7.0: place alerts, rules, birthdays and the company on the way.
     var careEnabled: Bool? = nil
+    /// From 13.8.0.
+    var duetEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
@@ -457,7 +459,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
-        case watchEnabled = "watch_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled"
+        case watchEnabled = "watch_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"

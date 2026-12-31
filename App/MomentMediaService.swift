@@ -64,23 +64,9 @@ enum MomentPreparation {
     }
     static func compact(_ media:SelectedMedia) async throws -> SelectedMedia {
         guard let original=media.files.first,media.kind != "live" else{return media}
-        var result=media
-        let destination=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+(media.kind=="video" ? ".mp4":".jpg"))
-        do {
-            if media.kind=="video" {
-                guard let exporter=AVAssetExportSession(asset:AVURLAsset(url:original),presetName:AVAssetExportPreset1920x1080) else{throw MediaError.unreadable}
-                exporter.shouldOptimizeForNetworkUse=true
-                try await exporter.export(to:destination,as:.mp4)
-            }else{
-                let data=try await Task.detached(priority:.userInitiated){()->Data in
-                    guard let source=CGImageSourceCreateWithURL(original as CFURL,nil),let image=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:3200] as CFDictionary),let jpeg=UIImage(cgImage:image).jpegData(compressionQuality:0.88) else{throw MediaError.unreadable};return jpeg
-                }.value
-                try data.write(to:destination,options:.atomic)
-            }
-            try Task.checkCancellation()
-            let before=(try original.resourceValues(forKeys:[.fileSizeKey])).fileSize ?? 0,after=(try destination.resourceValues(forKeys:[.fileSizeKey])).fileSize ?? 0
-            guard after>0,after<before else{try? FileManager.default.removeItem(at:destination);return media}
-            result.files=[destination];result.mimeTypes=[media.kind=="video" ? "video/mp4":"image/jpeg"];return result
-        }catch{try? FileManager.default.removeItem(at:destination);throw error}
+        let folder=FileManager.default.temporaryDirectory,name=UUID().uuidString
+        let found=media.kind=="video" ? try await ChatShrink.video(original,into:folder,name:name):await Task.detached(priority:.userInitiated){ChatShrink.picture(original,into:folder,name:name)}.value
+        guard let found else{return media}
+        var result=media;result.files=[found.file];result.mimeTypes=[found.mime];return result
     }
 }

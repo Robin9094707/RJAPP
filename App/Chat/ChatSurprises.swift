@@ -40,8 +40,8 @@ private struct SurpriseAnswer: Decodable { let item: ChatSurprise }
     }
     /// A newer app may know scenes this one does not. Those wait for the update.
     private var next: ChatSurprise.Waiting? { let done = seen; return waiting.first { !done.contains($0.id) && SurpriseEffect(rawValue: $0.effect) != nil } }
-    private var free: Bool {
-        guard let app, UIApplication.shared.applicationState == .active, app.phase == .authenticated, playing == nil, app.path.isEmpty, StackTrim.depth <= 1, ChatStore.shared.uncovered, !ChatStore.shared.playing, !keyboard else { return false }
+    var free: Bool {
+        guard let app, UIApplication.shared.applicationState == .active, app.phase == .authenticated, playing == nil, !DuetCenter.shared.shown, app.path.isEmpty, StackTrim.depth <= 1, ChatStore.shared.uncovered, !ChatStore.shared.playing, !keyboard else { return false }
         return !busy
     }
     /// An emergency recording always comes first; other recordings, the radio and films are not disturbed either.

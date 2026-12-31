@@ -107,11 +107,13 @@ struct ChatStorageView: View {
     @State private var media = ChatMedia.shared
     @State private var emptied = false
     @AppStorage(VideoStreaming.key) private var videoLimit = 30
+    @AppStorage(ChatShrink.key, store: ChatShrink.store) private var lighter = true
     private let steps = [100, 250, 500, 1000, 2000, 5000]
     var body: some View {
         Form {
             Section { LabeledContent("Auf diesem iPhone", value: ByteCountFormatter.string(fromByteCount: media.usedBytes, countStyle: .file)); if media.automatic { ProgressView(value: min(1, Double(media.usedBytes) / Double(Int64(media.limitMB) << 20))).tint(LovePalette.pink) } } footer: { Text("Kopien von Fotos, Videos, Dateien und Stimmen aus dem Chat.") }
             Section { Toggle("Automatisch aufräumen", isOn: $media.automatic); if media.automatic { Picker("Höchstens", selection: $media.limitMB) { ForEach(steps, id: \.self) { Text($0 < 1000 ? "\($0) MB" : "\($0 / 1000) GB").tag($0) } } } } footer: { Text("Was am längsten nicht angesehen wurde, wird zuerst entfernt. Es sind nur Kopien: Auf eurem Server bleibt immer alles, und beim Antippen wird es wieder geladen.") }
+            Section { Toggle("Platzsparend senden", isOn: $lighter) } footer: { Text("Fotos und Videos werden beim Senden verkleinert und bleiben trotzdem scharf. In Apple Fotos ändert sich nichts. Für ein einzelnes Original tippst du beim Senden unter dem Bild auf „Platzsparend“.") }
             Section { Picker("Videos als Kopie bis", selection: $videoLimit) { ForEach(VideoStreaming.steps, id: \.self) { Text("\($0) MB").tag($0) } } } footer: { Text("Größere Videos starten sofort als Stream und belegen hier nichts. Mit „In Fotos sichern“ bleiben sie trotzdem auf dem iPhone.") }
             Section { Button(emptied ? "Aufgeräumt" : "Jetzt alle Kopien entfernen", systemImage: emptied ? "checkmark" : "sparkles") { Task { await media.tidy(all: true); emptied = true; Haptics.success() } }.disabled(emptied || media.usedBytes == 0) }
         }.scrollContentBackground(.hidden).background(LoveBackground()).chatReturn().navigationTitle("Speicher auf dem iPhone").navigationBarTitleDisplayMode(.inline).task { await media.tidy() }

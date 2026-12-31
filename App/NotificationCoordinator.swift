@@ -1,4 +1,5 @@
 import Foundation
+import AppIntents
 import Intents
 import UIKit
 import UserNotifications
@@ -181,13 +182,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // A test somebody just asked for is always shown. Everything else only as a banner if that is switched on.
         let test = ["push_test", "external_test"].contains(info["rj_event_kind"] as? String ?? "")
         Task { @MainActor in
-            if chat && ChatStore.shared.isVisible { completionHandler([]); return }
+            if chat && ChatStore.shared.seen { completionHandler([]); return }
             if info["rj_silent"] as? Bool == true { completionHandler(.list); return }
             var options: UNNotificationPresentationOptions = .list
             if alarm || test || UserDefaults.standard.bool(forKey: NotificationCoordinator.bannerKey) { options.insert(.banner) }
             if alarm || Haptics.enabled && options.contains(.banner) { options.insert(.sound) }
             completionHandler(options)
         }
+    }
+}
+
+/// The number on the icon of the app: how many messages wait. The server sends it with every notification, the open app keeps it right.
+@MainActor enum AppBadge {
+    static func set(_ count: Int) {
+        UserDefaults(suiteName: ChatAccess.group)?.set(count, forKey: "rjlove.badge")
+        Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
     }
 }
 
@@ -203,6 +212,30 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if left { ChatOutbox.remove(item.id) } else { try? FileManager.default.removeItem(at: ChatOutbox.home(item.id).appendingPathComponent("claimed")) }
         ChatSender.shared.reload(); ChatSender.shared.kick()
         return left
+    }
+    /// The same with pictures or a recording, and with the identity of what was sent.
+    static func siri(_ words: String, files: [IntentFile]) async throws -> String {
+        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : String(words.prefix(4000))
+        var drafts: [ChatDraft] = []
+        for file in files.prefix(10) {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), place = folder.appendingPathComponent((file.filename as NSString).lastPathComponent)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: folder) }
+            try file.data.write(to: place)
+            if let draft = await ChatDrafts.file(place) { drafts.append(draft) }
+        }
+        let item = try ChatOutbox.add(payload: payload, drafts: drafts, reply: "siri", shrink: ChatShrink.on)
+        for draft in drafts { try? FileManager.default.removeItem(at: draft.file) }
+        ChatOutbox.claim(item.id)
+        if let transport = ChatTransport(), (try? await ChatOutbox.deliver(item, over: transport, claiming: true) { _ in }) != nil { ChatOutbox.remove(item.id) }
+        else { try? FileManager.default.removeItem(at: ChatOutbox.home(item.id).appendingPathComponent("claimed")) }
+        ChatSender.shared.reload(); ChatSender.shared.kick()
+        return item.id
+    }
+    /// Begun by voice, finished by hand: the words wait in the input field. What already stood there stays.
+    static func draft(_ words: String) {
+        let key = "rjlove.chat-draft", old = UserDefaults.standard.string(forKey: key) ?? ""
+        if !words.isEmpty { UserDefaults.standard.set([old, words].filter { !$0.isEmpty }.joined(separator: "\n"), forKey: key) }
+        AppDelegate.openedURL = URL(string: "rjlove://open?target=chat"); NotificationCenter.default.post(name: .rjNotificationOpened, object: nil)
     }
     static func send(_ words: String) async {
         guard let transport = ChatTransport() else { return }
@@ -246,6 +279,7 @@ final class NotificationCoordinator: ObservableObject {
             NotificationCheck(name: "Erlaubt", detail: settings.authorizationStatus == .authorized ? "Ja" : settings.authorizationStatus == .provisional ? "Nur leise" : "Nein", good: settings.authorizationStatus == .authorized, symbol: "bell.badge.fill"),
             NotificationCheck(name: "Sperrbildschirm", detail: Self.word(settings.lockScreenSetting), good: settings.lockScreenSetting == .enabled, symbol: "lock.iphone"),
             NotificationCheck(name: "Banner", detail: settings.alertSetting != .enabled || settings.alertStyle == .none ? "Aus" : settings.alertStyle == .alert ? "Bleibt stehen" : "Kurz", good: settings.alertSetting == .enabled && settings.alertStyle != .none, symbol: "rectangle.topthird.inset.filled"),
+            NotificationCheck(name: "Zahl am App-Symbol", detail: Self.word(settings.badgeSetting), good: settings.badgeSetting == .enabled, symbol: "app.badge.fill"),
             NotificationCheck(name: "Ton", detail: Self.word(settings.soundSetting), good: settings.soundSetting == .enabled, symbol: "speaker.wave.2.fill"),
             NotificationCheck(name: "Zustellung", detail: settings.scheduledDeliverySetting == .enabled ? "Gesammelt" : "Sofort", good: settings.scheduledDeliverySetting != .enabled, symbol: "bolt.fill"),
             NotificationCheck(name: "Trotz Fokus", detail: Self.word(settings.timeSensitiveSetting), good: settings.timeSensitiveSetting == .enabled, symbol: "moon.fill")]

@@ -17,6 +17,8 @@ REQUIRED = [
     "ShareExtension/RJLoveShare.entitlements",
     "ChatPreview/Info.plist",
     "ChatPreview/RJLoveChatPreview.entitlements",
+    "SiriExtension/Info.plist",
+    "SiriExtension/RJLoveSiri.entitlements",
     "NotificationExtension/RJLoveNotifications.entitlements",
     "WatchApp/Info.plist",
     "WatchApp/RJLoveWatch.entitlements",
@@ -46,6 +48,8 @@ for relative in [
     "ShareExtension/RJLoveShare.entitlements",
     "ChatPreview/Info.plist",
     "ChatPreview/RJLoveChatPreview.entitlements",
+    "SiriExtension/Info.plist",
+    "SiriExtension/RJLoveSiri.entitlements",
     "App/Resources/PrivacyInfo.xcprivacy",
     "WatchApp/Info.plist",
     "WatchApp/RJLoveWatch.entitlements",
@@ -66,7 +70,7 @@ except Exception as exc:
 
 project = (ROOT / "project.yml").read_text()
 workflow = (ROOT / ".github/workflows/build-ios.yml").read_text()
-for expected in ["de.rj.love", "de.rj.love.widgets", "de.rj.love.share", "de.rj.love.watchkitapp", 'iOS: "26.1"', "RJLoveWidgets"]:
+for expected in ["de.rj.love", "de.rj.love.widgets", "de.rj.love.share", "de.rj.love.siri", "de.rj.love.watchkitapp", 'iOS: "26.1"', "RJLoveWidgets"]:
     if expected not in project:
         fail(f"project.yml missing {expected}")
 for expected in ["workflow_dispatch", "CODE_SIGNING_ALLOWED=NO", "RJ-Love-unsigned.ipa", "RJ-Love-build.log"]:

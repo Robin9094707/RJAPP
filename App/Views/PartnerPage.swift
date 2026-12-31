@@ -61,6 +61,7 @@ private struct PartnerPlaces: View {
             if app.features?.nicknameEnabled == true || NicknameEditor.preview { Button { naming = true } label: { PartnerLine(title: "Spitzname", symbol: "face.smiling.inverse", tint: LovePalette.coral, detail: app.partner?.realName == nil ? nil : app.partner?.displayName) }.buttonStyle(.plain); LoveRowDivider() }
             if app.features?.scheduledEnabled == true { Button { app.open(.plans) } label: { PartnerLine(title: "Geplante Nachrichten", symbol: "calendar.badge.clock", tint: LovePalette.blue, detail: ChatStore.shared.planCount == 0 ? nil : "\(ChatStore.shared.planCount) geplant") }.buttonStyle(.plain).accessibilityIdentifier("partner-plans"); LoveRowDivider() }
             if app.features?.surprisesEnabled == true { let waiting = ChatStore.shared.surprises.filter { $0.seenAt == nil }.count; Button { app.open(.surprises) } label: { PartnerLine(title: "Überraschungen", symbol: "gift.fill", tint: LovePalette.pink, detail: waiting == 0 ? nil : waiting == 1 ? "1 wartet" : "\(waiting) warten") }.buttonStyle(.plain).accessibilityIdentifier("partner-surprises"); LoveRowDivider() }
+            if DuetCenter.shared.met { Button { app.openChat(); DuetCenter.shared.open() } label: { PartnerLine(title: "Zwei Hälften", symbol: "heart.fill", tint: LovePalette.pink) }.buttonStyle(.plain).accessibilityIdentifier("partner-duet"); LoveRowDivider() }
             PartnerRow("Hintergrund & Farben", "paintpalette.fill", LovePalette.pink, .setting(.look)); LoveRowDivider()
             Button { suggesting = true } label: { PartnerLine(title: "Profilbild vorschlagen", symbol: "person.crop.circle.badge.plus", tint: LovePalette.blue) }.buttonStyle(.plain).accessibilityIdentifier("partner-suggest-avatar"); LoveRowDivider()
             PartnerRow("Ereignisse im Chat", "rectangle.stack.fill", LovePalette.violet, .setting(.events)); LoveRowDivider()
@@ -101,8 +102,9 @@ private struct PartnerPlace: View {
         VStack(spacing: 0) {
             if presence?.locationSharing == true, let latitude = presence?.latitude, let longitude = presence?.longitude {
                 Button { app.open(.map) } label: {
-                    StillMap(latitude: latitude, longitude: longitude) { PartnerAvatar(name: name, size: 34).shadow(radius: 4, y: 2) }.frame(height: 190).allowsHitTesting(false)
+                    StillMap(latitude: latitude, longitude: longitude) { PartnerAvatar(name: name, size: 34).shadow(radius: 4, y: 2) }.frame(height: 190).allowsHitTesting(false).modifier(GrowSource(place: .map, radius: LoveMetrics.cardRadius))
                         .overlay(alignment: .bottomTrailing) { Label("Wo ist \(name)?", systemImage: "arrow.up.left.and.arrow.down.right").font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 8).glassEffect(.regular, in: Capsule()).padding(12) }
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Karte öffnen")
             }
             VStack(spacing: 10) {

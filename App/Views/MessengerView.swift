@@ -67,6 +67,8 @@ struct MessengerView: View {
             .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { focused = false; app.open(.profile) } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Mein Profil und Einstellungen").accessibilityIdentifier("chat-profile") }
+                // The picture of the other one lies beneath the navigation bar, which takes every touch there. So the touch belongs to the bar itself.
+                ToolbarItem(placement: .principal) { Button { focused = false; app.open(.partner) } label: { Color.clear.frame(width: 96, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Profil öffnen") }
                 ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { focused = false; app.showingSearch = true }.accessibilityIdentifier("chat-search") }
             }
             .confirmationDialog(chosen?.title(mine: chosen?.ownerID == store.me, partner: partner) ?? "", isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }), titleVisibility: .visible, presenting: chosen) { event in
@@ -98,7 +100,8 @@ struct MessengerView: View {
             // Opened from the Home Screen: what is on the screen now needs no notification any more.
             .task(id: phase == .active && app.path.isEmpty) {
                 guard phase == .active, app.path.isEmpty else { return }
-                try? await Task.sleep(for: .seconds(1.5)); await store.refresh()
+                await store.readThrough()
+                try? await Task.sleep(for: .seconds(1.5)); await store.refresh(); await store.readThrough()
                 if !Task.isCancelled, store.isVisible, !store.hasNewer { await AppDelegate.clearRead(before: .now) }
             }
             .onChange(of: text) { _, value in if !value.isEmpty { store.type() } else { store.stopTyping() } }
@@ -122,6 +125,7 @@ struct MessengerView: View {
                 if let typing = store.typing { TypingBubble(kind: typing).padding(.top, 7).padding(.horizontal, 16).transition(.asymmetric(insertion: .scale(scale: 0.7, anchor: .bottomLeading).combined(with: .opacity), removal: .opacity.animation(.easeOut(duration: 0.1)))).id("typing") }
             }
             .scrollTargetLayout().padding(.top, 8).padding(.bottom, 6)
+            .background { NoJumpToTop() }
             .modifier(ChatRevealShift())
             .animation(settled ? .smooth(duration: 0.3) : nil, value: tail)
             .offset(y: lift + hop)
@@ -279,11 +283,12 @@ struct MessengerView: View {
 
     private var pictures: [ChatViewerItem] { store.rows.compactMap { $0.outgoing == nil ? $0.message : nil }.flatMap { message in message.deleted ? [] : message.payload.items.indices.filter { message.payload.items[$0].visual }.map { ChatViewerItem(message: message, index: $0) } } }
     private func follow() {
+        // Also for what the server brings in the very first moment, before the list has settled.
+        Task { await store.readThrough() }
         guard settled else { return }
         // At the bottom the list grows upwards by itself; a second scroll would only fight with it.
         if !atBottom, store.rows.last?.message?.ownerID == store.me { toEnd() }
         if atBottom || store.rows.last?.message?.ownerID == store.me { store.seenNewest() }
-        Task { await store.readThrough() }
     }
     /// The lazy list can lose its place when keyboard, input field and new rows change at the same moment; then the page would stay empty.
     /// As soon as no row is visible it returns to where it was, and if that is not enough the list is built anew.
@@ -417,28 +422,29 @@ struct MessengerView: View {
         if onlyPinned { showPinned(false) }
         if closeKeyboardAfterSend { focused = false }
         Haptics.impact(.light)
-        func hand(_ payload: ChatPayload, _ drafts: [ChatDraft]) {
-            guard let time else { store.send(payload, drafts: drafts); return }
-            if store.plan(payload, drafts: drafts, at: time) { say(time.rhythm == .none ? "Geplant für " + ChatPlanTime.when(time.date ?? .now) : "Regelmäßig geplant") }
-        }
-        guard compact else { hand(payload, drafts); return }
-        model.preparing += 1
-        Task { var smaller: [ChatDraft] = []; for draft in drafts { smaller.append(await draft.compacted()) }; model.preparing -= 1; hand(payload, smaller) }
+        guard let time else { store.send(payload, drafts: drafts, shrink: compact); return }
+        if store.plan(payload, drafts: drafts, at: time, shrink: compact) { say(time.rhythm == .none ? "Geplant für " + ChatPlanTime.when(time.date ?? .now) : "Regelmäßig geplant") }
     }
+}
+/// A tap near the clock normally scrolls every list to its beginning. In a chat that is years away, and the picture right below is what was meant.
+private struct NoJumpToTop: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var view: UIView? = superview
+            while let here = view, !(here is UIScrollView) { view = here.superview }
+            (view as? UIScrollView)?.scrollsToTop = false
+        }
+    }
+    func makeUIView(context: Context) -> Probe { let view = Probe(); view.isUserInteractionEnabled = false; return view }
+    func updateUIView(_ view: Probe, context: Context) {}
 }
 private struct ChatRevealShift: ViewModifier { func body(content: Content) -> some View { content.offset(x: ChatReveal.shared.offset) } }
 extension ChatPayload {
     /// Cards and messages are both answered with the same gesture.
     @MainActor mutating func answer(_ message: ChatMessage?) { guard let id = message?.id else { return }; if ChatStore.shared.event(id) != nil { replyEvent = id } else { replyTo = id } }
 }
-extension ChatDraft {
-    /// Smaller only when it really saves space; the original stays in Photos.
-    func compacted() async -> ChatDraft {
-        guard kind == .image || kind == .video, let result = try? await MomentPreparation.compact(SelectedMedia(files: [file], mimeTypes: [mime], kind: kind.rawValue, capturedAt: .now, poster: thumb)), let smaller = result.files.first, smaller != file else { return self }
-        var copy = self; copy.file = smaller; copy.mime = result.mimeTypes.first ?? mime; copy.name = (name as NSString).deletingPathExtension + "." + smaller.pathExtension; if kind == .image, let size = ChatDrafts.measure(smaller) { copy.width = size.width; copy.height = size.height }; return copy
-    }
-}
-
 /// Sheets live here, so the conversation itself stays readable.
 private struct ChatSheets: ViewModifier {
     @Bindable var model: ChatDraftModel

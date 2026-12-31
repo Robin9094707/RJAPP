@@ -38,7 +38,6 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>INIntentsSupported</key>
 	<array>
-		<string>INSendMessageIntent</string>
 		<string>INShareFocusStatusIntent</string>
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>

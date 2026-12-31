@@ -178,7 +178,7 @@ struct ProfileSettingsDetailView: View {
             }
 
             case .storage:
-            Section("Auf diesem iPhone") { NavigationLink { ChatStorageView() } label: { Label("Chat-Medien automatisch aufräumen", systemImage: "sparkles") } }
+            Section("Auf diesem iPhone") { NavigationLink { ChatStorageView() } label: { Label("Chat-Medien: platzsparend senden und aufräumen", systemImage: "sparkles") } }
             Section("Speicher") {
                 StorageSummaryView()
                 LabeledContent("Von dir belegt", value: ByteCountFormatter.string(fromByteCount: Int64(appState.storageUsedBytes), countStyle: .file))

@@ -126,18 +126,77 @@ struct ChatReturn: ViewModifier {
 }
 extension View { func chatReturn() -> some View { modifier(ChatReturn()) } }
 
+/// Pages that grow out of what was tapped and shrink back into it: the profile out of the picture, the map out of its card.
+enum GrowPlace: String {
+    case profile, map
+    /// Only where the picture or the card really is beneath the new page. From everywhere else it opens as usual.
+    init?(_ place: AppPlace, over below: AppPlace?) {
+        switch (place, below) {
+        case (.action(.partner), .action(.messenger)): self = .profile
+        case (.action(.map), .action(.partner)): self = .map
+        default: return nil
+        }
+    }
+}
+extension EnvironmentValues { @Entry var growSpace: Namespace.ID?; @Entry var grown: GrowPlace? }
+struct GrowSource: ViewModifier {
+    let place: GrowPlace, radius: CGFloat
+    @Environment(\.growSpace) private var space
+    func body(content: Content) -> some View {
+        if let space { content.matchedTransitionSource(id: place, in: space) { $0.clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)) } } else { content }
+    }
+}
+/// Pulling down belongs to the page itself: it refreshes the profile and moves the map. Back leads the arrow and the swipe from the edge.
+private struct GrowGestures: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            // iOS adds its gestures while the page opens.
+            Task { [weak self] in for _ in 0..<6 { self?.calm(); try? await Task.sleep(for: .milliseconds(250)) } }
+        }
+        private func calm() {
+            var next: UIView? = superview
+            while let view = next {
+                for gesture in view.gestureRecognizers ?? [] where gesture.name?.hasSuffix("ZoomInteractiveDismissSwipeDown") == true || gesture.name?.hasSuffix("ZoomInteractiveDismissPinch") == true { gesture.isEnabled = false }
+                next = view.superview
+            }
+        }
+    }
+    func makeUIView(context: Context) -> Probe { let view = Probe(); view.isUserInteractionEnabled = false; return view }
+    func updateUIView(_ view: Probe, context: Context) {}
+}
+private struct GrowArrival: ViewModifier {
+    @Environment(\.growSpace) private var space
+    /// Decided once when the page opens; on the way back the path has already changed.
+    @State private var grown: GrowPlace?
+    init(place: AppPlace, below: AppPlace?) { _grown = State(initialValue: GrowPlace(place, over: below)) }
+    func body(content: Content) -> some View {
+        if let grown, let space { content.environment(\.grown, grown).background { GrowGestures() }.navigationTransition(.zoom(sourceID: grown, in: space)) } else { content }
+    }
+}
+extension AppState {
+    /// What lies directly beneath a page.
+    func below(_ place: AppPlace) -> AppPlace? {
+        guard let index = path.lastIndex(of: place) else { return path.last ?? .action(startPage) }
+        return index == 0 ? .action(startPage) : path[index - 1]
+    }
+}
+
 /// One stack: the start page, everything else above it. No tab bar.
 struct MainView: View {
     @Environment(AppState.self) private var appState
     @State private var cinema = CinemaCoordinator.shared
+    @Namespace private var growSpace
     private var miniPlayer: Bool { cinema.active && cinema.provider == "plex" && !cinema.screenVisible && cinema.foreground && !cinema.miniPlayerHidden }
     var body: some View {
         @Bindable var state = appState
         @Bindable var journey = appState.setupJourney
         NavigationStack(path: $state.path) {
             AppPlaceView(place: .action(appState.startPage))
-                .navigationDestination(for: AppPlace.self) { AppPlaceView(place: $0) }
+                .navigationDestination(for: AppPlace.self) { place in AppPlaceView(place: place).modifier(GrowArrival(place: place, below: appState.below(place))) }
         }
+        .environment(\.growSpace, growSpace)
         .modifier(CinemaVideoInset())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if miniPlayer { CinemaMiniPlayer().frame(height: 52).glassEffect(.regular.interactive(), in: Capsule()).padding(.horizontal, 14).padding(.vertical, 6).transition(.move(edge: .bottom).combined(with: .opacity)) }
@@ -147,6 +206,7 @@ struct MainView: View {
         .onChange(of: cinema.mediaID) { _, _ in cinema.miniPlayerHidden = false }
         .overlay { SurpriseOverlay() }
         .overlay { CelebrationOverlay() }
+        .overlay { DuetOverlay() }
         .sheet(isPresented: Bindable(CelebrationStage.shared).askingBirthday, onDismiss: { appState.offerForegroundMoments() }) { BirthdaySheet(theirs: false, first: true) }
         .task { CelebrationStage.shared.appeared() }
         .overlay(alignment: .top) { TVConnectionBanner() }
@@ -166,7 +226,7 @@ struct MainView: View {
             dismissKeyboard()
             if old.contains(.action(.timeline)), !new.contains(.action(.timeline)) { appState.openedTrip = nil }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now; CelebrationStage.shared.appeared() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now; CelebrationStage.shared.appeared(); DuetCenter.shared.look() }
         .modifier(MainSheets())
         .modifier(MainCovers())
     }

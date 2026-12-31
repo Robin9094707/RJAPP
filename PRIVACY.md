@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.7.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.8.0)
+
+**Neu in 13.8.0:** Fotos und Videos werden auf dem iPhone verkleinert, bevor sie zum eigenen Server gehen. Für Siri kennt das System den Anzeigenamen des Gegenübers und, wenn erlaubt, die Nachricht, die du diktierst. Die Überraschung liegt nur auf dem eigenen Server; der andere sieht deinen Teil erst, wenn beide fertig sind.
 
 **Neu in 13.7.0:**
 - **Ortsmitteilungen:** Euer Server merkt sich Ort, Umkreis und wer Bescheid bekommt. Nach der Mitteilung oder dem Entfernen ist der Eintrag weg. Beide sehen, was aussteht.

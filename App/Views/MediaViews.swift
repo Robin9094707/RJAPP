@@ -15,7 +15,7 @@ struct MediaComposer:View {
     @State private var assets:[String]?
     @State private var saved=false
     @State private var sharePlace=true
-    @State private var compact=false
+    @State private var compact=ChatShrink.on
     @State private var prepared:SelectedMedia?
     @State private var uploadError:String?
     var body:some View {NavigationStack{Form{
@@ -30,8 +30,8 @@ struct MediaComposer:View {
             else { Label("Kein Aufnahmeort in diesem Medium verfügbar",systemImage:"location.slash").font(.caption).foregroundStyle(.secondary) }
         }
         if saving{ProgressView(value:MediaTransfer.shared.progress);Text("\(Int(MediaTransfer.shared.progress*100)) % · \(MediaTransfer.shared.stage)")}
-        if media.kind != "live" {Toggle("Platzsparend teilen",isOn:$compact).disabled(saving || assets != nil);Text("Optional: Fotos bis 3200 Pixel mit hoher JPEG-Qualität, Videos bis 1080p. Nur wenn die neue Datei kleiner ist. Aufnahmezeit und freigegebener Ort bleiben im Moment erhalten; die Datei in Apple Fotos bleibt unverändert.").font(.caption).foregroundStyle(.secondary)}
-        Text("Standardmäßig bleiben die Originaldateien auf eurem Server. Sie können eigene Metadaten enthalten. Standardlimit: 256 MB pro Datei. Ein Live Photo wird mit beiden Originalbestandteilen gespeichert.").font(.footnote).foregroundStyle(.secondary)
+        if media.kind != "live" {Toggle("Platzsparend teilen",isOn:$compact).disabled(saving || assets != nil);Text("Fotos bis 3000 Pixel, Videos bis 1080p. Nur wenn die neue Datei kleiner ist. Aufnahmezeit und freigegebener Ort bleiben im Moment erhalten; die Datei in Apple Fotos bleibt unverändert.").font(.caption).foregroundStyle(.secondary)}
+        Text("Ohne „Platzsparend teilen“ kommen die Originaldateien auf euren Server. Beide können eigene Metadaten enthalten. Standardlimit: 256 MB pro Datei. Ein Live Photo wird mit beiden Originalbestandteilen gespeichert.").font(.footnote).foregroundStyle(.secondary)
     }.navigationTitle(kind == .chat ? "In unserem Gespräch":"Unser Moment").toolbar{
         ToolbarItem(placement:.cancellationAction){Button("Abbrechen"){dismiss()}.disabled(saving)}
         ToolbarItem(placement:.confirmationAction){Button("Teilen"){Task{await save()}}.disabled(saving)}

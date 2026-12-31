@@ -21,7 +21,8 @@ import UniformTypeIdentifiers
     var surprise: SurpriseWish?
     struct SurpriseWish: Identifiable { let id = UUID(); var words = ""; var color: String?; var moment: Date? }
     var dictating = false
-    var compact = false
+    /// Smaller pictures and videos are the rule. The button beside them sends the original for once.
+    var compact = ChatShrink.on
     var sheet: Sheet?
     var note: String?
     var menu = false
@@ -37,7 +38,7 @@ import UniformTypeIdentifiers
         preparing += 1
         Task { let draft = media.kind == "video" ? await ChatDrafts.video(file) : ChatDrafts.image(file, kind: media.kind == "live" && media.files.count > 1 ? .live : .image, video: media.kind == "live" ? media.files.last : nil); withAnimation { drafts.append(draft) }; preparing -= 1 }
     }
-    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = false; withEffect = false; color = nil; silent = false; time = nil }
+    func clear() { drafts = []; reply = nil; editing = nil; urgent = false; compact = ChatShrink.on; withEffect = false; color = nil; silent = false; time = nil }
 }
 
 struct ChatComposer: View {

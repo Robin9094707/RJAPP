@@ -13,6 +13,16 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "wonder", symbol: "gift.fill", tint: LovePalette.pink, title: "Eine kleine Überraschung",
+                        detail: "Nur für euch zwei. Mehr wird nicht verraten, sie meldet sich von selbst."),
+        WhatsNewFeature(id: "badge", symbol: "app.badge.fill", tint: .red, title: "Die Zahl stimmt wieder",
+                        detail: "Am App-Symbol steht genau, wie viele Nachrichten du noch nicht gelesen hast. Nach dem Lesen ist sie weg."),
+        WhatsNewFeature(id: "siri-chat", symbol: "waveform", tint: LovePalette.violet, title: "Siri kennt RJ Love als Chat",
+                        detail: "Bitte einmal erlauben, wenn die App danach fragt. Danach steht sie bei Siri neben den anderen Nachrichten-Apps."),
+        WhatsNewFeature(id: "compact", symbol: "photo.stack.fill", tint: LovePalette.blue, title: "Fotos und Videos schneller da",
+                        detail: "Sie werden jetzt platzsparend gesendet. „Originalqualität“ geht weiter, je Nachricht oder immer in den Einstellungen unter Speicher."),
+        WhatsNewFeature(id: "grow", symbol: "person.crop.circle.fill", tint: LovePalette.coral, title: "Schönere Wege",
+                        detail: "Ein Tipp aufs Profilbild öffnet das Profil, und die Standortkarte wächst weich zur großen Karte."),
         WhatsNewFeature(id: "peek", symbol: "bubble.left.and.text.bubble.right.fill", tint: LovePalette.pink, title: "Chat-Vorschau in der Mitteilung",
                         detail: "Mitteilung gedrückt halten und den Chat sehen. Sprachnachrichten spielst du direkt dort ab, auch auf dem Sperrbildschirm."),
         WhatsNewFeature(id: "find", symbol: "location.fill", tint: LovePalette.blue, title: "Die neue Karte",
@@ -174,7 +184,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.7.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.8.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

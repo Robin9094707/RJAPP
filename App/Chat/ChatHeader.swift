@@ -53,7 +53,7 @@ struct ChatHeader: View {
     var body: some View {
         Button(action: open) {
             VStack(spacing: 5) {
-                PartnerAvatar(name: name, size: nameInFront ? 54 : 48).zIndex(nameInFront ? 0 : 1)
+                PartnerAvatar(name: name, size: nameInFront ? 54 : 48).modifier(GrowSource(place: .profile, radius: 27)).zIndex(nameInFront ? 0 : 1)
                     .overlay(alignment: .bottomTrailing) { if online { OfflineBadge.of(presence).offset(x: 3, y: 2) } }
                     .overlay(alignment: .topTrailing) { ChatStatusBubble(words: presence?.ownWords) }
                 VStack(spacing: 0) {
@@ -64,6 +64,7 @@ struct ChatHeader: View {
                 if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date, onWatch: app.partnerOnWatch) } }
                 else { Label("Keine Verbindung", systemImage: OfflineText.symbol).font(.caption2.weight(.semibold)).foregroundStyle(.red).padding(.vertical, 2).transition(.opacity) }
             }
+            .contentShape(Rectangle())
             .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil).offset(y: nameInFront ? -21 : -24) }
         }.buttonStyle(.plain)
         .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }

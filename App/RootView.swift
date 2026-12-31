@@ -70,7 +70,10 @@ struct RootView:View {
             .overlay{LoveSplashOverlay()}
             #if DEBUG
             .task {
-                guard let name = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--celebrate=") })?.dropFirst(12) else { return }
+                guard let name = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--celebrate=") })?.dropFirst(12) else {
+                    if let name = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--duet=") })?.dropFirst(7) { try? await Task.sleep(for: .seconds(3)); DuetCenter.shared.rehearse(String(name)) }
+                    return
+                }
                 try? await Task.sleep(for: .seconds(3)); let stage = CelebrationStage.shared
                 if name == "new-year" { stage.preview(CelebrationStage.Show.newYear(2027)) } else if name == "birthday" { stage.preview(CelebrationStage.Show.birthday(theirs: true, age: 24)) }
                 else if name == "arrival" { stage.preview(CelebrationStage.Show.arrival(.init(id: "x", userID: "p", state: "arrived", startedAt: "", latitude: 0, longitude: 0, toPartner: true))) } else if let feast = Festival(rawValue: String(name)) { stage.preview(feast) }

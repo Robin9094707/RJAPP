@@ -77,7 +77,7 @@ final class ShareViewController: UIViewController {
         progress = 0
         var payload = ChatPayload(); let words = text.trimmingCharacters(in: .whitespacesAndNewlines); payload.text = words.isEmpty ? nil : String(words.prefix(4000))
         do {
-            let item = try ChatOutbox.add(payload: payload, drafts: drafts)
+            let item = try ChatOutbox.add(payload: payload, drafts: drafts, shrink: ChatShrink.on)
             for draft in drafts { try? FileManager.default.removeItem(at: draft.file) }
             guard let transport = ChatTransport() else { later = true; finished = true; return }
             ChatOutbox.claim(item.id)

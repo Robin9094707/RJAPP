@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.7.0"
+APP_VERSION = "13.8.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -558,6 +558,7 @@ class Database:
                 CREATE TABLE IF NOT EXISTS place_alerts (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, person_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL, armed INTEGER NOT NULL, hit_at TEXT, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS place_alerts_state ON place_alerts(state,person_id);
                 CREATE TABLE IF NOT EXISTS care_rules (user_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS duets (user_id TEXT PRIMARY KEY, words TEXT NOT NULL, sealed_at TEXT NOT NULL, seen_at TEXT);
                 CREATE TABLE IF NOT EXISTS care_told (key TEXT PRIMARY KEY, at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS birthdays (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, by_id TEXT NOT NULL, updated_at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS companions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, target_id TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, seen_at TEXT);
@@ -987,6 +988,16 @@ class APNSProvider:
                              topic=self.topic(device), push_type="background", expiration=int(time.time()) + 120)
         threading.Thread(target=work, daemon=True).start()
 
+    def badge(self, user_id: str, count: int) -> None:
+        """Only the number on the icon, for instance after reading on the watch. Nothing appears and nothing sounds."""
+        if not self.enabled: return
+        with self.app.database.connect() as db:
+            devices = [dict(r) for r in db.execute("SELECT * FROM devices WHERE user_id=?", (user_id,))]
+        def work():
+            for device in devices:
+                self.forget_if_invalid(device, *self.deliver(user_id, device["device_token"], device["environment"], {"aps": {"badge": count}}, topic=self.topic(device), push_type="alert", expiration=int(time.time()) + 86400))
+        threading.Thread(target=work, daemon=True).start()
+
     def _send_worker(self, user_id: str, event: dict[str, Any]) -> None:
         if event.get("kind") == "record_photo_request":
             return
@@ -1411,6 +1422,8 @@ class NotificationHub:
             target = "home"
         elif kind in {"drive_started", "drive_ended", "trip_check", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted", "place_alert", "offline_alert", "companion", "birthday"}:
             target = "partner"
+        elif kind == "duet":
+            target = "chat"
         elif kind in {"love_note", "app_update", "avatar_suggested"}:
             target = "home"  # older apps know this target; newer ones look at rj_event_kind
         if target in {"fart", "fart-comments", "record"} and not identifier:
@@ -1540,6 +1553,7 @@ class NotificationHub:
             aps["sound"] = "rj-alarm.caf"
         if details.get("command_id"):
             aps["content-available"] = 1  # lets the app set the AlarmKit alarm as well
+        aps["badge"] = self.app.chat.unread(user_id)
         payload = {"aps": aps, "rj_event_id": event["id"], "rj_event_kind": kind, "rj_url": self.navigation_url(event, user_id, job)}
         if details.get("silent"): payload["rj_silent"] = True
         if job:
@@ -2722,6 +2736,7 @@ class RJLoveApplication:
         self.transit = TransitService(self)
         self.journeys = JourneyService(self)
         self.care = CareService(self)
+        self.duet = DuetService(self)
         self.notes = LoveNotes(self)
         self.speech = SpeechService(self)
         self.chat = ChatService(self)
@@ -3019,7 +3034,7 @@ class RJLoveApplication:
 
     NICKNAME_LENGTH = 24
     # Texts the server wrote itself. Words of the two are never changed.
-    OWN_WORDS = ("battery_", "charging_", "drive_", "geofence_", "place_alert", "offline_alert", "companion", "birthday", "app_update", "photo_request_nudge", "status", "radio_pause", "avatar_")
+    OWN_WORDS = ("battery_", "charging_", "drive_", "geofence_", "place_alert", "offline_alert", "companion", "birthday", "duet", "app_update", "photo_request_nudge", "status", "radio_pause", "avatar_")
     THEIR_WORDS = {"record_chat", "chat_reaction", "love_note", "wake_request", "wake", "love_alarm"}
 
     def nickname(self, viewer, target, db=None):
@@ -4436,7 +4451,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "duet_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4602,6 +4617,49 @@ class RJLoveApplication:
         for handler in list(self.logger.handlers):
             handler.close()
             self.logger.removeHandler(handler)
+
+
+class DuetService:
+    """One sentence of each. What the other one wrote is only given out once both are there."""
+    LONGEST = 140
+
+    def __init__(self, app): self.app = app
+
+    def overview(self, db, user_id):
+        rows = {r["user_id"]: r for r in db.execute("SELECT * FROM duets")}
+        mine, theirs = rows.get(user_id), rows.get(next(iter(self.app.partner_ids(user_id)), None))
+        both = bool(mine and theirs)
+        return {"mine": mine["words"] if mine else None, "waiting": bool(theirs), "theirs": theirs["words"] if both else None,
+                "since": max(mine["sealed_at"], theirs["sealed_at"]) if both else None, "seen": bool(both and mine["seen_at"])}
+
+    def knows(self, db, user_id):
+        """An older app could show nothing, so it is told nothing either. After its update it finds out by itself."""
+        row = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone()
+        return version_tuple((json.loads(row[0]) if row else {}).get("app_version") or "") >= (13, 8, 0)
+
+    def post(self, user_id, what, body):
+        partner = next(iter(self.app.partner_ids(user_id)), None)
+        if not partner: raise APIError(400, "no_partner", "Kein Gegenüber verbunden.")
+        push = None
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            before = self.overview(db, user_id)
+            if what == "seal":
+                words = " ".join(safe_text(body.get("words"), 1000, allow_empty=False).split())
+                if not words or len(words) > self.LONGEST: raise APIError(400, "invalid_words", f"Bitte einen Satz mit höchstens {self.LONGEST} Zeichen.")
+                if before["theirs"] is None:   # once both are joined nothing changes any more
+                    db.execute("INSERT INTO duets VALUES(?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET words=excluded.words,sealed_at=excluded.sealed_at", (user_id, words, iso_now()))
+                    if before["mine"] is None and self.knows(db, partner): push = "both" if before["waiting"] else "first"
+            elif what == "seen":
+                if before["theirs"] is not None: db.execute("UPDATE duets SET seen_at=COALESCE(seen_at,?) WHERE user_id=?", (iso_now(), user_id))
+            else: raise APIError(404, "not_found", "Route nicht gefunden.")
+            db.execute("COMMIT")
+            answer = self.overview(db, user_id)
+        if push:
+            name = self.app.user_by_id(user_id)["display_name"]
+            self.app.create_event(partner, "duet", *(("Es ist so weit 💗", f"{name} hat auch etwas für dich. Schau in RJ Love.") if push == "both" else ("Etwas wartet auf dich 💗", f"{name} hat etwas nur für dich. Schau in RJ Love.")), {})
+        self.app.chat.wake()
+        return answer
 
 
 class CareService:
@@ -5505,8 +5563,14 @@ class ChatService:
         # Big reactions this person has not seen yet. They wait here until the chat is really open.
         value["supers"] = [{"record_id": r["record_id"], "emoji": r["emoji"], "at": r["created_at"]} for r in db.execute("SELECT s.* FROM chat_super s JOIN records r ON r.id=s.record_id WHERE s.user_id<>? AND s.seen_at IS NULL AND r.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 5", (user_id,))]
         value["state"] = hashlib.sha256(json_bytes(value)).hexdigest()[:16]
-        value["unread"] = db.execute("SELECT count(*) FROM records r WHERE r.kind='chat' AND r.deleted_at IS NULL AND r.owner_id<>? AND r.created_at>? AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.unread_floor(db), user_id)).fetchone()[0]
+        value["unread"] = self.unread(user_id, db)
         return value
+
+    def unread(self, user_id, db=None):
+        """Messages of the other one that were not seen yet: in the chat and as the number on the icon."""
+        if db is None:
+            with self.app.database.connect() as own: return self.unread(user_id, own)
+        return db.execute("SELECT count(*) FROM records r WHERE r.kind='chat' AND r.deleted_at IS NULL AND r.owner_id<>? AND r.created_at>? AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.unread_floor(db), user_id)).fetchone()[0]
 
     @staticmethod
     def unread_floor(db):
@@ -5535,6 +5599,7 @@ class ChatService:
         put("activity", {"activity": activity, "last_opened": opened}, [opened, {k: [v["foreground_ended_at"], v["online"]] for k, v in activity.items()}])
         put("storage", {k: v["total"] for k, v in app.storage.usage(user_id, db).items()})
         put("care", app.care.overview(db, user_id))
+        put("duet", app.duet.overview(db, user_id))
         put("plans", app.plans.list(user_id, db))
         put("surprises", {"mine": app.surprises.own(user_id, db), "waiting": app.surprises.waiting(user_id, db)})
         one = lambda sql, *args: list(db.execute(sql, args).fetchone())
@@ -5926,7 +5991,7 @@ class ChatService:
         self.wake()
         return {"message": result, "server_time": iso_now()}
 
-    def read(self, user_id, body):
+    def read(self, user_id, body, watch=False):
         """Everything up to this message was seen."""
         with self.app.database.connect() as db:
             at, key = self.anchor(db, safe_text(body.get("through"), 64, allow_empty=False))
@@ -5936,7 +6001,9 @@ class ChatService:
                 db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)", (row["id"], user_id, now)); self.touch(db, row["id"])
             db.execute("UPDATE events SET read_at=? WHERE target_id=? AND kind='record_chat' AND read_at IS NULL AND json_extract(payload,'$.record_id') IN (SELECT id FROM records WHERE kind='chat' AND created_at<=?)", (now, user_id, at))
             db.execute("COMMIT")
-        if rows: self.wake(); self.widgets()
+        if rows:
+            self.wake(); self.widgets()
+            if watch: self.app.apns.badge(user_id, self.unread(user_id))   # the iPhone in the pocket does not know yet
         return {"read": len(rows)}
 
     TYPING_KINDS = ("audio", "send_photo", "send_video", "send_pdf", "send_file", "send_audio")
@@ -6017,7 +6084,7 @@ class ChatService:
 
     def post(self, handler, user_id, parts, body):
         if parts == ["v1", "chat", "messages"]: return self.send(handler, user_id, body)
-        if parts == ["v1", "chat", "read"]: return self.read(user_id, body)
+        if parts == ["v1", "chat", "read"]: return self.read(user_id, body, handler.from_watch)
         if parts == ["v1", "chat", "heard"]: return self.listened(user_id, body)
         if parts == ["v1", "chat", "typing"]: self.set_typing(user_id, body); return {}
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
@@ -8215,6 +8282,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200,self.app.choose_place(user_id,self.read_json().get("source")));return
             if path == "/v1/presence/refresh":
                 self.read_json();self._profile_refresh(user_id);return
+            if len(parts)==3 and parts[:2]==["v1","duet"]:
+                self.send_json(200,self.app.duet.post(user_id,parts[2],self.read_json()));return
             if len(parts)==3 and parts[:2]==["v1","care"]:
                 self.send_json(200,self.app.care.post(user_id,parts[2],self.read_json()));return
             if path == "/v1/journey/settings":

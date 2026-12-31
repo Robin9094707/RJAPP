@@ -14,13 +14,17 @@ spec=importlib.util.spec_from_file_location('rj_server',Path(__file__).resolve()
 server=importlib.util.module_from_spec(spec);spec.loader.exec_module(server)
 class Cinema42Tests(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();root=Path(self.tmp.name);config=server.default_config();config['server'].update(host='127.0.0.1',port=0,data_directory=str(root/'data'))
+  self.before=set(threading.enumerate());self.tmp=tempfile.TemporaryDirectory();root=Path(self.tmp.name);config=server.default_config();config['server'].update(host='127.0.0.1',port=0,data_directory=str(root/'data'))
   for i,u in enumerate(config['users']):u.update(username=f'viewer-{i}',password=f'cinema-password-{i}')
   self.app=server.RJLoveApplication(config,root/'config.json');self.http=server.build_server(self.app);self.thread=threading.Thread(target=self.http.serve_forever,daemon=True);self.thread.start();self.base=f'http://127.0.0.1:{self.http.server_port}'
   self.tokens=[self.request('/v1/auth/login',{'username':f'viewer-{i}','password':f'cinema-password-{i}','device_id':f'device-{i}'})['token'] for i in range(2)]
   self.user=config['users'][0]['id'];self.other=config['users'][1]['id'];self.app.cinema.bridge_stop.set();self.app.cinema.bridge_thread.join(timeout=2)
  def tearDown(self):
-  self.http.shutdown();self.http.server_close();self.app.close();self.thread.join();self.tmp.cleanup()
+  self.http.shutdown();self.http.server_close();self.app.close();self.thread.join()
+  # Short background tasks of the server (pushes, delivery) may still write: let them end before the folder goes.
+  end=time.monotonic()+5
+  for thread in set(threading.enumerate())-self.before:thread.join(max(0,end-time.monotonic()))
+  self.tmp.cleanup()
  def request(self,path,body=None,who=None,version=server.APP_VERSION):
   h={'X-RJ-App-Version':version,'X-RJ-Protocol':'5','Content-Type':'application/json'}
   if who is not None:h['Authorization']='Bearer '+self.tokens[who]

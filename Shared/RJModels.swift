@@ -66,6 +66,23 @@ struct PresencePayload: Codable, Hashable, Sendable {
     /// A drive that is certain and still going on. Sent from server 13.5.0 on.
     var driving: Driving?
     struct Driving: Codable, Hashable, Sendable { var tripID: String?; var since: String?; enum CodingKeys: String, CodingKey { case since, tripID = "trip_id" } }
+    /// The same with everything that is known about it: car, bus, tram or train. Sent from server 13.6.0 on.
+    var ride: Ride?
+    struct Ride: Codable, Hashable, Sendable {
+        /// car, bus, tram, train, or unknown while the timetable is still being asked.
+        var tripID: String?; var since: String?; var vehicle: String?; var standing: Bool?; var distance: Double?; var speed: Double?
+        var line: String?; var destination: String?; var stop: String?; var platform: String?; var delay: Int?; var nextStop: String?; var lastStop: String?
+        /// Set once it is over, for the one who drove only.
+        var arrived: String?
+        /// Whether the own iPhone shall show it as a Live Activity.
+        var activity: Bool?
+        enum CodingKeys: String, CodingKey { case since, vehicle, standing, speed, line, destination, stop, platform, delay, arrived, activity; case tripID = "trip_id", distance = "distance_m", nextStop = "next_stop", lastStop = "last_stop" }
+    }
+    /// What to show: the newer words, or what a server from 13.5 knows.
+    var onTheRoad: Ride? { ride ?? driving.map { Ride(tripID: $0.tripID, since: $0.since, vehicle: "car") } }
+    /// Somebody runs right now, with the newest pulse if it is shared. Sent from server 13.6.0 on.
+    var run: Run?
+    struct Run: Codable, Hashable, Sendable { var since: String?; var pulse: Int?; var pulseAt: String?; enum CodingKeys: String, CodingKey { case since, pulse, pulseAt = "pulse_at" }; var words: String { "rennt gerade" + (pulse.map { " · Puls \($0)" } ?? "") } }
     /// The iPhone does not answer, but the watch does.
     var watchOnly: Bool { offline != nil && watch?.only == true }
     /// What the Apple Watch reports about itself. Sent from server 13.4.0 on.
@@ -137,7 +154,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline, watch, driving
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline, watch, driving, ride, run
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version", iosVersion = "ios_version", thermal, linkQuality = "link_quality"
@@ -424,6 +441,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var fartStatusEnabled: Bool? = nil, storageEnabled: Bool? = nil, localTranscriptEnabled: Bool? = nil
     /// From 13.4.0: the watch without the iPhone.
     var watchEnabled: Bool? = nil
+    /// From 13.6.0: bus and train, corrections, the ride as a Live Activity, and how far somebody listened.
+    var rideEnabled: Bool? = nil, voiceHeardEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
@@ -436,7 +455,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
-        case watchEnabled = "watch_enabled"
+        case watchEnabled = "watch_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"

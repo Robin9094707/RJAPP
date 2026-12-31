@@ -297,11 +297,12 @@ enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise,
         do { try await work(api); return true }
         catch { if !(error is CancellationError) { notice = error.localizedDescription == ChatSendError.offline("").localizedDescription ? "Gerade keine Verbindung." : error.localizedDescription; WKInterfaceDevice.current().play(.failure) }; return false }
     }
-    func send(_ words: String, replyTo: String? = nil, silent: Bool = false) {
+    func send(_ words: String, replyTo: String? = nil, silent: Bool = false, quick: Bool = false) {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines); guard !text.isEmpty else { return }
         var payload = ChatPayload(); payload.text = String(text.prefix(4000)); payload.replyTo = replyTo; if silent, features?.silentEnabled == true { payload.silent = true }
         WKInterfaceDevice.current().play(.click)
-        WatchOutbox.shared.add(WatchOutgoing(payload: payload))
+        var item = WatchOutgoing(payload: payload); if quick { item.reply = "notification" }
+        WatchOutbox.shared.add(item)
     }
     func react(_ message: ChatMessage, _ emoji: String, big: Bool = false) {
         let same = message.reactions.contains { $0.userID == account?.userID && $0.emoji == emoji } && !big
@@ -324,6 +325,11 @@ enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise,
     func heard(_ clip: FartClip) {
         guard clip.ownerID != account?.userID, clip.heardAt == nil, features?.fartStatusEnabled == true, let api else { return }
         Task { if let new = try? await api.post("/v1/farts/\(clip.id)/heard", [:], as: FartClip.self) { replace(new) } }
+    }
+    /// How far a voice message was played here. Servers before 13.6 are not told.
+    func listened(_ asset: String, of message: ChatMessage, share: Double) {
+        guard message.ownerID != account?.userID, features?.voiceHeardEnabled == true, share >= 0.04, share > message.heard?[asset]?.share ?? 0, let api else { return }
+        Task { try? await api.post("/v1/chat/heard", ["id": message.id, "asset_id": asset, "share": min(1, share)]) }
     }
     func react(_ clip: FartClip, _ emoji: String) { WKInterfaceDevice.current().play(.click); Task { await act { self.replace(try await $0.post("/v1/farts/\(clip.id)/reaction", ["emoji": emoji], as: FartClip.self)) } } }
     func rate(_ clip: FartClip, _ stars: Int) {

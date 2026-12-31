@@ -27,7 +27,8 @@ struct WatchPartner: View {
         if let offline = model.presence?.offline { return offline.empty ? "Akku leer" + since(offline.since) : "Offline" + since(offline.since) }
         if let rest = model.presence?.rest { return "Hat Ruhe bis " + rest.until.formatted(date: .omitted, time: .shortened) }
         if model.presence?.focused == true { return "Hat den Fokus an" }
-        if model.presence?.driving != nil { return "Fährt gerade Auto" }
+        if let ride = model.presence?.onTheRoad { let words = ride.words; return words.prefix(1).uppercased() + words.dropFirst() + (ride.way.map { "\n" + $0 } ?? "") + (ride.facts.isEmpty || ride.distance == nil ? "" : "\n" + ride.facts) }
+        if let run = model.presence?.run { return run.words.prefix(1).uppercased() + run.words.dropFirst() }
         return model.active ? "Gerade in RJ Love" : model.glance.distance.map { "Entfernung: " + $0 } ?? "Alles in Ordnung"
     }
     private func since(_ text: String?) -> String { text?.rjDate.map { " seit " + $0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened) } ?? "" }

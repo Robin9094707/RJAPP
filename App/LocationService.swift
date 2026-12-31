@@ -255,6 +255,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     func updateActivity(_ motion: String) {
         switch motion {
         case "Auto": manager.activityType = .automotiveNavigation; stillSince = nil; setPace(.driving)
+            // At once a look at where it goes, so the first seconds of a drive are not lost.
+            if RideSense.shared.fresh, UIApplication.shared.applicationState != .active { manager.startUpdatingLocation() }
         case "Fahrrad", "Zu Fuß", "Laufen": manager.activityType = .fitness; stillSince = nil; setPace(.walking)
         case "Stationär":
             manager.activityType = .otherNavigation
@@ -304,6 +306,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         let location = settled(newest)
         watchPace(newest)
         lastLocation = location
+        RideSense.shared.look(newest)
         lastError = nil
         onLocation?(location)
         let asked = answering > .now && location.timestamp.timeIntervalSinceNow > -15
@@ -379,7 +382,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         let moved = lastSent.map { location.distance(from: $0) } ?? .greatestFiniteMagnitude
         // On the road a small parcel every 20 seconds carries all positions of that stretch.
         let service = LocationService.shared
-        let pause: Double = service.isLive ? 5 : service.isDriving ? 20 : 60
+        let pause: Double = service.isLive ? 5 : RideSense.shared.fresh ? 8 : service.isDriving ? 20 : 60
         guard force || Date.now.timeIntervalSince(lastUpload) >= pause || moved >= 150 && !service.isDriving else { return }
         guard let bytes = UserDefaults.standard.data(forKey: AppState.profileKey),
               let profile = try? JSONDecoder().decode(ServerProfile.self, from: bytes),
@@ -398,9 +401,12 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         api.configure(baseURL: url, token: token)
         do {
             let batch = TrackLog.shared.batch()
-            let data = try JSONSerialization.data(withJSONObject: body(location, points: batch))
+            var parcel = body(location, points: batch)
+            if let run = await RunSense.shared.report() { parcel["run"] = run }
+            let data = try JSONSerialization.data(withJSONObject: parcel)
             let answer = try await api.execute(try api.request(path: "/v1/presence/location", method: "POST", body: data), as: PresenceAnswer.self)
             LocationService.shared.setLive(until: answer.liveUntil?.rjDate)
+            if answer.knowsRides { await DriveActivityService.shared.update(answer.ride) }
             lastUpload = .now; lastSent = location
             TrackLog.shared.sent(batch)
             UserDefaults.standard.set(Date.now.rjISO8601, forKey: "rjlove.last-background-location-at")
@@ -428,6 +434,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         if let focused = FocusService.shared.refresh() { body["focused"] = focused }
         body["app_version"] = RJVersion.app; body["ios_version"] = UIDevice.current.systemVersion; body["thermal"] = Warmth.now.rawValue
         if status.motion != "Unbekannt" { body["motion"] = status.motion }
+        if let ride = RideSense.shared.report { body["ride"] = ride }
         if location.speed >= 0 { body["speed"] = location.speed }
         if location.course >= 0 { body["course"] = location.course }
         let level = UIDevice.current.batteryLevel
@@ -452,6 +459,16 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
 }
 
-struct PresenceAnswer: Decodable { let liveUntil: String?; enum CodingKeys: String, CodingKey { case liveUntil = "live_until" } }
+struct PresenceAnswer: Decodable {
+    let liveUntil: String?, ride: PresencePayload.Ride?
+    /// False for servers before 13.6 and for answers that say nothing about rides.
+    let knowsRides: Bool
+    enum CodingKeys: String, CodingKey { case ride, liveUntil = "live_until" }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        liveUntil = try box.decodeIfPresent(String.self, forKey: .liveUntil); knowsRides = box.contains(.ride)
+        ride = try? box.decodeIfPresent(PresencePayload.Ride.self, forKey: .ride)
+    }
+}
 
 private final class BackgroundTaskBox: @unchecked Sendable { var id = UIBackgroundTaskIdentifier.invalid }

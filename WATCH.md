@@ -2,6 +2,8 @@
 
 Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.0.md](RELEASE-13.4.0.md), Diagnose und „Per Apple Watch gesendet“ in [RELEASE-13.4.1.md](RELEASE-13.4.1.md), Online-Anzeige mit LTE oder WLAN in [RELEASE-13.5.0.md](RELEASE-13.5.0.md).
 
+- `WatchRun` (ab 13.6.0) schaut nur zurück, wenn die Uhr ohnehin wach ist: viele Schritte in drei Minuten heißt Rennen, dazu der neueste Puls aus Health. Kein Training, kein eigener Sensor. Bemerkt das iPhone das Rennen, weckt der Server die Uhr höchstens alle fünf Minuten (`wake_for_run`). Ob der Puls gezeigt werden darf, entscheidet allein das iPhone.
+
 - `WatchApp/`: die Uhr-App. `WatchWidgets/`: Zifferblatt und Kontrollzentrum. `WatchShared/`: was beide brauchen.
 - `App/PhoneWatchLink.swift` gibt der eigenen Uhr die Anmeldung, und nur auf ihre Frage. Die Uhr meldet sich nie selbst an, denn eine Anmeldung beendet die des iPhones.
 - `WatchPush` meldet die Uhr zusätzlich für Mitteilungen an (`watch_devices`). Das System zeigt nur eine von beiden.

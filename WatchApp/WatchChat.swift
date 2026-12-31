@@ -123,7 +123,7 @@ struct WatchBubble: View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
             if message.deleted { Text("Nachricht gelöscht").font(.footnote.italic()).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.vertical, 6).overlay(WatchBubbleShape(mine: mine, tail: last).stroke(.white.opacity(0.18))) }
             else { content.padding(.bottom, message.reactions.isEmpty ? 0 : 11).overlay(alignment: mine ? .bottomLeading : .bottomTrailing) { reactions } }
-            if message.payload.fromWatch, !message.deleted { Label("Per Apple Watch", systemImage: "applewatch").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.secondary) }
+            if message.payload.fromWatch || message.payload.quickReply, !message.deleted { Label(!message.payload.fromWatch ? "Schnellantwort" : message.payload.quickReply ? "Schnell per Uhr" : "Per Apple Watch", systemImage: message.payload.fromWatch ? "applewatch" : "arrowshape.turn.up.left.fill").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.secondary) }
             if let status {
                 HStack(spacing: 3) {
                     Text(status + (message.payload.editedAt != nil ? " · Bearbeitet" : "")).contentTransition(.opacity)
@@ -155,7 +155,7 @@ struct WatchBubble: View {
     }
     @ViewBuilder private func attachment(_ item: ChatAttachment) -> some View {
         switch item.kind {
-        case .audio: WatchVoiceBubble(id: item.assetID, path: "/v1/assets/" + item.assetID, wave: item.waveform ?? [0.3], seconds: item.duration ?? 0, transcript: message.payload.transcript, mine: mine, last: last, theme: look) { choose(message) }
+        case .audio: WatchVoiceBubble(id: item.assetID, path: "/v1/assets/" + item.assetID, wave: item.waveform ?? [0.3], seconds: item.duration ?? 0, transcript: message.payload.transcript, mine: mine, last: last, theme: look, heard: mine ? message.heard?[item.assetID] : nil, ended: { model.listened(item.assetID, of: message, share: $0) }) { choose(message) }
         case .file: Button { choose(message) } label: { bubble(Label(item.name ?? "Datei", systemImage: "doc.fill").font(.footnote).lineLimit(2)) }.buttonStyle(.plain)
         default:
             Button { show(item) } label: { WatchThumb(item: item).clipShape(WatchBubbleShape(mine: mine, tail: last)) }.buttonStyle(.plain)
@@ -230,12 +230,15 @@ struct WatchVoiceBubble: View {
     let mine: Bool
     let last: Bool
     let theme: ChatTheme?
+    /// How far the other one listened, and what was heard here.
+    var heard: ChatMessage.Heard?
+    var ended: ((Double) -> Void)?
     let more: () -> Void
     var body: some View {
         let player = WatchPlayer.shared, playing = player.playing == id, ink = theme?.ink ?? .white
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
-                Button { player.toggle(id, path: path) } label: {
+                Button { player.toggle(id, path: path, ended: ended) } label: {
                     ZStack { if player.loading == id { ProgressView().tint(ink) } else { Image(systemName: playing ? "stop.fill" : "play.fill").contentTransition(.symbolEffect(.replace)) } }.font(.body.weight(.bold)).frame(width: 32, height: 32).background(ink.opacity(0.2), in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel(playing ? "Stoppen" : "Sprachnachricht abspielen")
                 TimelineView(.animation(minimumInterval: 0.08, paused: !playing)) { _ in
@@ -245,6 +248,7 @@ struct WatchVoiceBubble: View {
                     }
                 }
             }
+            if let heard { Label(heard.words, systemImage: heard.whole ? "ear.fill" : "ear").font(.system(size: 11)).opacity(0.85) }
             if let transcript, !transcript.isEmpty { Text(transcript).font(.caption).opacity(0.9).privacySensitive() }
         }
         .foregroundStyle(ink).padding(.horizontal, 9).padding(.vertical, 7).frame(maxWidth: 158).background(theme.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(Color.white.opacity(0.17)), in: WatchBubbleShape(mine: mine, tail: last))

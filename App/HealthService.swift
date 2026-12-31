@@ -83,6 +83,12 @@ final class HealthService:ObservableObject {
             metrics=next;metricDates=dates;lastUpdated = .now;errorMessage=nil
         }catch{errorMessage=error.localizedDescription}
     }
+    /// Only the newest beat of the last ten minutes. nil while the iPhone is locked: Health stays closed then.
+    func freshPulse() async -> (Int,Date)? {
+        guard requested,HKHealthStore.isHealthDataAvailable() else{return nil}
+        guard let value=try? await quantity(Metric(id:.heartRate,key:"heart_rate",unit:HKUnit.count().unitDivided(by:.minute()),cumulative:false)),value.1.timeIntervalSinceNow > -600 else{return nil}
+        return (Int(value.0.rounded()),value.1)
+    }
     private nonisolated static func isEmptyHealthResult(_ error:Error)->Bool {
         let value=error as NSError
         return value.domain==HKErrorDomain && [HKError.Code.errorNoData.rawValue,HKError.Code.errorAuthorizationDenied.rawValue].contains(value.code)

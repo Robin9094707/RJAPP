@@ -10,6 +10,8 @@ struct WatchOutgoing: Codable, Identifiable, Equatable {
     var seconds = 0.0
     var wave: [Double] = []
     var fart = false
+    /// Answered in the notification (13.6).
+    var reply: String?
     var date = Date.now
     var failure: String?
 }
@@ -69,7 +71,7 @@ struct WatchOutgoing: Codable, Identifiable, Equatable {
             payload.attachments = [ChatAttachment(assetID: asset, kind: .audio, name: "Sprachnachricht.m4a", mime: "audio/mp4", size: Double(size), duration: item.seconds, waveform: item.wave)]
             WatchMedia.adopt(file, asset: asset)
         }
-        return try await transport.send(id: item.id, payload: payload)
+        return try await transport.send(id: item.id, payload: payload, reply: item.reply)
     }
     private func fart(_ item: WatchOutgoing, _ api: WatchAPI) async throws {
         guard let name = item.file, let audio = try? Data(contentsOf: Self.folder.appendingPathComponent(name)) else { throw ChatSendError.refused(400, "Die Aufnahme ist nicht mehr da.") }

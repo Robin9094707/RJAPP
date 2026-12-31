@@ -60,13 +60,14 @@ struct ChatHeader: View {
                     HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) }
                     PartnerSeenLine(typing: typing).font(.caption.weight(.medium))
                 }.dynamicTypeSize(...DynamicTypeSize.accessibility1).padding(.horizontal, 16).padding(.vertical, nameInFront ? 6 : 5).frame(maxWidth: 270).fixedSize(horizontal: true, vertical: true).glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 25, style: .continuous)).padding(.top, nameInFront ? -11 : 0)
+                if online, let ride = presence?.ride { ChatRideLine(ride: ride).transition(.blurReplace) }
                 if online { TimelineView(.periodic(from: .now, by: 10)) { ChatStatusStrip(presence: presence, now: $0.date, onWatch: app.partnerOnWatch) } }
                 else { Label("Keine Verbindung", systemImage: OfflineText.symbol).font(.caption2.weight(.semibold)).foregroundStyle(.red).padding(.vertical, 2).transition(.opacity) }
             }
             .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil).offset(y: nameInFront ? -21 : -24) }
         }.buttonStyle(.plain)
         .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
-        .animation(.easeOut(duration: 0.25), value: online)
+        .animation(.easeOut(duration: 0.25), value: online).animation(.smooth(duration: 0.4), value: presence?.ride == nil)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Öffnet das Profil mit allem, was ihr teilt").accessibilityIdentifier("chat-header")
     }
 }

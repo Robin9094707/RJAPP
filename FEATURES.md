@@ -1,4 +1,13 @@
-# RJ Love – aktuelle Funktionen (App 13.5.0)
+# RJ Love – aktuelle Funktionen (App 13.6.0)
+
+## Stand 13.6.0
+- Fahrten: Losfahren wird nach wenigen hundert Metern erkannt, eine rote Ampel beendet nichts, Aussteigen und Weiterlaufen beendet die Fahrt am Auto. Neustarts von Server oder App setzen dieselbe Fahrt fort.
+- Im Chat steht mit kleiner Bewegung, womit der andere fährt, seit wann, wie weit und wie schnell.
+- Eigene Live-Aktivität beim Fahren, auch aus dem Hintergrund. Abschaltbar in der Zeitachse.
+- Versuch: Bus, Bahn und Zug über den Fahrplan des VRR, mit Linie, Richtung, nächstem Halt und Steig oder Gleis. Danach lässt es sich mit einem Tipp ändern.
+- „Gut angekommen“ mit Strecke, Dauer und Verkehrsmittel.
+- Rennen wird erkannt, auf Wunsch mit dem Puls der Apple Watch.
+- Sprachnachrichten zeigen, ob sie ganz oder teilweise angehört wurden. Schnellantworten aus der Mitteilung sind markiert.
 
 ## Stand 13.5.0
 - „Offline“ fällt nach etwa einer Minute auf, wenn eine Nachricht unbestätigt bleibt oder die offene App plötzlich verstummt; sicher ist es nach drei Minuten.

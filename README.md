@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.5.0 (Build 1350), Python-Server 13.5.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.6.0 (Build 1360), Python-Server 13.6.0, Protokoll 5.**
 
+- **[13.6.0 – Gute Fahrt](RELEASE-13.6.0.md):** Fahrten werden schneller und schlauer erkannt, eigene Live-Aktivität, Bus und Bahn als Versuch, Rennen mit Puls, „angehört“ bei Sprachnachrichten.
 - **[13.5.0 – iPhone aus? Uhr da?](RELEASE-13.5.0.md):** ein stilles iPhone fällt schneller auf, die Uhr zeigt sich selbst mit LTE oder WLAN, Nachrichten zeigen, wo sie angekommen sind, Fahrten werden früher und genauer gemeldet.
 - **[13.4.2 – Keine doppelten Mitteilungen](RELEASE-13.4.2.md):** nur der Server; die App bleibt auf 13.4.1.
 - **[13.4.1 – Uhr verbunden?](RELEASE-13.4.1.md):** Uhr-Symbol, gegenseitige Diagnose, „Per Apple Watch gesendet“, Plus-Menü scrollt, Absturz auf der Uhr behoben. Auf dem Server nur die Python-Datei ersetzen.

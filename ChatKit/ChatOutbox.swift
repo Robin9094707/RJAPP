@@ -39,6 +39,8 @@ struct OutboxItem: Codable, Identifiable, Hashable, Sendable {
     var failure: String?
     /// Kept by the server until its time has come (13.3).
     var plan: ChatPlanTime?
+    /// Answered in a notification (13.6): "notification", or "wrist" for the watch.
+    var reply: String?
 }
 
 /// Messages on their way. Each has a folder of its own that survives a crash, a restart and a dead connection.
@@ -55,10 +57,10 @@ enum ChatOutbox {
     static func write(_ item: OutboxItem) throws { try JSONEncoder().encode(item).write(to: home(item.id).appendingPathComponent("item.json"), options: .atomic) }
     static func remove(_ id: String) { try? FileManager.default.removeItem(at: home(id)) }
 
-    static func add(payload: ChatPayload, drafts: [ChatDraft], id: String = UUID().uuidString, plan: ChatPlanTime? = nil) throws -> OutboxItem {
+    static func add(payload: ChatPayload, drafts: [ChatDraft], id: String = UUID().uuidString, plan: ChatPlanTime? = nil, reply: String? = nil) throws -> OutboxItem {
         let home = home(id); try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         do {
-            var item = OutboxItem(id: id, date: .now, payload: payload, files: [], plan: plan)
+            var item = OutboxItem(id: id, date: .now, payload: payload, files: [], plan: plan, reply: reply)
             var attachments = payload.attachments ?? []
             for draft in drafts {
                 let index = attachments.count
@@ -130,7 +132,7 @@ enum ChatOutbox {
                 return (item, ChatMessage(id: item.id, ownerID: "", date: .now, payload: item.payload))
             }
             item.plan = nil
-            return (item, try await transport.send(id: item.id, payload: item.payload))
+            return (item, try await transport.send(id: item.id, payload: item.payload, reply: item.reply))
         }
         catch ChatSendError.refused(409, let message) where item.files.contains(where: \.done) {
             // The server cleaned up after days of silence: upload once more.

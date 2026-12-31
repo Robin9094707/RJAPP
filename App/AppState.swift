@@ -208,6 +208,7 @@ final class AppState {
         isActivated = true
         await liveActivity.tidy(recording:studio.mode == .recording,searching:nearby.running)
         liveActivity.restorePushObservers()
+        DriveActivityService.shared.start(); Task { await DriveActivityService.shared.tellStart(force: true) }
         deviceStatus.start()
         AudioRouteService.shared.changed = { [weak self] in self?.queuePresenceUpload(force: true) }
         AudioRouteService.shared.start()
@@ -310,6 +311,7 @@ final class AppState {
         dailyQuestion = nil
         nearby.stop(api: api)
         await liveActivity.stop(preservingPreference:true)
+        await DriveActivityService.shared.stop()
         await api.logout()
         KeychainStore.delete(Self.tokenKey)
         phase = .setup
@@ -401,7 +403,7 @@ final class AppState {
             keep(\.partners, snapshot.partners)
             if snapshot.features.avatarEnabled == true { AvatarStore.shared.adopt(me: snapshot.me, partner: snapshot.partners.first, api: api) }
             Task{await refreshNearbySearch()}
-            keep(\.activity, snapshot.activity ?? [:]); FartEars.app = self; FartEars.tell()
+            keep(\.activity, snapshot.activity ?? [:]); FartEars.app = self; FartEars.tell(); VoiceEars.app = self; VoiceEars.tell()
             keep(\.myStatus, snapshot.myPresence)
             if let preferences = snapshot.preferences { applyPreferences(preferences) }
             let snapshotIDs=Set(snapshot.records.map(\.id));let deleted=Set(snapshot.deletedRecordIDs ?? [])

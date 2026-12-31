@@ -11,12 +11,12 @@ ipa = root / 'RJ-Love-unsigned.ipa'
 assert ipa.is_file(), 'Build the IPA first'
 import runpy
 runpy.run_path(str(root / 'Scripts/verify_ipa.py'))
-files = [root / 'RELEASE-13.5.0.md', ipa, root / 'README.md', root / 'INSTALLATION.md', root / 'FEATURES.md', root / 'PRIVACY.md', root / 'Backend/rj_love_server.py', root / 'Design/RJ-AppIcon-3.4.png']
-manifest = {'version': '13.5.0', 'build': 1350, 'minimum_server': '10.0.0', 'bundled_server': '13.5.0', 'commit': os.environ.get('GITHUB_SHA', 'local'), 'signing': 'unsigned; sign main app and embedded widget, notification and share extensions', 'sha256': {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
-with zipfile.ZipFile(root / 'RJ-Love-13.5.0-Komplettpaket.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+files = [root / 'RELEASE-13.6.0.md', ipa, root / 'README.md', root / 'INSTALLATION.md', root / 'FEATURES.md', root / 'PRIVACY.md', root / 'Backend/rj_love_server.py', root / 'Design/RJ-AppIcon-3.4.png']
+manifest = {'version': '13.6.0', 'build': 1360, 'minimum_server': '10.0.0', 'bundled_server': '13.6.0', 'commit': os.environ.get('GITHUB_SHA', 'local'), 'signing': 'unsigned; sign main app and embedded widget, notification and share extensions', 'sha256': {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
+with zipfile.ZipFile(root / 'RJ-Love-13.6.0-Komplettpaket.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
     for path in files:
-        archive.write(path, 'RJ-Love-13.5.0/' + str(path.relative_to(root)))
-    archive.writestr('RJ-Love-13.5.0/manifest.json', json.dumps(manifest, indent=2))
+        archive.write(path, 'RJ-Love-13.6.0/' + str(path.relative_to(root)))
+    archive.writestr('RJ-Love-13.6.0/manifest.json', json.dumps(manifest, indent=2))
 print('Complete app/backend package created.')
 
 

@@ -64,3 +64,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Auf watchOS 26 (Ultra 1, dafür den Simulator 26.5 nehmen) verhält sich die Chatliste anders als auf 27: Leiste erst überlagern, dann `ignoresSafeArea` für beide; beim ersten Füllen nicht nachscrollen, sonst bleibt der Chat leer.
 - `LifeSigns` trennt iPhone und Uhr (`seen` und `watch_seen`): Eine Anfrage der Uhr ist nie ein Lebenszeichen des iPhones. Zustellung je Gerät steht in `chat_delivered_on`.
 - Apple stimmt eigene Mitteilungen von iPhone und Uhr nicht zuverlässig ab. Wer sie bekommt, entscheidet deshalb `reach_watch` im Server; nie wieder einfach an beide senden.
+- Fahrten: `RideSense` (App) sagt `moving`, `waiting` oder `left`; danach richtet sich `JourneyService` im Server. Eine Ampel ist nie ein Ende, `left` braucht echte Schritte. Ältere Apps ohne `ride` laufen auf dem alten Weg weiter. Nach dem Serverstart ruht `tick` vier Minuten (`rest_until`), damit nachgereichte Orte zuerst ankommen.
+- Zusätze zu Fahrten stehen in `trip_details`, nie in `trips`. `driving` bekommen ältere Apps nur bei einem Auto, Bus und Bahn nur in `ride`.
+- `TransitService` fragt den VRR nur im laufenden Server (`live`), nur gerundet und nie mit Namen. Im Zweifel bleibt es ein Auto, und am Ende wird gefragt.
+- Eine Live-Aktivität darf iOS-Apps nur im Vordergrund starten. Aus dem Hintergrund startet sie der Server über `pushToStartToken` (`drive_activities`, eigene Tabelle, weil `live_activities` je Person nur eine kennt). `attributes` im Push: Daten als Sekunden seit 2001.
+- iOS sagt nicht, ob eine Schnellantwort auf iPhone oder Uhr getippt wurde. `X-RJ-Reply: wrist` ist deshalb eine Vermutung (iPhone gesperrt, Uhr verbunden).

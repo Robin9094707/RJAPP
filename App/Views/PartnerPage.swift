@@ -235,13 +235,14 @@ struct PartnerSeenLine: View {
             ZStack {
                 HStack(spacing: 5) {
                     if look.live { Circle().fill(.green).frame(width: 7, height: 7) }
+                    if let ride = look.ride { RideGlyph(ride: ride) }
                     if let symbol = look.symbol { Image(systemName: symbol).imageScale(.small).fontWeight(.bold) }
                     Text(look.words)
                 }.foregroundStyle(look.tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary)).lineLimit(1).fixedSize().id(look.words).transition(.blurReplace)
             }.animation(.smooth(duration: 0.35), value: look.words)
         }.accessibilityElement(children: .combine).accessibilityIdentifier("partner-seen")
     }
-    private struct Look { var words: String; var symbol: String?; var tint: Color?; var live = false }
+    private struct Look { var words: String; var symbol: String?; var tint: Color?; var live = false; var ride: PresencePayload.Ride? }
     /// One thing at a time, the most telling first.
     private func look(_ now: Date) -> Look {
         let words = Self.words(typing: typing, activity: app.partner.flatMap { app.activity[$0.id] }, now: now), presence = app.partner?.presence
@@ -249,7 +250,8 @@ struct PartnerSeenLine: View {
         if presence?.watch?.online == true { return Look(words: "online auf der Uhr", symbol: "applewatch", tint: .green) }
         if presence?.watchOnly == true { return Look(words: "nur über die Uhr erreichbar", symbol: "applewatch", tint: LovePalette.cyan) }
         if let offline = presence?.offline { return Look(words: OfflineText.words(offline, now: now), symbol: OfflineText.symbol, tint: .red) }
-        if presence?.driving != nil { return Look(words: "fährt gerade Auto", symbol: "car.fill", tint: LovePalette.blue) }
+        if let ride = presence?.onTheRoad { return Look(words: ride.words, tint: LovePalette.blue, ride: ride) }
+        if let run = presence?.run { return Look(words: run.words, symbol: "figure.run", tint: LovePalette.coral) }
         return Look(words: words)
     }
     static func words(typing: String?, activity: PartnerActivity?, now: Date) -> String {

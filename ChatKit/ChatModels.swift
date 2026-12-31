@@ -55,6 +55,9 @@ struct ChatPayload: Codable, Hashable, Sendable {
     /// "watch" when it was sent from the Apple Watch (13.4.1). The server writes it.
     var sentFrom: String?
     var fromWatch: Bool { sentFrom == "watch" }
+    /// "reply" when it was answered right in the notification (13.6). The server writes it as well.
+    var sentVia: String?
+    var quickReply: Bool { sentVia == "reply" }
     /// Media somebody cleared from the server (13.3).
     var removed: [Removed]?
     struct Removed: Codable, Hashable, Sendable { var assetID: String; var kind: ChatAttachment.Kind?; var name: String?; var at: String?; var by: String?; enum CodingKeys: String, CodingKey { case kind, name, at, by; case assetID = "asset_id" } }
@@ -63,7 +66,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
         case text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
-        case sentFrom = "sent_from", transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
+        case sentFrom = "sent_from", sentVia = "sent_via", transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
     var items: [ChatAttachment] {
@@ -141,11 +144,18 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     var deliveredAt: String?
     /// Where it arrived: "phone", "watch" or both, with the time. From server 13.5.0 on.
     var deliveredOn: [String: String]?
+    /// How far the other one listened to each recording. From server 13.6.0 on.
+    var heard: [String: Heard]?
+    struct Heard: Codable, Hashable, Sendable {
+        var share: Double; var at: String?
+        var whole: Bool { share >= 1 }
+        var words: String { whole ? "Ganz angehört" : "Teilweise angehört" }
+    }
     var hasPoster: Bool
     /// Parsed once; lists sort and group by it all the time.
     let date: Date
     enum CodingKeys: String, CodingKey {
-        case id, seq, payload, deleted, reactions
+        case id, seq, payload, deleted, reactions, heard
         case ownerID = "owner_id", createdAt = "created_at", updatedAt = "updated_at", pinnedAt = "pinned_at", readAt = "read_at", deliveredAt = "delivered_at", deliveredOn = "delivered_on", hasPoster = "has_poster"
     }
     init(from decoder: Decoder) throws {
@@ -162,6 +172,7 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         readAt = try box.decodeIfPresent(String.self, forKey: .readAt)
         deliveredAt = try box.decodeIfPresent(String.self, forKey: .deliveredAt)
         deliveredOn = try? box.decodeIfPresent([String: String].self, forKey: .deliveredOn)
+        heard = try? box.decodeIfPresent([String: Heard].self, forKey: .heard)
         hasPoster = try box.decodeIfPresent(Bool.self, forKey: .hasPoster) ?? false
         date = ChatClock.date(createdAt) ?? .distantPast
     }

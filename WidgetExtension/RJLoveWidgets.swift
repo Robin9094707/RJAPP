@@ -324,6 +324,7 @@ struct RJLoveWidgetBundle: WidgetBundle {
         RJLoveFartQuickWidget()
         CoupleExtrasWidgets().body
         FartRecordingLiveWidget()
+        DriveLiveWidget()
         RJLoveLiveWidgets().body
     }
 }

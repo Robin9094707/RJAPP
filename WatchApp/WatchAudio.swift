@@ -51,7 +51,9 @@ enum WatchMedia {
 
     /// A recording that is still only here.
     func toggle(_ id: String, file: URL) { toggle(id, path: "", local: file) }
-    func toggle(_ id: String, path: String, local: URL? = nil) {
+    /// Told once playing ends, with the share that was heard.
+    @ObservationIgnored private var ended: ((Double) -> Void)?
+    func toggle(_ id: String, path: String, local: URL? = nil, ended: ((Double) -> Void)? = nil) {
         if playing == id || loading == id { stop(); return }
         stop(); loading = id
         Task {
@@ -62,19 +64,20 @@ enum WatchMedia {
                 try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default); try AVAudioSession.sharedInstance().setActive(true)
                 let new = try AVAudioPlayer(contentsOf: file); new.enableRate = true; new.delegate = self; new.rate = rate
                 guard new.play() else { throw ChatSendError.refused(0, "Der Ton lässt sich gerade nicht abspielen.") }
-                player = new; playing = id; loading = nil
+                player = new; playing = id; loading = nil; self.ended = ended
             } catch {
                 loading = nil; if local == nil { try? FileManager.default.removeItem(at: WatchMedia.file(path, "m4a")) }
                 WatchModel.shared.notice = (error as? ChatSendError)?.localizedDescription ?? "Der Ton lässt sich gerade nicht abspielen."; WKInterfaceDevice.current().play(.failure)
             }
         }
     }
-    func stop() {
+    func stop(whole: Bool = false) {
         loading = nil; guard player != nil else { return }
+        ended?(whole ? 1 : progress); ended = nil
         player?.stop(); player = nil; playing = nil
         if !WatchRecorder.shared.recording { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { Task { @MainActor in if player === self.player { self.stop() } } }
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { Task { @MainActor in if player === self.player { self.stop(whole: flag) } } }
 }
 
 /// Records voice messages and farts. What counts at the end is the file, not the clock.

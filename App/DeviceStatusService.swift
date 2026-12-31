@@ -150,6 +150,9 @@ final class DeviceStatusService: ObservableObject {
         if motionAuthorization == .authorized {startMotionUpdates()}
     }
 
+    /// Steps have proven that somebody got out.
+    func settle(_ name: String) { guard motion != name else { return }; motion = name; LocationService.shared.updateActivity(name); onMeaningfulChange?() }
+
     func startMotionUpdates() {
         guard CMMotionActivityManager.isActivityAvailable(),CMMotionActivityManager.authorizationStatus() == .authorized else { return }
         motionManager.startActivityUpdates(to: .main) { [weak self] activity in
@@ -157,13 +160,15 @@ final class DeviceStatusService: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.motionAuthorization = CMMotionActivityManager.authorizationStatus()
-                let next: String
+                var next: String
                 if activity.automotive { next = "Auto" }
                 else if activity.cycling { next = "Fahrrad" }
                 else if activity.running { next = "Laufen" }
                 else if activity.walking { next = "Zu Fuß" }
                 else if activity.stationary { next = "Stationär" }
                 else { next = "Unbekannt" }
+                next = RideSense.shared.motion(activity, named: next)
+                RunSense.shared.motion(next)
                 let confidence=activity.confidence == .high ? "hoch":activity.confidence == .medium ? "mittel":"niedrig"
                 self.motionUpdatedAt=activity.startDate
                 if next != self.motion || confidence != self.motionConfidence {

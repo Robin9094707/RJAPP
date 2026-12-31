@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let open = UNNotificationAction(identifier: "RJ_OPEN_WAKE", title: "App öffnen & prüfen", options: [.foreground])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "RJ_WAKE", actions: [awake, action, open], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "RJ_TRIP", actions: ["car", "bus", "tram", "train"].map { UNNotificationAction(identifier: "RJ_TRIP_" + $0, title: "Es war " + ($0 == "car" ? "das Auto" : $0 == "bus" ? "der Bus" : $0 == "tram" ? "die Bahn" : "der Zug"), options: [], icon: UNNotificationActionIcon(systemImageName: PresencePayload.Ride.symbol($0))) }, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "RJ_CHAT", actions: [UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")], intentIdentifiers: ["INSendMessageIntent"], options: [])])
         application.registerForRemoteNotifications()
         PhoneReport.noteLaunch()
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         BackgroundRefreshCoordinator.shared.schedule()
         Task { await NotificationCoordinator.shared.refreshStatus() }
         LocationService.shared.resumeAfterLaunch()
+        DriveActivityService.shared.start()
         RadioService.shared.launch()
         return true
     }
@@ -118,6 +120,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             Task { @MainActor in await ChatReplies.send(words); completionHandler() }
             return
         }
+        if response.actionIdentifier.hasPrefix("RJ_TRIP_"), let trip = info["rj_trip_id"] as? String {
+            let vehicle = String(response.actionIdentifier.dropFirst(8))
+            Task { @MainActor in try? await APIClient.saved()?.correctTrip(trip, vehicle: vehicle); completionHandler() }
+            return
+        }
         Task { @MainActor in
             if awake, let job {
                 try? await APIClient.saved()?.acknowledgePushAlarm(id: job)
@@ -144,7 +151,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// Newer kinds open their own screen; everything else follows the address the server sent.
     static func destination(_ info: [AnyHashable: Any]) -> URL? {
         switch info["rj_event_kind"] as? String {
-        case "drive_started", "drive_ended": return URL(string: "rjlove://timeline" + ((info["rj_trip_id"] as? String).map { "?trip=" + $0 } ?? ""))
+        case "drive_started", "drive_ended", "trip_check": return URL(string: "rjlove://timeline" + ((info["rj_trip_id"] as? String).map { "?trip=" + $0 } ?? ""))
         case "love_note": return URL(string: "rjlove://notes")
         case "avatar_suggested": return URL(string: "rjlove://open?target=chat")
         case "app_update": return URL(string: "rjlove://update")
@@ -184,7 +191,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     static func send(_ words: String) async {
         guard let transport = ChatTransport() else { return }
         var payload = ChatPayload(); payload.text = String(words.prefix(4000))
-        guard let item = try? ChatOutbox.add(payload: payload, drafts: []) else { return }
+        // iOS never says where somebody typed. With a paired watch and a locked iPhone it was the wrist, because the iPhone unlocks itself for whoever looks at it.
+        var wrist = UIApplication.shared.applicationState != .active && !UIApplication.shared.isProtectedDataAvailable
+        // Just woken up, the app needs a moment to know its watch.
+        if wrist { for _ in 0..<8 where PhoneWatchLink.shared.stage == .none { try? await Task.sleep(for: .milliseconds(100)) }; wrist = PhoneWatchLink.shared.stage == .installed }
+        guard let item = try? ChatOutbox.add(payload: payload, drafts: [], reply: wrist ? "wrist" : "notification") else { return }
         ChatOutbox.claim(item.id)
         if (try? await ChatOutbox.deliver(item, over: transport, claiming: true) { _ in }) != nil { ChatOutbox.remove(item.id) }
         else { try? FileManager.default.removeItem(at: ChatOutbox.home(item.id).appendingPathComponent("claimed")) }

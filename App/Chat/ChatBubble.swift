@@ -106,7 +106,7 @@ struct ChatRowView: View, Equatable {
             }
             if effect != nil, !message.deleted { Button { replay(message, effect!) } label: { Label("Mit \(effect!.title) gesendet", systemImage: "arrow.counterclockwise").font(.caption2.weight(.semibold)) }.tint(theme.tint).padding(.horizontal, 6).padding(.top, 1) }
             if message.payload.editedAt != nil, !message.deleted { Text("Bearbeitet").font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6) }
-            if message.payload.fromWatch, !message.deleted { ChatFromWatch() }
+            if message.payload.fromWatch || message.payload.quickReply, !message.deleted { ChatFromWatch(watch: message.payload.fromWatch, quick: message.payload.quickReply) }
             if mine, message.payload.silent == true, !message.deleted { Image(systemName: "bell.slash.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityLabel("Still gesendet").accessibilityIdentifier("chat-silent") }
             if row.outgoing != nil { sending(message) }
             else if let status = row.status { ChatDelivery(status: status, symbols: message.deliveredAt == nil && message.readAt == nil ? [] : message.reached) }
@@ -550,7 +550,7 @@ private struct ChatLinkCard: View {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var clock: Task<Void, Never>?
     func toggle(_ item: ChatAttachment, of message: ChatMessage, api: APIClient) async {
-        if playing == item.assetID, let player { if player.isPlaying { player.pause(); clock?.cancel(); playing = nil } else { player.play() }; return }
+        if playing == item.assetID, let player { if player.isPlaying { player.pause(); clock?.cancel(); playing = nil; listened() } else { player.play() }; return }
         if let player, loaded == item.assetID { try? activate(); player.play(); playing = loaded; tick(); return }
         await start(item, of: message, api: api)
     }
@@ -589,14 +589,17 @@ private struct ChatLinkCard: View {
         }
         return nil
     }
+    /// The other one sees how far this was heard.
+    private func listened(whole: Bool = false) { if let player, let current { VoiceEars.stopped(current.asset, of: current.message, duration: player.duration, whole: whole) } }
     private func finished() {
+        listened(whole: true)
         guard let current, loaded == current.asset, let (item, message) = Self.following(current.asset, in: current.message, of: ChatStore.shared.messages) else { stop(); return }
         Task { await start(item, of: message, api: current.api, following: current.asset) }
     }
     private func activate() throws { VoiceNoteService.shared.stop(); MomentVideoAudio.shared.stop(); EveningPlaylistService.shared.stop(); let session = AVAudioSession.sharedInstance(); try session.setCategory(.playback, mode: .spokenAudio); AudioSessionGate.settle(); try session.setActive(true) }
     func seek(_ fraction: Double) { if let player { player.currentTime = player.duration * fraction; position = fraction } }
-    func stop(keepSession: Bool = false) { clock?.cancel(); player?.stop(); player = nil; current = nil; if loaded != nil, !keepSession { AudioSessionGate.release() }; playing = nil; loaded = nil; position = 0 }
-    private func tick() { clock?.cancel(); clock = Task { while !Task.isCancelled, let player { position = player.duration > 0 ? player.currentTime / player.duration : 0; try? await Task.sleep(for: .milliseconds(50)) } } }
+    func stop(keepSession: Bool = false) { clock?.cancel(); if player?.isPlaying == true { listened() }; player?.stop(); player = nil; current = nil; if loaded != nil, !keepSession { AudioSessionGate.release() }; playing = nil; loaded = nil; position = 0 }
+    private func tick() { clock?.cancel(); clock = Task { while !Task.isCancelled, let player { position = player.duration > 0 ? player.currentTime / player.duration : 0; if player.isPlaying, let loaded { VoiceEars.playing(loaded, at: position, of: player.duration) }; try? await Task.sleep(for: .milliseconds(50)) } } }
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { Task { @MainActor in if flag { self.finished() } else { self.stop() } } }
 }
 struct ChatVoiceBubble: View {
@@ -607,6 +610,16 @@ struct ChatVoiceBubble: View {
     /// The first recording of a message carries the sign for its words.
     var row = false
     @Environment(AppState.self) private var app
+    /// Only under the own ones: a full ear for everything, half a circle for a part.
+    @ViewBuilder private var heard: some View {
+        if mine, let state = message.heard?[item.assetID] {
+            HStack(spacing: 3) {
+                if state.whole { Image(systemName: "ear.fill").font(.system(size: 9)) }
+                else { Circle().trim(from: 0, to: state.share).stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90)).background { Circle().stroke(lineWidth: 2).opacity(0.3) }.frame(width: 9, height: 9) }
+                Text(state.whole ? "Angehört" : "\(Int((state.share * 100).rounded())) % gehört")
+            }.transition(.opacity).accessibilityElement(children: .ignore).accessibilityLabel(state.words).accessibilityIdentifier("voice-heard")
+        }
+    }
     var body: some View {
         let audio = ChatAudio.shared, active = audio.loaded == item.assetID && !item.assetID.isEmpty, share = active ? audio.position : 0, wave = item.waveform?.isEmpty == false ? item.waveform! : (0..<34).map { 0.25 + 0.3 * abs(sin(Double($0) * 0.9)) }
         HStack(spacing: 10) {
@@ -616,7 +629,7 @@ struct ChatVoiceBubble: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 2) { ForEach(0..<34, id: \.self) { index in Capsule().fill(ink.opacity(Double(index) / 34 < share ? 1 : 0.38)).frame(width: 2.6, height: 4 + 22 * min(1, wave[index * wave.count / 34])) } }.frame(height: 27)
                     .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onEnded { if active { audio.seek(min(1, max(0, $0.location.x / 156))) } })
-                HStack { if let seconds = item.duration { Text(Duration.seconds(active ? max(0, seconds * (1 - share)) : seconds).formatted(.time(pattern: .minuteSecond))) }; Spacer(minLength: 0) }.font(.caption2.monospacedDigit()).opacity(0.8)
+                HStack { if let seconds = item.duration { Text(Duration.seconds(active ? max(0, seconds * (1 - share)) : seconds).formatted(.time(pattern: .minuteSecond))) }; Spacer(minLength: 0); heard }.font(.caption2.monospacedDigit()).opacity(0.8)
             }.frame(width: 156)
             if row { ChatTranscriptButton(message: message, ink: ink) }
             if active { Button { audio.speed = audio.speed == 1 ? 1.5 : audio.speed == 1.5 ? 2 : 1; Haptics.selection() } label: { Text(audio.speed == 1 ? "1×" : audio.speed == 1.5 ? "1,5×" : "2×").font(.caption.weight(.bold)).frame(width: 34, height: 26).background(ink.opacity(0.17), in: Capsule()) }.accessibilityLabel("Tempo") }
@@ -657,8 +670,11 @@ private struct ChatDelivery: View {
     }
 }
 private struct ChatFromWatch: View {
+    let watch: Bool
+    let quick: Bool
+    private var words: String { !watch ? "Schnellantwort" : quick ? "Schnellantwort per Apple Watch" : "Per Apple Watch gesendet" }
     var body: some View {
-        HStack(spacing: 3) { Image(systemName: "applewatch").font(.system(size: 10, weight: .semibold)); Text("Per Apple Watch gesendet") }
+        HStack(spacing: 3) { Image(systemName: watch ? "applewatch" : "arrowshape.turn.up.left.fill").font(.system(size: watch ? 10 : 9, weight: .semibold)); Text(words) }
             .font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6).accessibilityElement(children: .combine).accessibilityIdentifier("chat-from-watch")
     }
 }

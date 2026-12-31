@@ -1,4 +1,11 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.5.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.6.0)
+
+**Neu in 13.6.0:**
+- **Bus und Bahn (Versuch, abschaltbar):** Beginnt eine Fahrt, fragt euer Server den offenen Fahrplandienst des Verkehrsverbunds Rhein-Ruhr (openservice.vrr.de). Er schickt einen auf drei Nachkommastellen (etwa 100 Meter) gerundeten Ort, die Uhrzeit und danach nur noch Haltestellen und Linien. Namen, Konto oder Fahrtverlauf gehen nie dorthin; der VRR sieht wie jeder Webdienst die Internetadresse eures Servers. Verglichen wird auf eurem Server. Ist der Ton mit dem Auto verbunden, wird gar nicht gefragt.
+- **Fahrten:** Das iPhone sagt zusätzlich, ob du fährst, stehst oder ausgestiegen bist. Zu jeder Fahrt merkt sich der Server das Verkehrsmittel, die Linie und die Halte. Das verschwindet mit der Fahrt.
+- **Rennen und Puls:** Dass du rennst, folgt aus dem Bewegungssensor und nur, solange du deinen Standort teilst. Der Puls kommt nur dazu, wenn du Vitalwerte teilst. Es bleibt nur der neueste Wert.
+- **Angehört:** Der Server merkt sich je Sprachnachricht den angehörten Anteil und den Zeitpunkt.
+- **Schnellantwort:** An der Nachricht steht, dass sie aus einer Mitteilung kam.
 
 **Neu in 13.5.0:** Beide sehen, ob eine Nachricht auf dem iPhone oder der Uhr angekommen ist, ob RJ Love auf der Uhr offen ist und ob sie LTE, WLAN oder das iPhone nutzt. Die Verbindungsart bleibt nur im Arbeitsspeicher des Servers. Aus den vorhandenen Fahrtpunkten wird zusätzlich die Standzeit berechnet; neue Ortsdaten entstehen nicht.
 

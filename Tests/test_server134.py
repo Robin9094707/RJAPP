@@ -186,7 +186,7 @@ class ApartTests(base.PlanTests.__mro__[1]):
 
     def test_both_see_that_a_watch_is_there_and_what_it_may_do(self):
         self.phone(); self.assertNotIn('watch', self.seen())
-        self.assertEqual(self.watch(False, check=self.CHECK), {'sharing': True, 'check': True})
+        self.assertEqual(self.watch(False, check=self.CHECK), {'sharing': True, 'check': True, 'pulse': False})
         for watch in (self.seen()['watch'], self.live(1)['live']['mine']['watch']): self.assertEqual((watch['apart'], watch['check'], bool(watch['seen'])), (False, self.CHECK, True))
         self.watch(); self.assertEqual(self.seen()['watch']['check'], self.CHECK)  # a report without it keeps what is known
         self.do('UPDATE watch_state SET updated_at=?', self.ago(days=9)); self.do('UPDATE watch_check SET updated_at=?', self.ago(days=9)); self.assertNotIn('watch', self.seen())

@@ -13,6 +13,18 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "ride", symbol: "car.fill", tint: LovePalette.blue, title: "Gute Fahrt!",
+                        detail: "Losfahren, rote Ampel, Aussteigen: RJ Love merkt es jetzt viel schneller. Im Chat fährt ein kleines Auto mit, mit Dauer, Strecke und Tempo."),
+        WhatsNewFeature(id: "ride-live", symbol: "road.lanes", tint: LovePalette.cyan, title: "Deine Fahrt auf dem Sperrbildschirm",
+                        detail: "Die Live-Aktivität startet von selbst, auch aus der Tasche. Abschalten geht in der Zeitachse unter Einstellungen."),
+        WhatsNewFeature(id: "ride-transit", symbol: "tram.fill", tint: LovePalette.violet, title: "Bus und Bahn (Versuch)",
+                        detail: "Über den Fahrplan des VRR mit Linie, nächstem Halt und Gleis. Falsch geraten? Nach der Fahrt die Mitteilung gedrückt halten und ändern."),
+        WhatsNewFeature(id: "arrived", symbol: "heart.fill", tint: LovePalette.pink, title: "Gut angekommen",
+                        detail: "Dein Lieblingsmensch bekommt eine liebe Nachricht mit Strecke, Dauer und Verkehrsmittel."),
+        WhatsNewFeature(id: "voice-heard", symbol: "ear.fill", tint: LovePalette.coral, title: "Schon angehört?",
+                        detail: "An deinen Sprachnachrichten siehst du, ob sie ganz oder nur teilweise angehört wurden."),
+        WhatsNewFeature(id: "run", symbol: "figure.run", tint: .orange, title: "Rennt gerade",
+                        detail: "Wer länger rennt, sieht im Chat auch so aus, auf Wunsch mit dem Puls der Apple Watch."),
         WhatsNewFeature(id: "watch-only", symbol: "applewatch.radiowaves.left.and.right", tint: LovePalette.cyan, title: "iPhone aus? Uhr da?",
                         detail: "Ein stilles iPhone fällt jetzt schneller auf. Antwortet nur noch die Uhr, steht das im Chat, mit ihrem Akku und LTE oder WLAN."),
         WhatsNewFeature(id: "reached", symbol: "iphone.and.arrow.forward", tint: LovePalette.pink, title: "Wo ist es angekommen?",
@@ -148,7 +160,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.5.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.6.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

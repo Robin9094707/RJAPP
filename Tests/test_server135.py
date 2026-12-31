@@ -87,7 +87,7 @@ class DriveTests(unittest.TestCase):
         for i in range(1, 9): self.go(self.point(14 - i, i * 900, 'Auto', 15))
         self.go(self.point(5, 7230, 'Zu Fuß', 1)); self.go(self.point(4, 7250, 'Zu Fuß', 1)); self.go(self.point(2.5, 7240, 'Zu Fuß', 1))
         ended = self.events(self.other, 'drive_ended'); self.assertEqual(len(ended), 1)
-        self.assertIn('hat eine Fahrt abgeschlossen', ended[0]['title']); self.assertIn('km/h', ended[0]['body']); self.assertIn('gut durchgekommen', ended[0]['body'])
+        self.assertIn('ist gut angekommen', ended[0]['title']); self.assertIn('km/h', ended[0]['body']); self.assertIn('gut durchgekommen', ended[0]['body'])
         # On foot to the door: a walk, and no second message about the drive.
         self.go(self.point(1.5, 7500, 'Zu Fuß', 1)); self.go(self.point(0.5, 7600, 'Zu Fuß', 1))
         with patch.object(server, 'utc_now', return_value=server.utc_now() + dt.timedelta(minutes=9)): self.app.journeys.tick()

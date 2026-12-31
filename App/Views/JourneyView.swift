@@ -129,7 +129,7 @@ struct JourneyView: View {
         if let journey = model.journey, !journey.trips.isEmpty {
             HStack(spacing: 10) {
                 stat("Orte", "\(model.places.count)", "mappin.and.ellipse", LovePalette.pink)
-                stat("Auto", JourneyText.distance(journey.trips.filter { $0.mode == "car" }.reduce(0) { $0 + $1.distance }), "car.fill", LovePalette.blue)
+                stat(journey.trips.contains { $0.mode == "car" && $0.kind != "car" } ? "Gefahren" : "Auto", JourneyText.distance(journey.trips.filter { $0.mode == "car" }.reduce(0) { $0 + $1.distance }), "car.fill", LovePalette.blue)
                 stat("Zu Fuß", JourneyText.distance(journey.trips.filter { $0.mode != "car" }.reduce(0) { $0 + $1.distance }), "figure.walk", LovePalette.cyan)
             }
         }
@@ -188,7 +188,7 @@ struct JourneyView: View {
         }
     }
 }
-enum TripStyle { static func tint(_ trip: Trip) -> Color { trip.mode == "car" ? LovePalette.blue : trip.mode == "bike" ? LovePalette.violet : LovePalette.cyan } }
+enum TripStyle { static func tint(_ trip: Trip) -> Color { trip.mode == "car" ? trip.kind == "bus" ? .teal : trip.kind == "tram" ? .green : trip.kind == "train" ? .indigo : LovePalette.blue : trip.mode == "bike" ? LovePalette.violet : LovePalette.cyan } }
 
 /// One way with everything that was measured. A running one follows live.
 struct TripDetailView: View {
@@ -213,7 +213,7 @@ struct TripDetailView: View {
                 HStack(spacing: 12) {
                     LoveIcon(symbol: trip.symbol, tint: TripStyle.tint(trip), size: 46)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(trip.open ? trip.mode == "car" ? "\(name) fährt gerade Auto" : "\(name) ist gerade unterwegs" : trip.title).font(.title3.bold())
+                        Text(trip.open ? trip.mode == "car" ? "\(name) \(riding)" : "\(name) ist gerade unterwegs" : trip.title).font(.title3.bold())
                         Text(trip.started.formatted(.dateTime.weekday(.wide).day().month(.wide)) + ", " + JourneyText.time(trip.started) + (trip.open ? " – jetzt" : " – " + JourneyText.time(trip.ended))).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -229,6 +229,8 @@ struct TripDetailView: View {
                         LoveMetric(title: "Gestanden", value: stood < 60 ? "Kaum" : JourneyText.duration(TimeInterval(stood)), symbol: "pause.circle.fill", tint: LovePalette.pink)
                     }
                 }
+                publicWay
+                if person == app.me?.id, trip.mode == "car", app.features?.rideEnabled == true { correction }
                 VStack(alignment: .leading, spacing: 14) {
                     stop("Losgefahren", trip.startName, trip.started, "flag.fill", LovePalette.cyan)
                     Divider()
@@ -251,6 +253,28 @@ struct TripDetailView: View {
             if person != app.me?.id { _ = try? await app.api.liveLocation(false) }
         }
     }
+    private var riding: String { var ride = PresencePayload.Ride(); ride.vehicle = trip.kind; ride.line = trip.line_; return ride.words }
+    /// What the timetable knew: line, direction, stop and platform.
+    @ViewBuilder private var publicWay: some View {
+        if trip.kind != "car", trip.line_ != nil || trip.stop != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                if let line = trip.line_ { Label(PresencePayload.Ride.title(trip.kind) + " " + line + (trip.destination.map { " Richtung " + $0 } ?? ""), systemImage: trip.symbol).font(.subheadline.weight(.semibold)) }
+                if let stop = trip.stop { Label("Eingestiegen: " + stop + (trip.platform.map { (trip.kind == "train" ? ", Gleis " : ", Steig ") + $0 } ?? ""), systemImage: "arrow.up.right.circle").font(.footnote) }
+                if !trip.open, let stop = trip.lastStop { Label("Ausgestiegen: " + stop, systemImage: "arrow.down.right.circle").font(.footnote) }
+                if trip.source != "user" { Text("Abgeglichen mit dem Fahrplan des VRR. Das ist noch ein Versuch und kann daneben liegen.").font(.caption).foregroundStyle(.secondary) }
+            }.frame(maxWidth: .infinity, alignment: .leading).loveCard()
+        }
+    }
+    private var correction: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(trip.maybe.map { "Vielleicht war es \($0 == "bus" ? "der Bus" : $0 == "tram" ? "die Bahn" : "der Zug"). Womit bist du gefahren?" } ?? "Womit bist du gefahren?").font(.subheadline.weight(.semibold))
+            Picker("Womit bist du gefahren?", selection: Binding { trip.kind } set: { correct($0) }) { ForEach(["car", "bus", "tram", "train"], id: \.self) { Text(PresencePayload.Ride.title($0)).tag($0) } }.pickerStyle(.segmented).accessibilityIdentifier("trip-vehicle")
+        }.frame(maxWidth: .infinity, alignment: .leading).loveCard()
+    }
+    private func correct(_ vehicle: String) {
+        let old = trip; Haptics.selection(); withAnimation(.smooth) { trip.vehicle = vehicle; trip.source = "user"; trip.maybe = nil }
+        Task { do { try await app.api.correctTrip(trip.id, vehicle: vehicle) } catch { withAnimation { trip = old } } }
+    }
     private func stop(_ title: String, _ place: String?, _ date: Date, _ symbol: String, _ tint: Color) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 26)
@@ -267,11 +291,20 @@ struct JourneySettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var model: JourneyModel
     @State private var deleting = false
+    private func on(_ path: WritableKeyPath<JourneySettings, Bool?>) -> Binding<Bool> { Binding { model.settings[keyPath: path] ?? true } set: { model.settings[keyPath: path] = $0 } }
+    @ViewBuilder private var rides: some View {
+        Section { Toggle("Live-Aktivität beim Fahren", isOn: on(\.driveActivity)) } footer: { Text("Startet von selbst, sobald du fährst, auch wenn RJ Love zu ist. Auf dem Sperrbildschirm und in der Dynamic Island siehst du Dauer, Strecke und Tempo.") }
+        Section {
+            Toggle("Bus und Bahn erkennen", isOn: on(\.transit))
+            if model.settings.transit != false { Toggle("Nach der Fahrt kurz nachfragen", isOn: on(\.tripCheck)) }
+        } header: { Text("Versuch") } footer: { Text("Euer Server vergleicht deine Fahrt mit dem Fahrplan des VRR. Dorthin gehen nur eine auf etwa 100 Meter gerundete Haltestellensuche und die Uhrzeit, nie dein Name. Nach der Fahrt kannst du es in der Mitteilung oder hier in der Zeitachse ändern.") }
+    }
     var body: some View {
         NavigationStack {
             Form {
                 Section { Toggle("Meine Wege aufzeichnen", isOn: $model.settings.enabled) } footer: { Text("Ihr seht gegenseitig besuchte Orte und Fahrten. Aufgezeichnet wird nur, solange du deinen Standort teilst. Ausgeschaltet sieht \(app.partner?.displayName ?? "Schatzi") auch deine bisherigen Wege nicht mehr.") }
                 Section { Toggle("Fahrten von \(app.partner?.displayName ?? "Schatzi") melden", isOn: $model.settings.driveAlerts) } footer: { Text("Du bekommst eine Mitteilung, sobald eine Autofahrt sicher erkannt ist, und nach dem Ankommen mit Strecke, Dauer und Verkehr.") }
+                if app.features?.rideEnabled == true { rides }
                 Section { Picker("Aufbewahren", selection: $model.settings.retentionDays) { ForEach([7, 30, 90, 180, 365, 730], id: \.self) { Text($0 == 7 ? "7 Tage" : $0 == 30 ? "1 Monat" : $0 == 365 ? "1 Jahr" : $0 == 730 ? "2 Jahre" : "\($0 / 30) Monate").tag($0) } } } footer: { Text("Ältere eigene Wege löscht euer Server von selbst.") }
                 Section { Button("Alle meine Wege löschen", role: .destructive) { deleting = true } }
                 Section("So bleibt der Akku voll") { Text("In Ruhe nutzt RJ Love nur WLAN und Funkmasten. Erst wenn der Bewegungssensor merkt, dass du losgehst oder losfährst, wird genau gemessen.").font(.footnote).foregroundStyle(.secondary) }

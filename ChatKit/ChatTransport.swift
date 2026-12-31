@@ -63,7 +63,7 @@ struct ChatTransport: Sendable {
         if !query.isEmpty { parts.queryItems = query }
         guard let url = parts.url else { throw ChatSendError.signedOut }
         var request = URLRequest(url: url); request.httpMethod = method; request.httpBody = json
-        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.5.0", forHTTPHeaderField: "X-RJ-App-Version")
+        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.6.0", forHTTPHeaderField: "X-RJ-App-Version")
         request.setValue("5", forHTTPHeaderField: "X-RJ-Protocol")
         #if os(watchOS)
         request.setValue("watch", forHTTPHeaderField: "X-RJ-Device")
@@ -85,11 +85,14 @@ struct ChatTransport: Sendable {
         do { return try JSONDecoder().decode(T.self, from: result.1) } catch { throw ChatSendError.refused(500, "Der Server hat eine ungültige Antwort gesendet.") }
     }
 
-    func send(id: String, payload: ChatPayload) async throws -> ChatMessage {
+    /// `reply`: answered in the notification, "wrist" when that very likely happened on the watch.
+    func send(id: String, payload: ChatPayload, reply: String? = nil) async throws -> ChatMessage {
         struct Answer: Decodable { let message: ChatMessage }
         var body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any] ?? [:]
         body["id"] = id
-        return try decoded(await answer(try request("/v1/chat/messages", "POST", json: JSONSerialization.data(withJSONObject: body))), as: Answer.self).message
+        var call = try request("/v1/chat/messages", "POST", json: JSONSerialization.data(withJSONObject: body))
+        if let reply { call.setValue(reply, forHTTPHeaderField: "X-RJ-Reply") }
+        return try decoded(await answer(call), as: Answer.self).message
     }
 
     func schedule(id: String, payload: ChatPayload, plan: ChatPlanTime) async throws {

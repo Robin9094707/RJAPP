@@ -18,6 +18,8 @@ import WidgetKit
     private(set) var apart: Bool { get { defaults.bool(forKey: "rjlove.watch.apart") } set { defaults.set(newValue, forKey: "rjlove.watch.apart") } }
     /// Only true when the iPhone shares its place. The server checks it once more.
     var sharing: Bool { get { defaults.bool(forKey: "rjlove.watch.sharing") } set { defaults.set(newValue, forKey: "rjlove.watch.sharing") } }
+    /// Only true when the iPhone shares vital values. Without that the pulse is never even read here.
+    private(set) var pulse: Bool { get { defaults.bool(forKey: "rjlove.watch.pulse") } set { defaults.set(newValue, forKey: "rjlove.watch.pulse") } }
     private var pinged: Date? { get { defaults.object(forKey: "rjlove.watch.pinged") as? Date } set { defaults.set(newValue, forKey: "rjlove.watch.pinged") } }
     /// What the server took last. A message lost on the way is repeated at the next chance.
     private var said: Bool { get { defaults.bool(forKey: "rjlove.watch.said") } set { defaults.set(newValue, forKey: "rjlove.watch.said") } }
@@ -83,6 +85,8 @@ import WidgetKit
         let mark = await check().mark
         if mark != checked || Date.now.timeIntervalSince(told) > 1800 { await report() }
     }
+    /// The iPhone noticed a run and the server asks for the pulse.
+    func tellRun() async { guard WatchModel.shared.account != nil else { return }; await report() }
     func check() async -> PresencePayload.Watch.Check {
         let device = WKInterfaceDevice.current(), notices = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         var value = PresencePayload.Watch.Check()
@@ -123,9 +127,10 @@ import WidgetKit
                 body["horizontal_accuracy"] = place.horizontalAccuracy; body["location_timestamp"] = place.timestamp.rjISO8601
             }
         }
-        struct Answer: Decodable { let sharing: Bool; let check: Bool? }
+        if let run = await WatchRun.shared.report(open: pulse) { body["run"] = run }
+        struct Answer: Decodable { let sharing: Bool; let check: Bool?; let pulse: Bool? }
         // Servers before 13.4 do not know this. Then nothing is shown, and nothing is lost.
-        if let answer = try? await api.post("/v1/presence/watch", body, as: Answer.self) { sharing = answer.sharing; told = .now; said = state; if answer.check == true { checked = check.mark } }
+        if let answer = try? await api.post("/v1/presence/watch", body, as: Answer.self) { sharing = answer.sharing; pulse = answer.pulse == true; told = .now; said = state; if answer.check == true { checked = check.mark } }
         if state != apart, said == state { busy = false; await report() }
     }
     /// watchOS does not tell whether it is on a wrist. Whoever uses it or walks with it wears it.
@@ -146,6 +151,7 @@ import WidgetKit
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in steps.queryPedometerData(from: .now.addingTimeInterval(-60), to: .now) { _, _ in done.resume() } }
         }
         if sharing, places.authorizationStatus == .notDetermined { places.requestAlwaysAuthorization() }
+        else if pulse { await WatchRun.shared.ask() }
     }
     private func locate() async -> CLLocation? {
         guard places.authorizationStatus == .authorizedAlways || places.authorizationStatus == .authorizedWhenInUse else { return nil }

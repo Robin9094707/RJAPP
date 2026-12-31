@@ -31,9 +31,13 @@ struct Trip: Codable, Hashable, Identifiable, Sendable {
     let open: Bool, track: [TrackPoint]
     /// Seconds spent standing, and how it went altogether: good, some or slow. From server 13.5.0 on, drives only.
     var stood: Int? = nil, flow: String? = nil
+    /// From server 13.6.0 on: car, bus, tram or train with its line, where it came from (vrr, car, user), and what it may have been.
+    var vehicle: String? = nil, source: String? = nil, maybe: String? = nil
+    var line_: String? = nil, destination: String? = nil, stop: String? = nil, platform: String? = nil, lastStop: String? = nil
+    var kind: String { vehicle ?? "car" }
     var flowWords: String? { switch flow { case "good": "Gut durch"; case "some": "Etwas Verkehr"; case "slow": "Stop-and-go"; default: nil } }
     enum CodingKeys: String, CodingKey {
-        case id, mode, open, track, stood, flow; case startedAt = "started_at", endedAt = "ended_at", distance = "distance_m", maxSpeed = "max_speed"
+        case id, mode, open, track, stood, flow, vehicle, source, maybe, destination, stop, platform; case line_ = "line", lastStop = "last_stop"; case startedAt = "started_at", endedAt = "ended_at", distance = "distance_m", maxSpeed = "max_speed"
         case startLatitude = "start_latitude", startLongitude = "start_longitude", endLatitude = "end_latitude", endLongitude = "end_longitude", startName = "start_name", endName = "end_name"
     }
     var started: Date { startedAt.rjDate ?? .distantPast }
@@ -43,13 +47,15 @@ struct Trip: Codable, Hashable, Identifiable, Sendable {
     var end: CLLocationCoordinate2D { .init(latitude: endLatitude, longitude: endLongitude) }
     /// The measured way, closed with the places where it began and ended.
     var line: [CLLocationCoordinate2D] { [start] + track.map(\.coordinate) + (open ? [] : [end]) }
-    var title: String { switch mode { case "car": "Autofahrt"; case "bike": "Radtour"; default: "Zu Fuß" } }
-    var symbol: String { switch mode { case "car": "car.fill"; case "bike": "bicycle"; default: "figure.walk" } }
+    var title: String { switch mode { case "car": kind == "bus" ? "Busfahrt" : kind == "tram" ? "Bahnfahrt" : kind == "train" ? "Zugfahrt" : "Autofahrt"; case "bike": "Radtour"; default: "Zu Fuß" } }
+    var symbol: String { switch mode { case "car": PresencePayload.Ride.symbol(kind); case "bike": "bicycle"; default: "figure.walk" } }
     var averageSpeed: Double { duration > 0 ? distance / duration : 0 }
 }
 struct JourneySettings: Codable, Hashable, Sendable {
     var enabled = true, driveAlerts = true, retentionDays = 365
-    enum CodingKeys: String, CodingKey { case enabled; case driveAlerts = "drive_alerts", retentionDays = "retention_days" }
+    /// Missing on servers before 13.6.
+    var driveActivity: Bool? = nil, transit: Bool? = nil, tripCheck: Bool? = nil
+    enum CodingKeys: String, CodingKey { case enabled, transit; case driveActivity = "drive_activity", tripCheck = "trip_check"; case driveAlerts = "drive_alerts", retentionDays = "retention_days" }
 }
 struct Journey: Codable, Sendable {
     let userID: String
@@ -66,6 +72,7 @@ extension APIClient {
         return try await execute(req, as: Journey.self)
     }
     func saveJourney(_ settings: JourneySettings) async throws -> JourneySettings { try await execute(try request(path: "/v1/journey/settings", method: "POST", body: encoder.encode(settings)), as: JourneySettings.self) }
+    func correctTrip(_ id: String, vehicle: String) async throws { _ = try await execute(try request(path: "/v1/journey/correct", method: "POST", body: JSONSerialization.data(withJSONObject: ["trip_id": id, "vehicle": vehicle])), as: EmptyResponse.self) }
     func nameVisit(_ id: String, name: String, automatic: Bool) async throws {
         _ = try await execute(try request(path: "/v1/journey/name", method: "POST", body: JSONSerialization.data(withJSONObject: ["id": id, "name": name, "automatic": automatic])), as: EmptyResponse.self)
     }

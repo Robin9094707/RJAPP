@@ -31,6 +31,7 @@ import WidgetKit
     static func arrived(_ info: [AnyHashable: Any]) async -> WKBackgroundFetchResult {
         async let told: Void = confirm(info)
         let value = try? await WatchAPI()?.glance(); await told
+        if info["rj_run"] != nil { await WatchReach.shared.tellRun() }
         await WatchReach.shared.tick()
         guard let value else { return .failed }
         if value.save() { WidgetCenter.shared.reloadAllTimelines() }
@@ -44,7 +45,7 @@ import WidgetKit
     }
     /// An answer from the notification. It waits in the outbox when there is no connection.
     static func answer(_ words: String) async {
-        WatchModel.shared.send(words)
+        WatchModel.shared.send(words, quick: true)
         for _ in 0..<100 where WatchOutbox.shared.items.contains(where: { $0.failure == nil }) { try? await Task.sleep(for: .milliseconds(200)) }
     }
 }

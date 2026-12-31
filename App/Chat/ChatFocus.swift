@@ -111,11 +111,21 @@ struct ChatInfoSheet: View {
         if let at = message.deliveredOn?["phone"] { line("Auf dem iPhone", at, "iphone") }
         if let at = message.deliveredOn?["watch"] { line("Auf der Apple Watch", at, "applewatch") }
     }
+    @ViewBuilder private var origin: some View {
+        if message.payload.fromWatch { LabeledContent { Text("Apple Watch") } label: { Label("Von", systemImage: "applewatch") } }
+        if message.payload.quickReply { LabeledContent { Text("In der Mitteilung beantwortet") } label: { Label("Art", systemImage: "arrowshape.turn.up.left") } }
+    }
+    /// Every recording of its own, with the moment of the last listening.
+    @ViewBuilder private var ears: some View {
+        ForEach(message.payload.items.filter { message.heard?[$0.assetID] != nil }, id: \.assetID) { item in
+            if let state = message.heard?[item.assetID] { line(state.whole ? "Ganz angehört" : "Zu \(Int((state.share * 100).rounded())) % angehört", state.at, state.whole ? "ear.fill" : "ear") }
+        }
+    }
     private func line(_ title: String, _ text: String?, _ symbol: String) -> some View { LabeledContent { Text(text.flatMap(ChatClock.date).map { $0.formatted(.dateTime.day().month().year().hour().minute().second()) } ?? "Noch nicht").monospacedDigit() } label: { Label(title, systemImage: symbol) } }
     var body: some View {
         NavigationStack {
             List {
-                Section { line("Gesendet", message.createdAt, "paperplane"); if message.payload.fromWatch { LabeledContent { Text("Apple Watch") } label: { Label("Von", systemImage: "applewatch") } }; if message.ownerID == ChatStore.shared.me { if message.reached.isEmpty { line("Zugestellt", message.deliveredAt ?? message.readAt, "checkmark") } else { arrivals }; line("Gelesen", message.readAt, "eye") }; if message.payload.editedAt != nil { line("Bearbeitet", message.payload.editedAt, "pencil") }; if message.pinnedAt != nil { line("Angeheftet", message.pinnedAt, "pin") } }
+                Section { line("Gesendet", message.createdAt, "paperplane"); origin; if message.ownerID == ChatStore.shared.me { if message.reached.isEmpty { line("Zugestellt", message.deliveredAt ?? message.readAt, "checkmark") } else { arrivals }; line("Gelesen", message.readAt, "eye"); ears }; if message.payload.editedAt != nil { line("Bearbeitet", message.payload.editedAt, "pencil") }; if message.pinnedAt != nil { line("Angeheftet", message.pinnedAt, "pin") } }
                 if !message.reactions.isEmpty { Section("Reaktionen") { ForEach(message.reactions, id: \.userID) { LabeledContent($0.userID == ChatStore.shared.me ? "Du" : partner, value: $0.emoji) } } }
                 if message.ownerID == ChatStore.shared.me { Section { Text("Eigene Nachrichten lassen sich bis 1 Stunde nach dem Senden bearbeiten oder für beide löschen.").font(.footnote).foregroundStyle(.secondary) } }
             }.navigationTitle("Info").navigationBarTitleDisplayMode(.inline)

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct ServerProfile: Codable, Equatable, Sendable {
@@ -208,6 +209,8 @@ final class APIClient: @unchecked Sendable {
         _ = try await execute(try request(path: "/v1/push/test", method: "POST", body: Data("{}".utf8)), as: EmptyResponse.self)
     }
 
+    /// Tells two sign-ins apart without keeping the key itself.
+    var mark: String { lock.withLock { SHA256.hash(data: Data((_token ?? "").utf8)).prefix(6).map { String(format: "%02x", $0) }.joined() } }
     func postPresence(_ payload: PresencePayload) async throws -> PresenceAnswer {
         let data = try encoder.encode(payload)
         return try await execute(try request(path: "/v1/presence", method: "POST", body: data), as: PresenceAnswer.self)

@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.5.0"
+APP_VERSION = "13.6.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -156,6 +156,18 @@ def clean_device(values):
     if "link_quality" in values and values["link_quality"] not in LINK_QUALITIES: values.pop("link_quality")
     if "thermal" in values and values["thermal"] not in THERMAL_STATES: values.pop("thermal")
     if "ios_version" in values and not (isinstance(values["ios_version"], str) and re.fullmatch(r"\d{1,2}(\.\d{1,2}){0,2}", values["ios_version"])): values.pop("ios_version")
+
+
+def clean_run(values):
+    """Somebody runs: since when, and the pulse of the Apple Watch if it is shared."""
+    raw = values.pop("run", None)
+    if not isinstance(raw, dict): return
+    clean, since, at = {}, parse_iso(raw.get("since")) if isinstance(raw.get("since"), str) else None, parse_iso(raw.get("pulse_at")) if isinstance(raw.get("pulse_at"), str) else None
+    if since and dt.timedelta(0) <= utc_now() - since + dt.timedelta(minutes=2) < dt.timedelta(hours=12): clean["since"] = raw["since"]
+    if raw.get("shared") is True:
+        clean["shared"] = True
+        if type(raw.get("pulse")) is int and 30 <= raw["pulse"] <= 230 and at: clean |= {"pulse": raw["pulse"], "pulse_at": raw["pulse_at"]}
+    if clean: values["run"] = clean
 
 
 def clean_permissions(value: Any) -> dict[str, Any]:
@@ -455,6 +467,7 @@ class Database:
                 "CREATE TABLE IF NOT EXISTS chat_reactions (record_id TEXT NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
                 "CREATE TABLE IF NOT EXISTS chat_pins (record_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS chat_delivered (record_id TEXT NOT NULL, user_id TEXT NOT NULL, delivered_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id))",
+                "CREATE TABLE IF NOT EXISTS chat_heard (record_id TEXT NOT NULL, asset_id TEXT NOT NULL, user_id TEXT NOT NULL, share REAL NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(record_id,asset_id,user_id))",
                 "CREATE TABLE IF NOT EXISTS chat_delivered_on (record_id TEXT NOT NULL, user_id TEXT NOT NULL, device TEXT NOT NULL, delivered_at TEXT NOT NULL, PRIMARY KEY(record_id,user_id,device))",
                 "CREATE TABLE IF NOT EXISTS chat_theme (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS speech_settings (id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL)",
@@ -540,6 +553,8 @@ class Database:
                 CREATE INDEX IF NOT EXISTS place_visits_user ON place_visits(user_id,arrived_at);
                 CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, mode TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL, distance_m REAL NOT NULL, max_speed REAL NOT NULL, start_latitude REAL NOT NULL, start_longitude REAL NOT NULL, end_latitude REAL NOT NULL, end_longitude REAL NOT NULL, start_name TEXT, end_name TEXT, open INTEGER NOT NULL, votes TEXT NOT NULL, announced INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS trips_user ON trips(user_id,started_at);
+                CREATE TABLE IF NOT EXISTS trip_details (trip_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS drive_activities (user_id TEXT NOT NULL, kind TEXT NOT NULL, activity_id TEXT NOT NULL, trip_id TEXT NOT NULL, token TEXT NOT NULL, environment TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,kind));
                 CREATE TABLE IF NOT EXISTS love_notes (id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, target_id TEXT NOT NULL, kind TEXT NOT NULL, signal TEXT NOT NULL, caption TEXT NOT NULL, image BLOB, created_at TEXT NOT NULL, seen_at TEXT);
                 CREATE INDEX IF NOT EXISTS love_notes_target ON love_notes(target_id,created_at);
                 CREATE TABLE IF NOT EXISTS widget_tokens (user_id TEXT PRIMARY KEY, token TEXT NOT NULL, environment TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -1387,7 +1402,7 @@ class NotificationHub:
             target, identifier = "record", payload["record_id"]
         elif kind in {"thought", "location_nudge"}:
             target = "home"
-        elif kind in {"drive_started", "drive_ended", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted"}:
+        elif kind in {"drive_started", "drive_ended", "trip_check", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted"}:
             target = "partner"
         elif kind in {"love_note", "app_update", "avatar_suggested"}:
             target = "home"  # older apps know this target; newer ones look at rj_event_kind
@@ -1526,7 +1541,8 @@ class NotificationHub:
             payload["rj_command_id"] = details["command_id"]
         if kind == "thought":
             aps["thread-id"] = "rjlove.hearts"; payload["aps"] = aps
-        if kind.startswith("drive_") and details.get("trip_id"): payload["rj_trip_id"] = details["trip_id"]
+        if kind == "trip_check": aps["category"] = "RJ_TRIP"; aps.pop("sound", None)   # shown, but without a sound
+        if (kind.startswith("drive_") or kind == "trip_check") and details.get("trip_id"): payload["rj_trip_id"] = details["trip_id"]
         sender = next(iter(self.app.partner_ids(user_id)), None)
         if sender and kind in {"record_chat", "chat_reaction", "record_group", "thought", "love_note", "walkie_message"}:
             payload["rj_sender"] = {"id": sender, "name": self.app.name_for(user_id, sender)}
@@ -1734,11 +1750,247 @@ def distance_m(a_lat, a_lon, b_lat, b_lon) -> float:
     return 12742000 * math.asin(min(1, math.sqrt(h)))
 
 
+class TransitService:
+    """Finds out whether somebody sits in a bus or a train instead of a car (experimental, from 13.6).
+
+    It compares the way of a running trip with the live timetable of the VRR. Only a rounded place and a time are asked for,
+    never a name or an account, and only once a trip began close to a stop. Everything is judged here on the own server.
+    """
+    BASE = "https://openservice.vrr.de/openservice/"
+    COORDS = "WGS84[dd.ddddd]"
+    CLASSES = {**dict.fromkeys((0, 1, 13, 14, 15, 16, 18), "train"), **dict.fromkeys((2, 3, 4, 8, 11), "tram"), **dict.fromkeys((5, 6, 7, 10, 17, 19), "bus")}
+    WIDTH = {"bus": 220, "tram": 260, "train": 700}     # how far a way may lie beside the straight line between two stops
+    AT_STOP = {"bus": 130, "tram": 150, "train": 320}
+    SURE, MAYBE = 0.72, 0.5
+    HOLD_SECONDS = 150      # so long a possible bus is only called "on the way"
+    LOOK_SECONDS = 40
+    MAX_REQUESTS = 140      # for one trip
+
+    def __init__(self, app):
+        self.app, self.live = app, False    # only the running server asks, never tools or tests
+        self.lock, self.busy, self.known, self.missed = threading.Lock(), set(), {}, {}
+
+    # Asking
+
+    @staticmethod
+    def trust():
+        """Certificates are always checked. Some Python installations only do not know where the system keeps its list."""
+        context = ssl.create_default_context()
+        if not context.cert_store_stats()["x509_ca"] and os.path.exists("/etc/ssl/cert.pem"): context.load_verify_locations("/etc/ssl/cert.pem")
+        return context
+
+    def ask(self, name, **query):
+        url = self.BASE + name + "?" + urlencode({"outputFormat": "rapidJSON", "coordOutputFormat": self.COORDS} | query)
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; timetable)", "Accept": "application/json"}), timeout=9, context=self.trust()) as answer:
+            return json.loads(answer.read(3 << 20))
+
+    def stops(self, lat, lon):
+        found = self.ask("XML_COORD_REQUEST", coord=f"{round(lon, 3)}:{round(lat, 3)}:{self.COORDS}", inclFilter=1, type_1="STOP", radius_1=500, max=12)
+        result = []
+        for stop in found.get("locations") or []:
+            spot = stop.get("coord") or []
+            if len(spot) == 2 and stop.get("id"): result.append((distance_m(lat, lon, spot[0], spot[1]), stop["id"]))
+        # A big station is one point on the map but reaches far.
+        return [key for away, key in sorted(result) if away <= 380][:4]
+
+    def departures(self, stop, when):
+        local = (when - dt.timedelta(minutes=5)).astimezone(ZoneInfo("Europe/Berlin"))
+        return self.ask("XML_DM_REQUEST", type_dm="stop", name_dm=stop, mode="direct", useRealtime=1, limit=60, itdDate=local.strftime("%Y%m%d"), itdTime=local.strftime("%H%M"), itdTripDateTimeDepArr="dep").get("stopEvents") or []
+
+    def course(self, ride):
+        """Every stop of one run, with the times it really keeps."""
+        local = parse_iso(ride["planned"]).astimezone(ZoneInfo("Europe/Berlin"))
+        leg = self.ask("XML_TRIPSTOPTIMES_REQUEST", line=ride["line_id"], stopID=ride["stop_id"], tripCode=ride["code"], date=local.strftime("%Y%m%d"), time=local.strftime("%H%M"), useRealtime=1, tStOTType="ALL").get("leg") or {}
+        stops = []
+        for stop in leg.get("stopSequence") or []:
+            parent, spot = stop.get("parent") or {}, stop.get("coord") or (stop.get("parent") or {}).get("coord") or []
+            arrive = stop.get("arrivalTimeEstimated") or stop.get("arrivalTimePlanned"); leave = stop.get("departureTimeEstimated") or stop.get("departureTimePlanned")
+            if len(spot) != 2 or not (arrive or leave): continue
+            stops.append({"id": parent.get("id") or stop.get("id"), "name": str(parent.get("name") or stop.get("name") or "")[:90], "platform": self.platform(stop), "lat": float(spot[0]), "lon": float(spot[1]), "arrive": arrive or leave, "leave": leave or arrive})
+        return stops
+
+    @staticmethod
+    def platform(place):
+        facts = place.get("properties") or {}
+        return re.sub(r"^(Gleis|Bstg\.?|Steig)\s*", "", str(facts.get("platformName") or facts.get("platform") or ""))[:12] or None
+
+    @staticmethod
+    def label(transport, vehicle):
+        name = str(transport.get("disassembledName") or transport.get("number") or transport.get("name") or "").strip()
+        kind = str((transport.get("properties") or {}).get("trainType") or "")
+        if name.isdigit() and kind and vehicle == "train": name = kind + " " + name
+        return name[:24]
+
+    # Judging, without any network
+
+    @staticmethod
+    def boarding(points):
+        """The last calm moment before it got fast: there the ride began."""
+        for index, point in enumerate(points):
+            if index and point["pace"] > 5.5 and any(later["pace"] > 5.5 for later in points[index + 1:index + 4]):
+                begin = index - 1
+                while begin > 0 and points[begin]["pace"] > 2.2: begin -= 1
+                return begin
+        return None
+
+    @staticmethod
+    def paced(rows):
+        """Positions with the speed that fits them: what was measured, or slower when time passed without a way."""
+        result = []
+        for row in rows:
+            if row["accuracy"] > 250: continue
+            point = {"t": parse_iso(row["at"]).timestamp(), "lat": row["latitude"], "lon": row["longitude"], "acc": row["accuracy"], "pace": row["speed"] or 0.0}
+            if result:
+                before = result[-1]; seconds = point["t"] - before["t"]
+                if seconds > 0:
+                    real = distance_m(before["lat"], before["lon"], point["lat"], point["lon"]) / seconds
+                    if row["speed"] is None: point["pace"] = real
+                    if seconds >= 8 and real < 2.5: point["pace"] = min(point["pace"], real); before["pace"] = min(before["pace"], real)
+            result.append(point)
+        return result
+
+    @classmethod
+    def judge(cls, vehicle, stops, points):
+        """How well a way fits one run: along its line, at its times, and with its halts. 0 to 1."""
+        if len(stops) < 2 or len(points) < 4: return {"score": 0.0}
+        first = min(range(len(stops)), key=lambda i: distance_m(stops[i]["lat"], stops[i]["lon"], points[0]["lat"], points[0]["lon"]) + abs(parse_iso(stops[i]["leave"]).timestamp() - points[0]["t"]) * 3)
+        stops = stops[first:]
+        if len(stops) < 2: return {"score": 0.0}
+        cos = math.cos(math.radians(stops[0]["lat"]))
+        flat = lambda lat, lon: ((lon - stops[0]["lon"]) * 111195 * cos, (lat - stops[0]["lat"]) * 111195)
+        nodes = [flat(s["lat"], s["lon"]) for s in stops]
+        times = [(parse_iso(s["arrive"]).timestamp(), parse_iso(s["leave"]).timestamp()) for s in stops]
+        lengths = [max(1.0, math.dist(a, b)) for a, b in zip(nodes, nodes[1:])]
+        near, offsets, reached, at = 0, [], 0.0, 0
+        for point in points:
+            x, y = flat(point["lat"], point["lon"]); best = None
+            # Never back again, and not far ahead: the way follows the line in order.
+            for i in range(at, min(len(lengths), at + 4)):
+                (ax, ay), (bx, by) = nodes[i], nodes[i + 1]
+                share = min(1.0, max(0.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / lengths[i] ** 2))
+                beside = math.dist((x, y), (ax + share * (bx - ax), ay + share * (by - ay)))
+                due = times[i][1] + share * max(0.0, times[i + 1][0] - times[i][1])
+                early, late = due - (times[i][1] - times[i][0] if share < 0.05 else 0), due + (times[i + 1][1] - times[i + 1][0] if share > 0.95 else 0)
+                gap = point["t"] - late if point["t"] > late else point["t"] - early if point["t"] < early else 0.0
+                room = max(cls.WIDTH[vehicle], lengths[i] * (0.16 if vehicle == "train" else 0.3)) + min(point["acc"], 100)
+                rank = beside / room + abs(gap) / 240
+                if best is None or rank < best[0]: best = (rank, i, share, beside <= room, gap)
+            if best is None: break
+            _, i, share, fits, gap = best; at = i
+            if fits: near += 1; offsets.append(gap); reached = max(reached, i + share)
+        if not offsets: return {"score": 0.0}
+        offsets.sort(); middle = offsets[len(offsets) // 2]; spread = sorted(abs(o - middle) for o in offsets)[int(len(offsets) * 0.7)] if len(offsets) > 1 else 0
+        passed = halted = 0
+        for k in range(1, len(stops)):
+            if k > reached + 0.03: break
+            close = [p for p in points if distance_m(p["lat"], p["lon"], stops[k]["lat"], stops[k]["lon"]) <= cls.AT_STOP[vehicle] + min(p["acc"], 60)]
+            if not close: continue
+            passed += 1; halted += min(p["pace"] for p in close) <= 2.6
+        way = sum(math.dist((flat(a["lat"], a["lon"])), flat(b["lat"], b["lon"])) for a, b in zip(points, points[1:]))
+        along = near / len(points); clock = max(0.0, 1 - max(0.0, abs(middle) - 45) / 200) * max(0.0, 1 - max(0.0, spread - 40) / 140)
+        halts = halted / passed if passed else 0.0
+        score = 0.34 * max(0.0, (along - 0.5) * 2) + 0.28 * clock + 0.24 * halts + 0.14 * min(1.0, passed / 3)
+        # A car in front of the bus also follows its road. Without halts at the stops it never counts.
+        needed = passed >= 2 and halted >= 2 or vehicle == "train" and passed >= 1 and halted >= 1 and way > 2500
+        # Nor does one that is soon ahead of the timetable: a bus waits then, a car does not.
+        ahead = sum(o < -75 for o in offsets) / len(offsets) if vehicle != "train" else 0
+        if not needed or along < 0.75 or halts < 0.6 or ahead > 0.25: score = min(score, 0.68 if passed and halted else 0.45)
+        return {"score": round(score, 3), "reached": first + reached, "from": first, "passed": passed, "halted": halted, "offset": round(middle), "along": round(along, 2)}
+
+    # One trip
+
+    def rides(self, trip, points):
+        begin = self.boarding(points)
+        if begin is None: return None
+        board = points[begin]; when = dt.datetime.fromtimestamp(board["t"], dt.timezone.utc)
+        spent, found, seen = 1, [], set()
+        for stop in self.stops(board["lat"], board["lon"]):
+            spent += 1
+            for event in self.departures(stop, when):
+                transport, place = event.get("transportation") or {}, event.get("location") or {}
+                vehicle = self.CLASSES.get((transport.get("product") or {}).get("class")); code = (transport.get("properties") or {}).get("tripCode")
+                planned = event.get("departureTimePlanned"); real = event.get("departureTimeEstimated") or planned
+                if not vehicle or code is None or not planned or not transport.get("id") or (transport["id"], code) in seen: continue
+                late = parse_iso(real).timestamp() - board["t"]; spot = place.get("coord") or []
+                if abs(late) > (150 if event.get("departureTimeEstimated") else 240): continue
+                away = distance_m(board["lat"], board["lon"], spot[0], spot[1]) if len(spot) == 2 else 200
+                if away > (450 if vehicle == "train" else 260) + min(board["acc"], 100): continue
+                seen.add((transport["id"], code))
+                found.append({"vehicle": vehicle, "line": self.label(transport, vehicle), "line_id": transport["id"], "code": code, "destination": str((transport.get("destination") or {}).get("name") or "")[:80],
+                              "stop_id": place.get("id"), "stop": str((place.get("parent") or {}).get("name") or place.get("name") or "")[:90], "platform": self.platform(place), "planned": planned, "real": real, "rank": abs(late) + away / 3})
+        found.sort(key=lambda r: r["rank"])
+        return {"begin": board["t"], "rides": found[:16], "spent": spent, "looked": 0.0}
+
+    def look(self, trip_id, final=False):
+        """One look at a trip. Gives back what it is: a run with its score, or None."""
+        journeys = self.app.journeys
+        with self.app.database.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+            rows = db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at", (trip_id,)).fetchall() if trip else []
+        if not trip: return None
+        points = self.paced(rows); state = self.known.get(trip_id)
+        if state is None:
+            state = self.rides(trip, points)
+            if state is None: return None
+            if len(self.known) > 40: self.known.clear()
+            self.known[trip_id] = state
+        track = [p for p in points if p["t"] >= state["begin"] - 1]
+        best = None
+        for ride in state["rides"]:
+            if state["spent"] >= self.MAX_REQUESTS: break
+            # Unlikely ones are asked for once, the likely ones again and again: their delay changes.
+            if "stops" not in ride or ride.get("score", 0) >= 0.4 and time.time() - ride["asked"] > 75:
+                state["spent"] += 1
+                try: ride["stops"] = self.course(ride) or ride.get("stops") or []
+                except (OSError, ValueError, KeyError, TypeError, AttributeError): ride.setdefault("stops", [])
+                ride["asked"] = time.time()
+            ride |= self.judge(ride["vehicle"], ride["stops"], track)
+            if best is None or ride["score"] > best["score"]: best = ride
+        state["looked"] = time.time()
+        # Two runs of the same line side by side say the same; two different ones equally good say nothing for sure.
+        if best and best["score"] >= self.SURE:
+            rival = max((r["score"] for r in state["rides"] if r is not best and r["line"] != best["line"]), default=0)
+            if rival > best["score"] - 0.04 and not final: best = best | {"score": self.SURE - 0.01}
+        # What cannot fit any more is not asked for again.
+        if len(track) > 25: state["rides"] = [r for r in state["rides"] if r.get("score", 0) >= 0.25 or r is best]
+        journeys.transit_result(trip_id, best, open_rides=bool(state["rides"]), final=final)
+        return best
+
+    def follow(self, trip_id, *, final=False, after=None):
+        """Looks in the background, at most once at a time and never too often."""
+        def done():
+            if after: after()
+        if not self.live: done(); return
+        state = self.known.get(trip_id)
+        with self.lock:
+            tries, last = self.missed.get(trip_id, (0, 0))
+            if not final and (tries >= 4 or time.time() - last < 60 * tries): return
+            if not final and (trip_id in self.busy or state and (time.time() - state["looked"] < self.LOOK_SECONDS or not state["rides"])): return
+            self.busy.add(trip_id)
+        def work():
+            try: self.look(trip_id, final)
+            except Exception as error:
+                if len(self.missed) > 200: self.missed.clear()
+                self.missed[trip_id] = (self.missed.get(trip_id, (0, 0))[0] + 1, time.time())
+                self.app.logger.info("Fahrplan gerade nicht erreichbar: %s", type(error).__name__)
+                self.app.journeys.transit_result(trip_id, None, open_rides=False, final=final, failed=True)
+            finally:
+                with self.lock: self.busy.discard(trip_id)
+                try: done()
+                except Exception: self.app.logger.exception("Fahrt konnte nicht abgeschlossen werden")
+        threading.Thread(target=work, daemon=True).start()
+
+
 class JourneyService:
     """Timeline of visited places and trips for both people, built from the positions they share anyway."""
     STAY_SECONDS = 300      # standing still this long ends a trip
     STAY_RADIUS = 130
     PARKED_SECONDS = 120    # whoever walks after a drive has parked
+    WAIT_SECONDS = 600      # still sitting in the car: a jam, a crossing or a very long red light
+    LEFT_SECONDS = 45       # the iPhone counted steps after the drive, so this only rules out a short stretch of the legs
+    SILENT_SECONDS = 2700   # no signal in the middle of a drive: a tunnel, a flat battery or a server that was away
+    CHANGE_SECONDS = 270    # so long after getting off an unknown place may only be a change or a petrol station
+    VEHICLES = ("car", "bus", "tram", "train")
     LEAVE_RADIUS = 150
     MERGE_SECONDS = 240     # a red light or a short stop is not a place
     MAX_ACCURACY = 1500
@@ -1747,9 +1999,25 @@ class JourneyService:
     def __init__(self, app):
         self.app = app
         self.lock = threading.RLock()
+        self.rest_until = 0.0   # after a restart the iPhones first get time to hand in what they measured meanwhile
+
+    # What else is known about a trip. The table of trips itself stays as older versions know it.
+
+    @staticmethod
+    def details(db, trip_id):
+        row = db.execute("SELECT payload FROM trip_details WHERE trip_id=?", (trip_id,)).fetchone()
+        return json.loads(row[0]) if row else {}
+
+    @staticmethod
+    def keep(db, trip_id, value):
+        value = {k: v for k, v in value.items() if v is not None}
+        db.execute("INSERT INTO trip_details VALUES(?,?) ON CONFLICT(trip_id) DO UPDATE SET payload=excluded.payload", (trip_id, json.dumps(value, ensure_ascii=False)))
+
+    def note(self, trip_id, **changes):
+        with self.lock, self.app.database.connect() as db: self.keep(db, trip_id, self.details(db, trip_id) | changes)
 
     def settings(self, user_id):
-        value = {"enabled": True, "drive_alerts": True, "retention_days": 365}
+        value = {"enabled": True, "drive_alerts": True, "retention_days": 365, "drive_activity": True, "transit": True, "trip_check": True}
         with self.app.database.connect() as db:
             row = db.execute("SELECT payload FROM journey_settings WHERE user_id=?", (user_id,)).fetchone()
         if row: value.update(json.loads(row[0]))
@@ -1757,7 +2025,7 @@ class JourneyService:
 
     def save_settings(self, user_id, body):
         value = self.settings(user_id)
-        for key in ("enabled", "drive_alerts"):
+        for key in ("enabled", "drive_alerts", "drive_activity", "transit", "trip_check"):
             if key in body:
                 if type(body[key]) is not bool: raise APIError(400, "invalid_journey", "Einstellung ungültig.")
                 value[key] = body[key]
@@ -1783,15 +2051,64 @@ class JourneyService:
         motion = raw.get("motion")
         return {"at": at, "lat": lat, "lon": lon, "acc": accuracy, "speed": speed if 0 <= speed < 120 else None, "mode": JourneyService.MODES.get(motion) if isinstance(motion, str) else None}
 
-    def add(self, user_id, raw_points):
+    @staticmethod
+    def clean_phase(raw):
+        """moving, waiting (still in the car) or left (got out and walked), as the sensors of the iPhone say."""
+        if not isinstance(raw, dict) or raw.get("phase") not in ("moving", "waiting", "left"): return None
+        at = parse_iso(raw.get("at")) if isinstance(raw.get("at"), str) else None
+        if at is None or not -120 < (utc_now() - at).total_seconds() < 86400: return None
+        return raw["phase"], at
+
+    def _phase(self, db, user_id, phase, events):
+        trip = db.execute("SELECT * FROM trips WHERE user_id=? AND open=1 AND (mode='car' OR ?<>'left') ORDER BY started_at DESC LIMIT 1", (user_id, phase[0])).fetchone()
+        if not trip or self._iso(phase[1]) < trip["started_at"]: return
+        more = self.details(db, trip["id"])
+        if more.get("phase") != phase[0] or phase[0] == "left" and more.get("phase_at") != self._iso(phase[1]): self.keep(db, trip["id"], more | {"phase": phase[0], "phase_at": self._iso(phase[1])})
+        if phase[0] == "left": self._leave(db, user_id, trip["id"], events)
+
+    def _leave(self, db, user_id, trip_id, events):
+        """Got out: the drive ends where the car stands, no matter how far the walk goes on."""
+        trip, more = db.execute("SELECT * FROM trips WHERE id=? AND open=1", (trip_id,)).fetchone(), self.details(db, trip_id)
+        left = parse_iso(more.get("phase_at"))
+        if not trip or trip["mode"] != "car" or more.get("phase") != "left" or not left: return
+        rows = db.execute("SELECT * FROM journey_points WHERE trip_id=? ORDER BY at", (trip_id,)).fetchall()
+        mark = self._iso(left)
+        if any(r["at"] > mark and (r["speed"] or 0) > 6 and r["accuracy"] <= 100 for r in rows):
+            self.keep(db, trip_id, more | {"phase": "moving"}); return     # back in and off again
+        if (utc_now() - left).total_seconds() < self.LEFT_SECONDS: return
+        inside = [r for r in rows if r["at"] <= mark] or rows[:1]
+        if not inside: return
+        stood = inside[-1]
+        for row in reversed(inside):
+            if distance_m(row["latitude"], row["longitude"], inside[-1]["latitude"], inside[-1]["longitude"]) > 60: break
+            stood = row
+        spot, walked, before = min([r for r in inside if r["at"] >= stood["at"]], key=lambda r: r["accuracy"]), 0.0, inside[-1]
+        for row in rows[len(inside):]: walked += distance_m(before["latitude"], before["longitude"], row["latitude"], row["longitude"]); before = row
+        db.execute("UPDATE journey_points SET trip_id=NULL WHERE trip_id=? AND at>?", (trip_id, stood["at"]))
+        ended = parse_iso(stood["at"])
+        self._open_visit(db, user_id, spot["latitude"], spot["longitude"], spot["accuracy"], ended, max(left, ended))
+        name = db.execute("SELECT name FROM place_visits WHERE user_id=? AND open=1", (user_id,)).fetchone()[0]
+        votes = json.loads(trip["votes"]) | {"foot": 99}
+        db.execute("UPDATE trips SET open=0,ended_at=?,end_latitude=?,end_longitude=?,end_name=?,distance_m=MAX(0,distance_m-?),votes=? WHERE id=?", (stood["at"], spot["latitude"], spot["longitude"], name, walked, json.dumps(votes), trip_id))
+        if trip["announced"] == 1 or trip["announced"] == 2 and (utc_now() - ended).total_seconds() < 1800: events.append(("end", trip_id))
+
+    def add(self, user_id, raw_points, phase=None):
         points = sorted((p for p in map(self.clean_point, raw_points) if p), key=lambda p: p["at"])
-        if not points or not self.settings(user_id)["enabled"]: return 0
+        phase = self.clean_phase(phase)
+        if not points and not phase or not self.settings(user_id)["enabled"]: return 0
         events, accepted = [], 0
         with self.lock, self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            # Getting out ends the drive before the walk is counted, everything else is judged afterwards.
+            if phase and phase[0] == "left":
+                for point in [p for p in points if p["at"] <= phase[1]]: accepted += self._step(db, user_id, point, events)
+                points = [p for p in points if p["at"] > phase[1]]; self._phase(db, user_id, phase, events)
+            elif phase: self._phase(db, user_id, phase, events)   # known first: whoever says they wait in the car is not called arrived
             for point in points: accepted += self._step(db, user_id, point, events)
+            if phase: self._phase(db, user_id, phase, events)
             db.execute("COMMIT")
         self._announce(user_id, events)
+        self._look_around(user_id)
         return accepted
 
     @staticmethod
@@ -1857,6 +2174,11 @@ class JourneyService:
         if previous and stayed < self.STAY_SECONDS and gap < self.STAY_SECONDS + self.MERGE_SECONDS and previous["ended_at"] <= visit["arrived_at"] and json.loads(previous["votes"]).get("foot", 0) < 2:
             db.execute("DELETE FROM place_visits WHERE id=?", (visit["id"],))
             db.execute("UPDATE trips SET open=1 WHERE id=?", (previous["id"],)); return previous["id"]
+        more = self.details(db, previous["id"]) if previous and previous["mode"] == "car" else {}
+        if more.get("phase") in ("waiting", "moving") and gap < self.SILENT_SECONDS and distance_m(previous["end_latitude"], previous["end_longitude"], visit["latitude"], visit["longitude"]) < self.STAY_RADIUS and previous["ended_at"] <= visit["arrived_at"] and p["mode"] != "walk":
+            # Never got out: the jam was just longer than thought. It stays one and the same drive.
+            db.execute("DELETE FROM place_visits WHERE id=?", (visit["id"],)); db.execute("UPDATE trips SET open=1 WHERE id=?", (previous["id"],))
+            self.keep(db, previous["id"], more | {"phase": "moving", "arriving": None}); return previous["id"]
         # The true start is the last moment at the place, unless nothing was measured for a long time.
         left = max(parse_iso(visit["departed_at"]), p["at"] - dt.timedelta(minutes=10)) if last else p["at"]
         db.execute("UPDATE place_visits SET open=0,departed_at=? WHERE id=?", (self._iso(left), visit["id"]))
@@ -1872,17 +2194,20 @@ class JourneyService:
         if p["mode"]: votes[p["mode"]] = votes.get(p["mode"], 0) + 1
         fast = votes.get("fast", 0) + (1 if speed is not None and speed > 9 and p["acc"] <= 200 else 0)
         votes["fast"] = fast
+        if p["mode"] == "car" and speed is not None and speed > 5.5 and p["acc"] <= 200: votes["roll"] = votes.get("roll", 0) + 1
         if p["mode"] == "walk" and (speed or 0) < 4: votes["foot"] = votes.get("foot", 0) + 1
         elif p["mode"] == "car" or (speed or 0) > 6: votes["foot"] = 0
-        ridden = votes.get("bike", 0)
-        mode = "car" if votes.get("car", 0) > ridden and (fast >= 1 or votes["car"] >= 3) or fast >= 3 and ridden < fast else "bike" if ridden > votes.get("walk", 0) else "walk"
+        ridden, told = votes.get("bike", 0), self.details(db, trip_id).get("phase") == "moving"
+        mode = "car" if told and votes.get("car", 0) >= 2 and votes.get("roll", 0) >= 2 and not ridden or votes.get("car", 0) > ridden and (fast >= 1 or votes["car"] >= 3) or fast >= 3 and ridden < fast else "bike" if ridden > votes.get("walk", 0) else "walk"
         top = max(trip["max_speed"], speed if speed is not None and p["acc"] <= 100 else 0)
         db.execute("UPDATE trips SET mode=?,ended_at=?,distance_m=distance_m+?,max_speed=?,end_latitude=?,end_longitude=?,votes=? WHERE id=?",
                    (mode, self._iso(p["at"]), step if step > min(60, p["acc"]) or (speed or 0) > 1 else 0, top, p["lat"], p["lon"], json.dumps(votes), trip_id))
         fresh = (utc_now() - p["at"]).total_seconds() < 600
         # Sensor and speed agree: then a short way is enough. Otherwise it takes longer until anything is said.
         car, far = votes.get("car", 0), trip["distance_m"] + step
-        certain = car >= 2 and fast >= 2 and far > 250 or (car >= 3 or fast >= 3 or car >= 1 and fast >= 2) and far > 500 or fast >= 1 and far > 1500
+        certain = car >= 2 and fast >= 2 and far > 250 or (car >= 3 or fast >= 3 or car >= 1 and fast >= 2) and far > 500 or fast >= 1 and far > 1500 or car >= 3 and votes.get("roll", 0) >= 4 and far > 350
+        # An app from 13.6 only says "moving" once the sensor is certain, so in town it is believed after two positions.
+        certain = certain or car >= 2 and votes.get("roll", 0) >= 2 and far > 220 and told
         if mode == "car" and not trip["announced"] and certain:
             db.execute("UPDATE trips SET announced=? WHERE id=?", (1 if fresh else 2, trip_id))
             if fresh: events.append(("start", trip_id))
@@ -1898,7 +2223,11 @@ class JourneyService:
         since = parse_iso(first["at"])
         trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
         parked = trip["mode"] == "car" and json.loads(trip["votes"]).get("foot", 0) >= 2
-        if (now - since).total_seconds() < (self.PARKED_SECONDS if parked else self.STAY_SECONDS): return
+        # An iPhone that says it still sits in the car is believed for longer; one that lost its signal while moving even more so.
+        more = self.details(db, trip_id) if trip["mode"] == "car" and not parked else {}
+        patience = self.PARKED_SECONDS if parked else {"waiting": self.WAIT_SECONDS, "moving": self.SILENT_SECONDS if len(rows) < 2 or first is end else self.WAIT_SECONDS}.get(more.get("phase"), self.STAY_SECONDS)
+        if (now - since).total_seconds() < patience: return
+        lost = more.get("phase") == "moving" and first is end
         near = [r for r in rows if r["at"] >= first["at"]]
         best = min(near, key=lambda r: r["accuracy"])
         for row in near: db.execute("UPDATE journey_points SET trip_id=NULL WHERE user_id=? AND at=? AND at>?", (user_id, row["at"], first["at"]))
@@ -1913,10 +2242,26 @@ class JourneyService:
                 db.execute("UPDATE journey_points SET trip_id=NULL WHERE trip_id=?", (trip_id,))
                 db.execute("UPDATE place_visits SET open=1,departed_at=? WHERE id=?", (end["at"], old["id"])); return
         # Without a connection the start may have come too late to be worth a message; the arrival still counts.
-        if trip["announced"] == 1 or trip["announced"] == 2 and (utc_now() - since).total_seconds() < 1800: events.append(("end", trip_id))
+        if trip["announced"] == 1 or trip["announced"] == 2 and (utc_now() - since).total_seconds() < 1800: events.append(("lost" if lost else "end", trip_id))
+
+    def pulse(self):
+        """Every few seconds, and next to free: what is due for a running trip."""
+        now, due = utc_now(), []
+        with self.lock, self.app.database.connect() as db:
+            rows = db.execute("SELECT t.*,d.payload AS more FROM trips t JOIN trip_details d ON d.trip_id=t.id WHERE t.ended_at>?", (self._iso(now - dt.timedelta(hours=2)),)).fetchall()
+            for trip in rows:
+                more = json.loads(trip["more"])
+                if trip["open"] and more.get("phase") == "left":
+                    events = []; db.execute("BEGIN IMMEDIATE"); self._leave(db, trip["user_id"], trip["id"], events); db.execute("COMMIT")
+                    if events: due.append((trip["user_id"], events))
+                for key, kind in (("checking", "begin"), ("arriving", "arrive")):
+                    until = parse_iso(more.get(key))
+                    if until and until <= now: due.append((trip["user_id"], [(kind, trip["id"])]))
+        for user_id, events in due: self._announce(user_id, events)
 
     def tick(self):
         """A phone that lies still sends nothing: close trips whose last position is old."""
+        if time.monotonic() < self.rest_until: return
         now = utc_now(); found = []
         with self.lock, self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -1934,28 +2279,206 @@ class JourneyService:
                 db.execute("DELETE FROM journey_points WHERE user_id=? AND at<?", (user["id"], limit))
                 db.execute("DELETE FROM trips WHERE user_id=? AND open=0 AND ended_at<?", (user["id"], limit))
                 db.execute("DELETE FROM place_visits WHERE user_id=? AND open=0 AND departed_at<?", (user["id"], limit))
+                db.execute("DELETE FROM trip_details WHERE trip_id NOT IN (SELECT id FROM trips)")
 
     @staticmethod
     def km(meters): return (f"{meters / 1000:.1f}".replace(".", ",") if meters < 100_000 else str(round(meters / 1000))) + " km"
 
+    WORDS = {"car": ("🚗", "mit dem Auto"), "bus": ("🚌", "mit dem Bus"), "tram": ("🚊", "mit der Bahn"), "train": ("🚆", "mit dem Zug")}
+
+    def _look_around(self, user_id):
+        """A running drive is compared with the timetable, unless the car itself has already told."""
+        with self.app.database.connect() as db:
+            trip = db.execute("SELECT id FROM trips WHERE user_id=? AND open=1 AND mode='car' AND announced>0 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
+            if not trip or self.details(db, trip["id"]).get("source") in ("user", "car"): return
+        if self.settings(user_id)["transit"]: self.app.transit.follow(trip["id"])
+
+    def _in_car(self, db, user_id):
+        """CarPlay or the car's own Bluetooth: no timetable is needed."""
+        row = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone()
+        return ((json.loads(row[0]).get("audio") or {}).get("kind") == "car") if row else False
+
+    def transit_result(self, trip_id, best, *, open_rides, final=False, failed=False):
+        """What the timetable says. A clear yes counts at once, a clear no lets the car be a car."""
+        transit = self.app.transit; events = []
+        with self.lock, self.app.database.connect() as db:
+            trip, more = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone(), self.details(db, trip_id)
+            if not trip or more.get("source") in ("user", "car"): return
+            score = best["score"] if best else 0
+            if best and score >= transit.MAYBE:
+                known = {k: best.get(k) for k in ("vehicle", "line", "destination", "stop", "platform", "stops")}
+                known["reached"] = best.get("reached", 0)
+                known["delay"] = max(0, round((parse_iso(best["real"]) - parse_iso(best["planned"])).total_seconds() / 60))
+                more["guess"] = known | {"score": score}
+            sure = score >= transit.SURE
+            if sure: more["vehicle"] = best["vehicle"]; more["source"] = "vrr"
+            elif more.get("source") == "vrr" and best and score < transit.MAYBE and not final and not failed: more["vehicle"], more["source"] = "car", None   # left its way
+            waiting = more.get("checking")
+            if waiting and (sure or not open_rides or failed): events.append(("begin", trip_id))
+            self.keep(db, trip_id, more)
+        if events: self._announce(trip["user_id"], events)
+        self.app.chat.wake()
+
+    @staticmethod
+    def described(more):
+        """The part of the details that both may see."""
+        guess = more.get("guess") or {}
+        found = {"vehicle": more["vehicle"]} if more.get("vehicle") else {}
+        if more.get("source"): found["source"] = more["source"]
+        if found.get("vehicle") in ("bus", "tram", "train") and guess.get("vehicle") == found["vehicle"]:
+            found |= {k: guess[k] for k in ("line", "destination", "stop", "platform", "delay") if guess.get(k)}
+            stops = guess.get("stops") or []; index = int(guess.get("reached") or 0) + 1
+            if index < len(stops): found["next_stop"] = stops[index]["name"]
+            if stops: found["last_stop"] = stops[min(len(stops) - 1, round(guess.get("reached") or 0))]["name"]
+        elif guess and more.get("source") != "user" and guess["score"] >= TransitService.MAYBE: found["maybe"] = guess["vehicle"]
+        return found
+
+    def _chain(self, db, trip):
+        """Changing from one to the next is one journey: what came right before belongs to it."""
+        parts, seen = [trip], {trip["id"]}
+        for key in reversed(self.details(db, trip["id"]).get("chain") or []):
+            row = db.execute("SELECT * FROM trips WHERE id=?", (key,)).fetchone()
+            if row and key not in seen: parts.insert(0, row); seen.add(key)
+        return parts
+
     def _announce(self, user_id, events):
-        if not events: return
-        name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+        """start and end come from the positions; begin and arrive once it is clear what to call it."""
         for kind, trip_id in events:
-            with self.app.database.connect() as db: trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
-            if not trip: continue
-            for target in self.app.partner_ids(user_id):
-                if not self.settings(target)["drive_alerts"]: continue
+            with self.lock, self.app.database.connect() as db:
+                trip, more = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone(), self.details(db, trip_id)
+                if not trip: continue
                 if kind == "start":
-                    origin = f" Losgefahren bei {trip['start_name']}." if trip["start_name"] else ""
-                    self.app.create_event(target, "drive_started", f"🚗 {name} fährt gerade Auto", "Du kannst die Fahrt live auf der Karte verfolgen." + origin, {"trip_id": trip_id})
-                else:
-                    minutes = max(1, round((parse_iso(trip["ended_at"]) - parse_iso(trip["started_at"])).total_seconds() / 60))
-                    where = f" bei {trip['end_name']}" if trip["end_name"] else ""
-                    pace = round(trip["distance_m"] / 1000 / (minutes / 60))
-                    with self.app.database.connect() as db: flow = self.flow(trip, db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at", (trip_id,)).fetchall())
-                    how = {"good": " · gut durchgekommen", "some": " · etwas Verkehr", "slow": " · viel Stop-and-go"}.get(flow.get("flow"), "")
-                    self.app.create_event(target, "drive_ended", f"🏁 {name} hat eine Fahrt abgeschlossen", f"Angekommen{where}. {self.km(trip['distance_m'])} in {minutes} Min. · Ø {pace} km/h{how}", {"trip_id": trip_id})
+                    if self._in_car(db, user_id): more |= {"vehicle": "car", "source": "car"}
+                    # A change of trains or a stop for petrol: the journey goes on, nobody is told twice.
+                    recent = db.execute("SELECT t.id FROM trips t JOIN trip_details d ON d.trip_id=t.id WHERE t.user_id=? AND t.open=0 AND t.id<>? AND json_extract(d.payload,'$.arriving') IS NOT NULL ORDER BY t.ended_at DESC LIMIT 1", (user_id, trip_id)).fetchone()
+                    if recent:
+                        old = self.details(db, recent["id"]); more["chain"] = (old.get("chain") or []) + [recent["id"]]; self.keep(db, recent["id"], old | {"arriving": None})
+                    if self.app.transit.live and self.settings(user_id)["transit"] and more.get("source") != "car" and not recent: more["checking"] = self._iso(utc_now() + dt.timedelta(seconds=TransitService.HOLD_SECONDS))
+                    self.keep(db, trip_id, more)
+                    follow = "begin" if not more.get("checking") and not recent else None
+                elif kind == "begin":
+                    if not trip["open"] or more.get("told"): self.keep(db, trip_id, more | {"checking": None}); continue
+                    self.keep(db, trip_id, more | {"checking": None, "told": True}); follow = "tell"
+                elif kind in ("end", "lost"):
+                    # At a place without a name it may only be a change. At home everybody is told at once.
+                    changing = kind == "end" and more.get("phase") == "left" and not trip["end_name"]
+                    self.keep(db, trip_id, more | {"checking": None, "lost": True if kind == "lost" else None, "arriving": self._iso(utc_now() + dt.timedelta(seconds=self.CHANGE_SECONDS)) if changing else None})
+                    follow = "final"
+                else: self.keep(db, trip_id, more | {"arriving": None}); follow = "arrived"
+            if follow == "begin": self._announce(user_id, [("begin", trip_id)])
+            elif follow == "tell": self._tell_start(user_id, trip_id)
+            elif follow == "final":
+                # One last comparison with the timetable, then the words. Without it nothing waits.
+                def finish(user_id=user_id, trip_id=trip_id, lost=kind == "lost", wait=changing if kind == "end" else False):
+                    self._finish_activity(user_id, trip_id)
+                    if not lost and not wait: self._tell_end(user_id, trip_id)
+                if self.settings(user_id)["transit"] and more.get("source") not in ("user", "car") and kind == "end": self.app.transit.follow(trip_id, final=True, after=finish)
+                else: finish()
+            elif follow == "arrived": self._tell_end(user_id, trip_id)
+            if kind == "start": self._start_activity(user_id, trip_id)
+
+    def _name(self, user_id): return (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+
+    def _tell_start(self, user_id, trip_id):
+        with self.app.database.connect() as db: trip, seen = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone(), self.described(self.details(db, trip_id))
+        if not trip: return
+        name, vehicle = self._name(user_id), seen.get("vehicle", "car")
+        origin = f" Losgefahren bei {trip['start_name']}." if trip["start_name"] and vehicle == "car" else ""
+        if vehicle == "car": title, body = f"🚗 {name} fährt gerade Auto", "Du kannst die Fahrt live auf der Karte verfolgen." + origin
+        else:
+            what = {"bus": "Bus", "tram": "Bahn", "train": "Zug"}[vehicle]
+            title = f"{self.WORDS[vehicle][0]} {name} fährt gerade {what}" + (f" {seen['line']}" if seen.get("line") else "")
+            platform = f", {'Gleis' if vehicle == 'train' else 'Steig'} {seen['platform']}" if seen.get("platform") else ""
+            body = (f"Richtung {seen['destination']}. " if seen.get("destination") else "") + (f"Eingestiegen: {seen['stop']}{platform}." if seen.get("stop") else "Du kannst die Fahrt live verfolgen.")
+        for target in self.app.partner_ids(user_id):
+            if self.settings(target)["drive_alerts"]: self.app.create_event(target, "drive_started", title, body.strip(), {"trip_id": trip_id})
+
+    def summary(self, trip_id):
+        """The whole journey in a few numbers, with every change."""
+        with self.app.database.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+            if not trip: return None
+            parts = [(t, self.described(self.details(db, t["id"]))) for t in self._chain(db, trip)]
+            rows = db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at", (trip_id,)).fetchall()
+        meters = sum(t["distance_m"] for t, _ in parts); minutes = max(1, round((parse_iso(trip["ended_at"]) - parse_iso(parts[0][0]["started_at"])).total_seconds() / 60))
+        ways = []
+        for _, seen in parts:
+            vehicle = seen.get("vehicle", "car"); words = self.WORDS[vehicle][1] + (f" {seen['line']}" if seen.get("line") else "")
+            if words not in ways: ways.append(words)
+        only = parts[-1][1].get("vehicle", "car")
+        return {"trip": trip, "vehicle": only, "km": self.km(meters), "minutes": minutes, "ways": " und ".join(ways), "pace": round(meters / 1000 / (minutes / 60)), "flow": self.flow(trip, rows).get("flow") if only == "car" else None, "stop": parts[-1][1].get("last_stop")}
+
+    def _tell_end(self, user_id, trip_id):
+        facts = self.summary(trip_id)
+        if not facts: return
+        trip, name = facts["trip"], self._name(user_id)
+        where = f"Bei {trip['end_name']}. " if trip["end_name"] else f"Ausgestiegen: {facts['stop']}. " if facts["vehicle"] != "car" and facts["stop"] else ""
+        how = {"good": " · gut durchgekommen", "some": " · etwas Verkehr", "slow": " · viel Stop-and-go"}.get(facts["flow"], "")
+        for target in self.app.partner_ids(user_id):
+            if self.settings(target)["drive_alerts"]:
+                self.app.create_event(target, "drive_ended", f"💗 {name} ist gut angekommen", f"{where}{facts['km']} in {facts['minutes']} Min. {facts['ways']} · Ø {facts['pace']} km/h{how}", {"trip_id": trip_id})
+        # The one who drove may set it right. Older apps have no buttons for that and are not asked.
+        value = self.settings(user_id)
+        with self.app.database.connect() as db:
+            row = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone(); more = self.details(db, trip_id)
+        if value["transit"] and value["trip_check"] and more.get("source") not in ("car", "user") and version_tuple((json.loads(row[0]) if row else {}).get("app_version", "")) >= (13, 6, 0):
+            maybe = {"bus": "Oder war es der Bus?", "tram": "Oder war es die Bahn?", "train": "Oder war es der Zug?"}.get(self.described(more).get("maybe"), "Stimmt das?")
+            self.app.create_event(user_id, "trip_check", f"{self.WORDS[facts['vehicle']][0]} Gut angekommen!", f"{facts['km']} in {facts['minutes']} Min. {facts['ways']}. {maybe} Halte gedrückt, um es zu ändern.", {"trip_id": trip_id})
+
+    def correct(self, user_id, trip_id, vehicle):
+        """The one who was there knows best."""
+        if vehicle not in self.VEHICLES: raise APIError(400, "invalid_vehicle", "Diese Auswahl gibt es nicht.")
+        with self.lock, self.app.database.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE id=? AND user_id=?", (trip_id, user_id)).fetchone()
+            if not trip: raise APIError(404, "trip_missing", "Diese Fahrt gibt es nicht mehr.")
+            if trip["mode"] != "car": raise APIError(409, "not_a_ride", "Das war keine Fahrt.")
+            more = self.details(db, trip_id) | {"vehicle": vehicle, "source": "user", "checking": None}
+            self.keep(db, trip_id, more)
+        self.app.chat.wake()
+        return {"trip_id": trip_id} | self.described(more)
+
+    # The Live Activity of the one who drives. RJ Love keeps it fresh by itself; only its start in the background and its end need Apple.
+
+    def activity(self, user_id, body):
+        kind, token, environment = body.get("kind"), safe_text(body.get("token", ""), 512).lower(), body.get("environment", "production")
+        if kind not in ("start", "update") or environment not in ("sandbox", "production") or token and (len(token) < 32 or any(c not in "0123456789abcdef" for c in token)): raise APIError(400, "invalid_live_token", "Ungültiger Live-Aktivitäts-Token.")
+        with self.app.database.connect() as db:
+            if token: db.execute("INSERT INTO drive_activities VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET activity_id=excluded.activity_id,trip_id=excluded.trip_id,token=excluded.token,environment=excluded.environment,updated_at=excluded.updated_at",
+                                (user_id, kind, safe_text(body.get("activity_id", ""), 128), safe_text(body.get("trip_id", ""), 64), token, environment, iso_now()))
+            else: db.execute("DELETE FROM drive_activities WHERE user_id=? AND kind=?", (user_id, kind))
+
+    def _push_activity(self, user_id, row, aps):
+        def work():
+            answer = self.app.apns.deliver(user_id, row["token"], row["environment"], {"aps": {"timestamp": int(time.time())} | aps}, topic=(self.app.config["apns"].get("bundle_id") or APP_BUNDLE_ID) + ".push-type.liveactivity", push_type="liveactivity", expiration=int(time.time()) + 600)
+            if answer[0] == "410" or answer[1] in ("BadDeviceToken", "Unregistered"):
+                with self.app.database.connect() as db: db.execute("DELETE FROM drive_activities WHERE user_id=? AND token=?", (user_id, row["token"]))
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def activity_state(ride): return {k: ride[k] for k in ("vehicle", "line", "destination", "next_stop", "platform", "delay", "standing", "distance_m", "speed", "arrived") if ride.get(k) is not None}
+
+    def _start_activity(self, user_id, trip_id):
+        """iOS lets an app begin a Live Activity only while it is open. In the pocket Apple has to start it."""
+        if not self.app.apns.enabled or not self.settings(user_id)["drive_activity"]: return
+        with self.app.database.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE id=? AND open=1", (trip_id,)).fetchone(); row = db.execute("SELECT * FROM drive_activities WHERE user_id=? AND kind='start'", (user_id,)).fetchone()
+            running = db.execute("SELECT updated_at FROM drive_activities WHERE user_id=? AND kind='update'", (user_id,)).fetchone()
+            here = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone()
+        if not trip or not row or here and json.loads(here[0]).get("app_state") == "foreground": return
+        if running and utc_now() - parse_iso(running[0]) < dt.timedelta(minutes=30): return   # after a short stop the old one simply goes on
+        ride = self.ride(user_id)
+        if not ride: return
+        self._push_activity(user_id, dict(row), {"event": "start", "attributes-type": "DriveActivityAttributes", "attributes": {"tripID": trip_id, "since": parse_iso(ride["since"]).timestamp() - 978307200}, "content-state": self.activity_state(ride),
+            "input-push-token": 1, "stale-date": int(time.time()) + 900, "relevance-score": 90, "alert": {"title": "Gute Fahrt!", "body": "RJ Love begleitet dich."}})
+
+    def _finish_activity(self, user_id, trip_id):
+        facts = self.summary(trip_id)
+        with self.app.database.connect() as db:
+            row = db.execute("SELECT * FROM drive_activities WHERE user_id=? AND kind='update'", (user_id,)).fetchone(); more = self.details(db, trip_id)
+            db.execute("DELETE FROM drive_activities WHERE user_id=? AND kind='update'", (user_id,))
+        if not row or not self.app.apns.enabled or not facts: return
+        state = self.activity_state(self.described(more) | {"vehicle": facts["vehicle"], "standing": True, "speed": 0, "distance_m": round(facts["trip"]["distance_m"]), "arrived": facts["trip"]["ended_at"]})
+        self._push_activity(user_id, dict(row), {"event": "end", "content-state": state, "dismissal-date": int(time.time()) + 600})
 
     @staticmethod
     def flow(trip, rows):
@@ -1970,12 +2493,35 @@ class JourneyService:
         if whole < 180: return {}
         return {"stood": round(stood), "flow": "good" if stood / whole < 0.1 else "some" if stood / whole < 0.28 else "slow"}
 
-    def driving(self, user_id):
-        """A drive that is certain and still going on."""
+    def ride(self, user_id):
+        """A drive that is certain and still going on, with what is known about it."""
         with self.app.database.connect() as db:
-            trip = db.execute("SELECT id,started_at,ended_at FROM trips WHERE user_id=? AND open=1 AND mode='car' AND announced>0 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
-        if not trip or (utc_now() - parse_iso(trip["ended_at"])).total_seconds() > 420 or not self.settings(user_id)["enabled"]: return None
-        return {"trip_id": trip["id"], "since": trip["started_at"]}
+            trip = db.execute("SELECT * FROM trips WHERE user_id=? AND open=1 AND mode='car' AND announced>0 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
+            if not trip: return None
+            more = self.details(db, trip["id"]); chain = self._chain(db, trip)
+            last = db.execute("SELECT speed,at FROM journey_points WHERE trip_id=? ORDER BY at DESC LIMIT 1", (trip["id"],)).fetchone()
+        quiet = (utc_now() - parse_iso(trip["ended_at"])).total_seconds(); phase = more.get("phase")
+        # An iPhone that says where it stands is believed for longer than one that only went silent.
+        if quiet > {"waiting": self.WAIT_SECONDS + 60, "moving": 900}.get(phase, 420) or phase == "left" or not self.settings(user_id)["enabled"]: return None
+        standing = phase == "waiting"
+        value = {"trip_id": trip["id"], "since": chain[0]["started_at"], "vehicle": "unknown" if more.get("checking") else more.get("vehicle", "car"), "standing": standing,
+                 "distance_m": round(sum(t["distance_m"] for t in chain)), "speed": 0 if standing else round((last["speed"] or 0) if last else 0, 1)}
+        return value | {k: v for k, v in self.described(more).items() if k != "vehicle"}
+
+    def driving(self, user_id):
+        """What apps before 13.6 know: only that it is a car."""
+        ride = self.ride(user_id)
+        return {"trip_id": ride["trip_id"], "since": ride["since"]} if ride and ride["vehicle"] == "car" else None
+
+    def own_ride(self, user_id):
+        """For the Live Activity on the own iPhone: the running ride, or for a while the one that just ended."""
+        ride = self.ride(user_id); wanted = self.settings(user_id)["drive_activity"]
+        if ride: return ride | {"activity": wanted}
+        with self.app.database.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE user_id=? AND mode='car' AND announced>0 AND open=0 ORDER BY ended_at DESC LIMIT 1", (user_id,)).fetchone()
+            more = self.details(db, trip["id"]) if trip else {}
+        if not trip or (utc_now() - parse_iso(trip["ended_at"])).total_seconds() > 1200: return None
+        return {"trip_id": trip["id"], "since": trip["started_at"], "vehicle": "car", "standing": True, "distance_m": round(trip["distance_m"]), "speed": 0, "arrived": trip["ended_at"], "activity": wanted} | self.described(more)
 
     @staticmethod
     def _thin(rows, limit):
@@ -1991,7 +2537,7 @@ class JourneyService:
             budget = max(20, min(400, 12000 // max(1, len(trips))))
             for trip in trips:
                 rows = db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at", (trip["id"],)).fetchall()
-                trip |= self.flow(trip, rows)
+                trip |= self.flow(trip, rows) | self.described(self.details(db, trip["id"]))
                 trip["track"] = [[round(r[0], 6), round(r[1], 6), round(r[2]), round(r[3], 1) if r[3] is not None else None, r[4]] for r in self._thin(rows, budget)]
             now = iso_now()
         for row in visits + trips: row["open"] = bool(row["open"])
@@ -2017,6 +2563,7 @@ class JourneyService:
             db.execute("DELETE FROM journey_points WHERE user_id=? AND at>=? AND at<?", (user_id, a, b))
             db.execute("DELETE FROM trips WHERE user_id=? AND started_at>=? AND started_at<?", (user_id, a, b))
             db.execute("DELETE FROM place_visits WHERE user_id=? AND departed_at>=? AND arrived_at<?", (user_id, a, b))
+            db.execute("DELETE FROM trip_details WHERE trip_id NOT IN (SELECT id FROM trips)")
 
 
 NOTE_KINDS = {"drawing", "photo", "signal"}
@@ -2165,6 +2712,7 @@ class RJLoveApplication:
         self.surroundings = Surroundings(self)
         self.notification_hub = NotificationHub(self)
         self.cinema = CinemaService(self)
+        self.transit = TransitService(self)
         self.journeys = JourneyService(self)
         self.notes = LoveNotes(self)
         self.speech = SpeechService(self)
@@ -2889,7 +3437,7 @@ class RJLoveApplication:
                 fingerprint = self.credential_fingerprint(user)
                 row = db.execute("SELECT fingerprint FROM credential_versions WHERE user_id=?", (user["id"],)).fetchone()
                 if row is None or row["fingerprint"] != fingerprint:
-                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
+                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (user["id"],))
                     db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user["id"], fingerprint))
 
@@ -2914,7 +3462,7 @@ class RJLoveApplication:
                 raise
             with self.database.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
-                for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
+                for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
                     db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
                 db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user_id, self.credential_fingerprint(user)))
 
@@ -2925,7 +3473,7 @@ class RJLoveApplication:
         expires = created + dt.timedelta(days=int(self.config["server"].get("session_days", 30)))
         with self.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
+            for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
             db.execute(
                 "INSERT INTO sessions(token_hash,user_id,device_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?,?)",
@@ -3717,13 +4265,19 @@ class RJLoveApplication:
                         state["place"] = spot; state.setdefault("first", {k: spot[k] for k in ("latitude", "longitude")})
                         if self.far(state["first"], spot): state["travelled"] = True
                     if "phone" not in state and number(phone.get("latitude")) and number(phone.get("longitude")): state["phone"] = {k: phone[k] for k in ("latitude", "longitude")}
+            run, open_pulse = body.get("run"), "heart_rate" in (phone.get("health_metrics") or {}) or (phone.get("run") or {}).get("shared") is True
+            if isinstance(run, dict):
+                # The iPhone decides whether vital values may be seen; the watch alone never does.
+                state["run"] = {"at": iso_now(), "running": run.get("running") is True, "shared": run.get("shared") is True and open_pulse}
+                beat = parse_iso(run.get("pulse_at")) if isinstance(run.get("pulse_at"), str) else None
+                if state["run"]["shared"] and type(run.get("pulse")) is int and 30 <= run["pulse"] <= 230 and beat: state["run"] |= {"pulse": run["pulse"], "pulse_at": run["pulse_at"]}
             db.execute("INSERT INTO watch_state VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (user_id, json.dumps(state), iso_now()))
             check, before = self.watch_check(body.get("check")), db.execute("SELECT payload FROM watch_check WHERE user_id=?", (user_id,)).fetchone()
             if check: db.execute("INSERT INTO watch_check VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (user_id, json.dumps(check), iso_now()))
             db.execute("COMMIT")
         self.life.parted(user_id, state["apart"])
         if state != old or check and (not before or json.loads(before[0]) != check): self.chat.wake()
-        return {"sharing": sharing, "check": bool(check)}
+        return {"sharing": sharing, "check": bool(check), "pulse": open_pulse}
 
     def add_quiet(self, presences: dict[str, Any]) -> None:
         """Both see a running quiet time, no matter whether a plan or a hand started it. The same goes for a cut connection."""
@@ -3734,10 +4288,43 @@ class RJLoveApplication:
                 live = self.life.watch(user["id"])
                 if "seen" in live: live["seen"] = max(live["seen"], value["watch"].get("seen") or "")
                 value["watch"] |= live
-            ride = self.journeys.driving(user["id"])
-            if ride: presences.setdefault(user["id"], {})["driving"] = ride
+            ride = self.journeys.ride(user["id"])
+            if ride:
+                presences.setdefault(user["id"], {})["ride"] = ride
+                # Apps before 13.6 know only cars, and must not call a bus one.
+                if ride["vehicle"] == "car": presences[user["id"]]["driving"] = {"trip_id": ride["trip_id"], "since": ride["since"]}
+            running = self.running(user["id"], presences.get(user["id"]) or {})
+            if user["id"] in presences: presences[user["id"]].pop("run", None)
+            if running and not ride: presences.setdefault(user["id"], {})["run"] = running
             quiet = self.notification_hub.quiet(user["id"])
             if quiet["active"]: presences.setdefault(user["id"], {})["quiet"] = {"label": quiet["label"], "until": quiet["until"]}
+
+    RUN_MINUTES, PULSE_MINUTES = 6, 12
+
+    def running(self, user_id, value):
+        """Runs right now, with the newest pulse. A watch on its own counts just the same."""
+        raw, now = value.get("run") or {}, utc_now()
+        young = lambda text, minutes: bool(text and (at := parse_iso(text)) and now - at <= dt.timedelta(minutes=minutes))
+        with self.database.connect() as db: row = db.execute("SELECT payload FROM watch_state WHERE user_id=?", (user_id,)).fetchone()
+        wrist = (json.loads(row[0]) if row else {}).get("run") or {}
+        phone = bool(raw.get("since")) and young(value.get("reported_at"), self.RUN_MINUTES)
+        if not phone and not (wrist.get("running") and young(wrist.get("at"), self.PULSE_MINUTES)): return None
+        found = {"since": raw["since"] if phone else wrist["at"]}
+        beats = [(b, at) for b, at in ((raw.get("pulse"), raw.get("pulse_at")), (wrist.get("pulse"), wrist.get("pulse_at"))) if b and young(at, self.PULSE_MINUTES)]
+        if beats and (raw.get("shared") or not phone and wrist.get("shared")): found["pulse"], found["pulse_at"] = max(beats, key=lambda b: parse_iso(b[1]))
+        return found
+
+    def wake_for_run(self, user_id, before, merged):
+        """The iPhone in the pocket is locked and cannot read the pulse. The watch can, so it is woken now and then."""
+        run = merged.get("run") or {}
+        if not run.get("since") or not run.get("shared") or not self.apns.enabled: return
+        clock = time.monotonic()
+        if clock - self.last_live_push.get("run-" + user_id, -1000) < 300: return
+        self.last_live_push["run-" + user_id] = clock
+        with self.database.connect() as db: watch = db.execute("SELECT * FROM watch_devices WHERE user_id=?", (user_id,)).fetchone()
+        if not watch: return
+        token, environment = watch["device_token"], watch["environment"]
+        threading.Thread(target=lambda: self.apns.deliver(user_id, token, environment, {"aps": {"content-available": 1}, "rj_run": 1}, topic=WATCH_BUNDLE_ID, push_type="background", expiration=int(time.time()) + 180), daemon=True).start()
 
     def people(self, user_id: str, db) -> dict[str, Any]:
         """Names and pictures the way this person sees them."""
@@ -3837,7 +4424,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -3977,6 +4564,8 @@ class RJLoveApplication:
         while not self._cleanup_stop.wait(10):
             with contextlib.suppress(Exception):
                 if hasattr(self, "happenings"): self.life.tick()
+            with contextlib.suppress(Exception):
+                if hasattr(self, "happenings"): self.journeys.pulse()
 
     def _cleanup_loop(self) -> None:
         while not self._cleanup_stop.wait(60):
@@ -4455,6 +5044,7 @@ class ChatService:
         pins = grouped(f"SELECT * FROM chat_pins WHERE record_id IN ({marks})")
         delivered = grouped(f"SELECT * FROM chat_delivered WHERE record_id IN ({marks})")
         devices = grouped(f"SELECT * FROM chat_delivered_on WHERE record_id IN ({marks}) ORDER BY device")
+        heard = grouped(f"SELECT * FROM chat_heard WHERE record_id IN ({marks})")
         seqs = {r["record_id"]: r["seq"] for r in db.execute(f"SELECT * FROM chat_changes WHERE record_id IN ({marks})", ids)}
         result = []
         for r in rows:
@@ -4473,6 +5063,8 @@ class ChatService:
                 if x["user_id"] != r["owner_id"]: item["delivered_at"] = x["delivered_at"]
             where = {x["device"]: x["delivered_at"] for x in devices.get(r["id"], []) if x["user_id"] != r["owner_id"]}
             if where: item["delivered_on"] = where
+            ears = {x["asset_id"]: {"share": x["share"], "at": x["updated_at"]} for x in heard.get(r["id"], []) if x["user_id"] != r["owner_id"]}
+            if ears and not r["deleted_at"]: item["heard"] = ears
             result.append(item)
         return result
 
@@ -4629,6 +5221,27 @@ class ChatService:
             db.execute("COMMIT")
         self.wake()
 
+    WHOLE = 0.95    # the last breath of silence need not be waited for
+
+    def listened(self, user_id, body):
+        """How much of a voice message was really played. It only ever grows."""
+        record_id, asset_id, share = self.identifier(body.get("id")), safe_text(body.get("asset_id", ""), 64, allow_empty=False), body.get("share")
+        if isinstance(share, bool) or not isinstance(share, (int, float)) or not math.isfinite(share) or not 0 <= share <= 1: raise APIError(400, "invalid_share", "Die Angabe ist ungültig.")
+        share = 1.0 if share >= self.WHOLE else round(float(share), 2)
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT owner_id,payload FROM records WHERE id=? AND kind='chat' AND deleted_at IS NULL", (record_id,)).fetchone()
+            if not row or asset_id not in json.loads(row["payload"]).get("asset_ids", []): raise APIError(404, "message_missing", "Diese Nachricht gibt es nicht mehr.")
+            if row["owner_id"] == user_id: db.execute("COMMIT"); return {"share": 0}
+            old = db.execute("SELECT share FROM chat_heard WHERE record_id=? AND asset_id=? AND user_id=?", (record_id, asset_id, user_id)).fetchone()
+            changed = share > (old[0] if old else 0)
+            if changed:
+                db.execute("INSERT INTO chat_heard VALUES(?,?,?,?,?) ON CONFLICT(record_id,asset_id,user_id) DO UPDATE SET share=excluded.share,updated_at=excluded.updated_at", (record_id, asset_id, user_id, share, iso_now()))
+                self.touch(db, record_id)
+            db.execute("COMMIT")
+        if changed: self.wake()
+        return {"share": max(share, old[0] if old else 0)}
+
     def search(self, query):
         text = safe_text(query.get("q", [""])[0], 200).strip().casefold()
         if not text: return {"messages": [], "has_more": False}
@@ -4742,6 +5355,10 @@ class ChatService:
         payload = self.clean(body)
         headers = getattr(handler, "headers", None)
         if headers and headers.get("X-RJ-Device") == "watch": payload["sent_from"] = "watch"
+        # Answered right from the notification, without opening RJ Love. "wrist": iOS handed on an answer given on the watch.
+        way = headers.get("X-RJ-Reply") if headers else None
+        if way in ("notification", "wrist"): payload["sent_via"] = "reply"
+        if way == "wrist": payload["sent_from"] = "watch"
         raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")); size = len(raw.encode()); now = iso_now()
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -5022,6 +5639,7 @@ class ChatService:
     def post(self, handler, user_id, parts, body):
         if parts == ["v1", "chat", "messages"]: return self.send(handler, user_id, body)
         if parts == ["v1", "chat", "read"]: return self.read(user_id, body)
+        if parts == ["v1", "chat", "heard"]: return self.listened(user_id, body)
         if parts == ["v1", "chat", "typing"]: self.set_typing(user_id, body); return {}
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
         if parts[:3] == ["v1", "chat", "scheduled"]: return self.app.plans.post(handler, user_id, parts, body)
@@ -7218,6 +7836,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.read_json();self._profile_refresh(user_id);return
             if path == "/v1/journey/settings":
                 self.send_json(200,self.app.journeys.save_settings(user_id,self.read_json()));return
+            if path == "/v1/journey/correct":
+                body=self.read_json();self.send_json(200,self.app.journeys.correct(user_id,safe_text(body.get("trip_id",""),64,allow_empty=False),body.get("vehicle")));return
+            if path == "/v1/drive-activity":
+                self.app.journeys.activity(user_id,self.read_json());self.send_empty();return
             if path == "/v1/journey/name":
                 self.app.journeys.name(user_id,self.read_json());self.send_empty();return
             if path == "/v1/journey/delete":
@@ -7858,7 +8480,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         """Background location: merges position, battery and app state into the last full presence,
         so a short background wake never erases Health or status values."""
         body=self.read_json()
-        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio","ios_version","thermal","link_quality"}
+        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio","ios_version","thermal","link_quality","run"}
         update={k:v for k,v in body.items() if k in allowed}
         try:
             latitude=float(update["latitude"]);longitude=float(update["longitude"])
@@ -7879,7 +8501,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             update["audio"]=clean_audio(update["audio"])
             if update["audio"] is None:update.pop("audio")
         if version_tuple(update.get("app_version",""))==(0,0,0):update.pop("app_version",None)
-        clean_device(update)
+        clean_device(update);clean_run(update)
         points=body.get("points") if isinstance(body.get("points"),list) else []
         points=[v for v in points[:400] if isinstance(v,dict)]
         now=iso_now()
@@ -7891,19 +8513,19 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if merged.get("location_sharing") is False and row:
                 db.execute("COMMIT");self.send_json(200,{"updated_at":now,"ignored":True});return
             if "network_type" in update:merged.pop("network_detail",None);merged.pop("link_quality",None)  # never keep "5G" or its bars after a change to Wi-Fi
-            merged.update(update);merged["location_sharing"]=True;merged["reported_at"]=now
+            merged.pop("run",None);merged.update(update);merged["location_sharing"]=True;merged["reported_at"]=now
             if update["app_state"]=="background":self.app.record_activity(user_id,"background","Standort im Hintergrund",db=db)
             db.execute("INSERT INTO presence(user_id,payload,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",(user_id,json.dumps(merged,ensure_ascii=False),now))
             db.execute("COMMIT")
             live=self.app.live_location_until(user_id,db)
         with self.app.presence_condition:self.app.presence_condition.notify_all()
-        self._after_presence(user_id,before,merged,points+[update])
+        self._after_presence(user_id,before,merged,points+[update],body.get("ride"))
         self.app.push_live_updates()
-        self.send_json(200,{"updated_at":now,"live_until":live})
+        self.send_json(200,{"updated_at":now,"live_until":live,"ride":self.app.journeys.own_ride(user_id)})
 
-    def _after_presence(self,user_id,before,merged,points):
+    def _after_presence(self,user_id,before,merged,points,ride=None):
         """Follow-ups that must never make the phone repeat its report."""
-        for step in (lambda:self.app.journeys.add(user_id,points),lambda:self.app.battery_changed(user_id,before,merged),lambda:self.app.app_updated(user_id,before,merged)):
+        for step in (lambda:self.app.journeys.add(user_id,points,ride),lambda:self.app.wake_for_run(user_id,before,merged),lambda:self.app.battery_changed(user_id,before,merged),lambda:self.app.app_updated(user_id,before,merged)):
             try:step()
             except Exception:self.app.logger.exception("Folgemeldung konnte nicht verarbeitet werden")
 
@@ -8359,7 +8981,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
-            for table in ("devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
+            for table in ("devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
         self.send_empty()
 
@@ -8452,6 +9074,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if key in payload and (isinstance(payload[key], bool) or not isinstance(payload[key], int) or not 0 <= payload[key] <= maximum):
                 raise APIError(400, "invalid_health", "Ungültiger Health-Wert.")
         if payload.get("location_sharing") is False:
+            payload.pop("run", None)
             for key in ("latitude", "longitude", "horizontal_accuracy", "altitude", "speed", "course", "location_timestamp"):
                 payload.pop(key, None)
         if "app_state" in payload and (not isinstance(payload["app_state"],str) or payload["app_state"] not in {"foreground","background"}):
@@ -8462,6 +9085,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             db.execute("BEGIN IMMEDIATE")
             previous_row = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone()
             previous = json.loads(previous_row["payload"]) if previous_row else {}
+            if "run" in previous and payload.get("location_sharing"): payload["run"] = previous["run"]   # told with the positions, not here
             merged = payload
             if payload.get("app_state")=="foreground":self.app.record_activity(user_id,"foreground",db=db)
             elif payload.get("app_state")=="background":self.app.record_activity(user_id,"background","Standort-Update",db=db)
@@ -8579,11 +9203,11 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             prior_payload=json.loads(old["payload"]) if old else {}
             if old and kind=="chat" and owner_id==user_id:
                 if prior_payload.get("deleted"):raise APIError(410,"message_deleted","Diese Nachricht wurde bereits gelöscht.")
-                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","color","reply_to","reply_event","forwarded","edited_at","silent","sent_from","removed","transcript","transcript_source"}):
+                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","color","reply_to","reply_event","forwarded","edited_at","silent","sent_from","sent_via","removed","transcript","transcript_source"}):
                     row=db.execute("SELECT * FROM records WHERE id=?",(record_id,)).fetchone();db.execute("ROLLBACK")
                     self.send_json(200,self._record_dict(row));return  # sent twice after a lost answer
                 self.app.chat.own_recent(db,user_id,record_id,"bearbeiten")
-                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","color","reply_to","reply_event","forwarded","silent","sent_from","removed","transcript","transcript_source") if k in prior_payload},**payload,"edited_at":now}
+                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","color","reply_to","reply_event","forwarded","silent","sent_from","sent_via","removed","transcript","transcript_source") if k in prior_payload},**payload,"edited_at":now}
                 raw_payload=json.dumps(payload,ensure_ascii=False,separators=(",",":"));size=len(raw_payload.encode())
             if old and kind in {"moment","instant"} and "poster_base64" not in payload and prior_payload.get("poster_base64"):
                 payload["poster_base64"]=prior_payload["poster_base64"];raw_payload=json.dumps(payload,ensure_ascii=False);size=len(raw_payload.encode())
@@ -9185,6 +9809,7 @@ def main() -> int:
         app.configure_push_automatically(force=True)
         app.logger.info("Push: %s", app.push_setup_status)
         app.apns.live_checks = True
+        app.transit.live = True; app.journeys.rest_until = time.monotonic() + 240
         if app.apns.enabled: threading.Thread(target=app.apns.verify, daemon=True).start()
         app.safe_import_bundled_releases()
         server = build_server(app)
@@ -9222,7 +9847,7 @@ def main() -> int:
                                 if not password.startswith("scrypt$"):
                                     old["password"] = app.encode_password(password)
                                 with app.database.connect() as db:
-                                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
+                                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "drive_activities", "radio_members", "radio_floor"):
                                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (old["id"],))
                         app.save_config()
                     app.synchronize_credential_versions()

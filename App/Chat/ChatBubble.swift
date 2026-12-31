@@ -168,6 +168,17 @@ private struct ReactionRing: View {
         else { Circle().strokeBorder(Color.chatPage, lineWidth: 2) }
     }
 }
+private struct ReactionDot: View {
+    let emoji: String
+    let big: Bool
+    let fill: AnyShapeStyle
+    var body: some View {
+        let size: CGFloat = big ? 21 : 17
+        Text(emoji).font(.system(size: size)).frame(width: 33, height: 33)
+            .background { Circle().fill(fill) }
+            .overlay { ReactionRing(emoji: emoji, big: big) }
+    }
+}
 struct ReactionBadge: View {
     let reactions: [ChatReaction]
     let own: String
@@ -175,9 +186,7 @@ struct ReactionBadge: View {
     var body: some View {
         HStack(spacing: -7) {
             ForEach(reactions, id: \.userID) { reaction in
-                Text(reaction.emoji).font(.system(size: reaction.big == true ? 21 : 17)).frame(width: 33, height: 33)
-                    .background { Circle().fill(reaction.userID == own ? AnyShapeStyle(theme.tint.gradient) : AnyShapeStyle(Color.chatTheirs)) }
-                    .overlay { ReactionRing(emoji: reaction.emoji, big: reaction.big == true) }
+                ReactionDot(emoji: reaction.emoji, big: reaction.big == true, fill: reaction.userID == own ? AnyShapeStyle(theme.tint.gradient) : AnyShapeStyle(Color.chatTheirs))
                     .transition(.scale(scale: 0.1, anchor: .bottom).combined(with: .opacity))
                     .id(reaction.userID + reaction.emoji)
             }

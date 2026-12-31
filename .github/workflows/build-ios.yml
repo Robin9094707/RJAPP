@@ -121,7 +121,7 @@ jobs:
           required = {prefix + 'RJ-Love-unsigned.ipa', prefix + 'Backend/rj_love_server.py', prefix + 'manifest.json'}
           assert required <= names, 'Missing complete-package contents: ' + str(required - names)
           manifest = json.loads(archive.read(prefix + 'manifest.json'))
-          assert manifest['version'] == '13.7.0' and manifest['build'] == 1370
+          assert manifest['version'] == '13.7.0' and manifest['build'] == 1371
           PY
 
       - name: Upload complete package

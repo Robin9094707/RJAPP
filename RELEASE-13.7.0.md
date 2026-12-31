@@ -1,6 +1,6 @@
 # RJ Love 13.7.0
 
-App 13.7.0 (Build 1370), Server 13.7.0. Server stoppen, Daten sichern, `rj_love_server.py` ersetzen, starten. Die Datenbank wird nur ergänzt. Ältere Apps laufen mit dem neuen Server weiter, und die neue App läuft auch mit dem alten; das Neue erscheint dann nach dem Serverupdate.
+App 13.7.0 (Build 1371), Server 13.7.0. Server stoppen, Daten sichern, `rj_love_server.py` ersetzen, starten. Die Datenbank wird nur ergänzt. Ältere Apps laufen mit dem neuen Server weiter, und die neue App läuft auch mit dem alten; das Neue erscheint dann nach dem Serverupdate.
 
 ## Neu
 - **Karte wie „Wo ist“** mit Live-Strecke während einer Autofahrt.

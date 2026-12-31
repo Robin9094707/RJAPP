@@ -2,7 +2,7 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.7.0 (Build 1370), Python-Server 13.7.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.7.0 (Build 1371), Python-Server 13.7.0, Protokoll 5.**
 
 - **[13.7.0 – Füreinander da](RELEASE-13.7.0.md):** Karte wie „Wo ist“, einmalige Ortsmitteilungen, gemeinsamer Mitteilungsbereich, Wegbegleitung, Festtage und Geburtstage, Siri.
 - **[13.6.0 – Gute Fahrt](RELEASE-13.6.0.md):** Fahrten werden schneller und schlauer erkannt, eigene Live-Aktivität, Bus und Bahn als Versuch, Rennen mit Puls, „angehört“ bei Sprachnachrichten.

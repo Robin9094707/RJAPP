@@ -23,7 +23,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 4. Bei Serveränderungen dem Nutzer nur `rj_love_server.py` geben: Server stoppen, Daten sichern, Datei ersetzen, starten. Ein Proxy muss `/v1/` und `/widget/` durchreichen.
 
 ## Stolperfallen
-- Texte von App Intents (Titel, Beschreibung, Phrasen) dürfen Wörter wie „iPhone“ nicht enthalten, sonst lehnt Apple den Build nach dem Upload ab (ITMS-90626). Die lokale Prüfung meldet das nicht. Hinweise zu fehlenden Beispielphrasen für INSendMessageIntent und INShareFocusStatusIntent blockieren nicht.
+- Texte von App Intents (Titel, Beschreibung, Phrasen) dürfen Wörter wie „iPhone“ oder „Siri“ nicht enthalten, sonst lehnt Apple den Build nach dem Upload ab (ITMS-90626). Apples lokale Prüfung meldet das nicht, `Scripts/validate_project.py` schon. Hinweise zu fehlenden Beispielphrasen für INSendMessageIntent und INShareFocusStatusIntent blockieren nicht.
 - Der Simulator liefert keine stillen Pushes und kein PushToTalk. Hintergrundfunk, Ortung und Fahrterkennung nur auf echten iPhones prüfen.
 - Aus der App-Übersicht weggewischte Apps bekommen keine stillen Pushes; sichtbare Mitteilungen und Funk schon.
 - Widget-Häkchen erscheinen im Simulator verspätet, obwohl die Daten stimmen.

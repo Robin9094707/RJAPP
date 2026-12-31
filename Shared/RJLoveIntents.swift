@@ -38,7 +38,7 @@ struct SendSignalIntent: AppIntent {
 /// The words for the chat. In "Kurzbefehle" it can get any name, for example "Schreib" plus the name of the other one: then that alone is enough for Siri.
 struct SendLoveMessageIntent: AppIntent {
     static var title: LocalizedStringResource = "Nachricht senden"
-    static var description = IntentDescription("Schickt eine Nachricht in euren Chat, ohne RJ Love zu öffnen. Gib dem Kurzbefehl einen eigenen Namen, dann reicht dieser Name für Siri.")
+    static var description = IntentDescription("Schickt eine Nachricht in euren Chat, ohne RJ Love zu öffnen. Gib dem Kurzbefehl einen eigenen Namen, dann reicht es, diesen zu sagen.")
     static var openAppWhenRun = false
     @Parameter(title: "Nachricht", requestValueDialog: "Was möchtest du schreiben?") var words: String
     /// Set by the app when it starts; widgets never send messages.

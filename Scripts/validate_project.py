@@ -110,4 +110,12 @@ with (ROOT / "App/Info.plist").open("rb") as handle:
     for key in ("NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription", "NSCameraUsageDescription", "NSAppleMusicUsageDescription"):
         if not info.get(key): fail(key + " purpose missing")
 
+# Apple refuses these words in the texts of App Intents, but only after the upload (ITMS-90626).
+import re
+for path in ROOT.rglob("*.swift"):
+    text = path.read_text()
+    if "import AppIntents" not in text: continue
+    for words in re.findall(r'(?:LocalizedStringResource\s*=\s*|IntentDescription\(|@Parameter\(title:\s*|requestValueDialog:\s*|shortTitle:\s*|phrases:\s*\[)"((?:[^"\\\\]|\\\\.)*)"', text):
+        if re.search(r"siri|iphone|ipad|apple", words, re.I): fail(f"App Intent text in {path.name} must not mention Apple names: {words}")
+
 print("RJ Love project validation passed.")

@@ -168,13 +168,18 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         let active = UIApplication.shared.applicationState == .active
         if answering > .now { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = kCLDistanceFilterNone }
         else if isLive { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 5 }
-        else if pace == .driving { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 35 }
+        else if pace == .driving { closeUp = RideSense.shared.inside; manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = closeUp ? 15 : 35 }
+        // Somebody waits for this person: the way counts, also on foot and in the bus.
+        else if CompanionGuide.shared.trip != nil { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 20 }
         else if active { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 15 }
         else if pace == .walking { manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters; manager.distanceFilter = 30 }
         // At rest only cell towers and Wi-Fi are used. The motion chip notices when you set off and switches back.
         else if pace == .resting { manager.desiredAccuracy = kCLLocationAccuracyKilometer; manager.distanceFilter = 250 }
         else { manager.desiredAccuracy = kCLLocationAccuracyHundredMeters; manager.distanceFilter = 60 }
     }
+    /// Only a real drive is measured all the time, street by street. Getting out ends that at once.
+    private var closeUp = false
+    func companionChanged() { if sharingEnabled { applyPace(); if CompanionGuide.shared.trip != nil { answerRequest(until: nil) } } }
     private func setPace(_ next: Pace) {
         guard next != pace else { return }
         pace = next
@@ -307,6 +312,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         watchPace(newest)
         lastLocation = location
         RideSense.shared.look(newest)
+        if pace == .driving, closeUp != RideSense.shared.inside { applyPace() }
+        CompanionGuide.shared.moved(newest)
         lastError = nil
         onLocation?(location)
         let asked = answering > .now && location.timestamp.timeIntervalSinceNow > -15
@@ -380,9 +387,9 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
 
     private func send(_ location: CLLocation, force: Bool) async {
         let moved = lastSent.map { location.distance(from: $0) } ?? .greatestFiniteMagnitude
-        // On the road a small parcel every 20 seconds carries all positions of that stretch.
+        // While the car really moves everything goes out every few seconds, so the way can be followed live. At a red light 20 seconds are enough.
         let service = LocationService.shared
-        let pause: Double = service.isLive ? 5 : RideSense.shared.fresh ? 8 : service.isDriving ? 20 : 60
+        let pause: Double = service.isLive ? 5 : RideSense.shared.fresh ? 8 : service.isDriving ? (RideSense.shared.inside && location.speed > 1 ? 6 : 20) : CompanionGuide.shared.trip != nil ? 20 : 60
         guard force || Date.now.timeIntervalSince(lastUpload) >= pause || moved >= 150 && !service.isDriving else { return }
         guard let bytes = UserDefaults.standard.data(forKey: AppState.profileKey),
               let profile = try? JSONDecoder().decode(ServerProfile.self, from: bytes),

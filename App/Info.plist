@@ -116,6 +116,14 @@
 	<string>RJ Love verwendet nur von dir ausgewählte Fotos, Videos und Live Photos zum Teilen und liest verfügbare Aufnahmedaten.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>RJ Love synchronisiert ausschließlich eure ausgewählten gemeinsamen Aufgaben mit Apple Erinnerungen.</string>
+	<key>NSSiriUsageDescription</key>
+	<string>Mit Siri kannst du deinem Lieblingsmenschen schreiben, ohne RJ Love zu öffnen.</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict><key>INAlternativeAppName</key><string>Schatzi</string></dict>
+		<dict><key>INAlternativeAppName</key><string>Schatz</string></dict>
+		<dict><key>INAlternativeAppName</key><string>Liebling</string></dict>
+	</array>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>RJ Love schreibt Sprach-Tagebuch und Sprachnachrichten im Gruppenchat auf deinem iPhone live mit. Die Aufnahme wird dafür nicht an OpenAI gesendet.</string>
 	<key>NSSupportsLiveActivities</key>

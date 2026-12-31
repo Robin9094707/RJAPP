@@ -123,7 +123,8 @@ struct WatchBubble: View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
             if message.deleted { Text("Nachricht gelöscht").font(.footnote.italic()).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.vertical, 6).overlay(WatchBubbleShape(mine: mine, tail: last).stroke(.white.opacity(0.18))) }
             else { content.padding(.bottom, message.reactions.isEmpty ? 0 : 11).overlay(alignment: mine ? .bottomLeading : .bottomTrailing) { reactions } }
-            if message.payload.fromWatch || message.payload.quickReply, !message.deleted { Label(!message.payload.fromWatch ? "Schnellantwort" : message.payload.quickReply ? "Schnell per Uhr" : "Per Apple Watch", systemImage: message.payload.fromWatch ? "applewatch" : "arrowshape.turn.up.left.fill").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.secondary) }
+            if message.payload.bySiri, !message.deleted { Label("Per Siri", systemImage: "waveform").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary) }
+            else if message.payload.fromWatch || message.payload.quickReply, !message.deleted { Label(!message.payload.fromWatch ? "Schnellantwort" : message.payload.quickReply ? "Schnell per Uhr" : "Per Apple Watch", systemImage: message.payload.fromWatch ? "applewatch" : "arrowshape.turn.up.left.fill").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.secondary) }
             if let status {
                 HStack(spacing: 3) {
                     Text(status + (message.payload.editedAt != nil ? " · Bearbeitet" : "")).contentTransition(.opacity)

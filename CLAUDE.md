@@ -69,3 +69,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `TransitService` fragt den VRR nur im laufenden Server (`live`), nur gerundet und nie mit Namen. Im Zweifel bleibt es ein Auto, und am Ende wird gefragt.
 - Eine Live-Aktivität darf iOS-Apps nur im Vordergrund starten. Aus dem Hintergrund startet sie der Server über `pushToStartToken` (`drive_activities`, eigene Tabelle, weil `live_activities` je Person nur eine kennt). `attributes` im Push: Daten als Sekunden seit 2001.
 - iOS sagt nicht, ob eine Schnellantwort auf iPhone oder Uhr getippt wurde. `X-RJ-Reply: wrist` ist deshalb eine Vermutung (iPhone gesperrt, Uhr verbunden).
+- Mitteilungen füreinander, Wegbegleitung und Geburtstage laufen über `CareService` (Server), Live-Teil `care`, `CareCenter` (App) und `WatchCare`. Einmalige Ortsmitteilungen verfallen nach dem ersten Mal; „kurz daneben“ zählt erst nach einer zweiten Bestätigung.
+- Festtage zeichnet `Shared/Festival.swift` für iPhone und Uhr gemeinsam. Zum Ansehen `--celebrate=new-year` und andere (Debug).
+- Die Karte des Partners hat ein eigenes Blatt (`MapPanel`), kein `.sheet`: Sonst könnte sich kein weiteres Blatt öffnen.
+- Ein gehaltenes Chatmenü erst schließen, dann das nächste Blatt öffnen (`leave` in `ChatFocus`), sonst rutscht die Nachricht nach unten.
+- Siri: „Per Siri gesendet“ (`sent_via: siri`) setzt der Server nach `X-RJ-Reply: siri`. Ein fremder Name wird nie einfach übernommen, Siri fragt nach. Das Recht `com.apple.developer.siri` haben App und Uhr.

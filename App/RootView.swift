@@ -21,6 +21,10 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-radio") {NavigationStack{WalkieView()}.onAppear{RadioService.shared.preview(ProcessInfo.processInfo.arguments.contains("--talking") ? .talking:ProcessInfo.processInfo.arguments.contains("--listening") ? .listening:ProcessInfo.processInfo.arguments.contains("--off") ? .off:.ready)}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-tones") {RadioStyleView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-map") {NavigationStack{PartnerMapView()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-care") {NavigationStack{CarePage()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-alert") {PlaceAlertSheet()}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-companion") {CompanionSheet()}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-birthday") {BirthdaySheet(theirs:false,first:true)}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-timeline") {NavigationStack{JourneyView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-trip") {NavigationStack{TripDetailView(trip:PreviewFixtures.journey(owner:"partner").trips[1],name:"Sonne")}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-notes") {NavigationStack{LoveNotesView()}}
@@ -64,6 +68,14 @@ struct RootView:View {
             .overlay{if update.requirement != nil && !appState.showingFartRecorder && appState.pendingQuickCapture == nil {UpdateRequiredView().transition(.opacity)}}
             .animation(LoveMotion.fade,value:update.requirement)
             .overlay{LoveSplashOverlay()}
+            #if DEBUG
+            .task {
+                guard let name = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--celebrate=") })?.dropFirst(12) else { return }
+                try? await Task.sleep(for: .seconds(3)); let stage = CelebrationStage.shared
+                if name == "new-year" { stage.preview(CelebrationStage.Show.newYear(2027)) } else if name == "birthday" { stage.preview(CelebrationStage.Show.birthday(theirs: true, age: 24)) }
+                else if name == "arrival" { stage.preview(CelebrationStage.Show.arrival(.init(id: "x", userID: "p", state: "arrived", startedAt: "", latitude: 0, longitude: 0, toPartner: true))) } else if let feast = Festival(rawValue: String(name)) { stage.preview(feast) }
+            }
+            #endif
             .task{await appState.activate()}
             .alert(item:Binding(get:{appState.alert},set:{appState.alert=$0})){Alert(title:Text($0.title),message:Text($0.message),dismissButton:.default(Text("OK")))}
     }

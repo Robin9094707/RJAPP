@@ -100,7 +100,9 @@ struct ChatFocusView: View {
     }
     private var remaining: String { "\(max(1, Int((ChatStore.editSeconds - ChatStore.shared.now.timeIntervalSince(message.date)) / 60))) Min." }
     private func remember(_ emoji: String) { var list = recent.filter { $0 != emoji }; list.insert(emoji, at: 0); UserDefaults.standard.set(Array(list.filter { !Self.taps.contains($0) }.prefix(8)), forKey: "rjlove.chat-emoji") }
-    private func leave(_ then: (() -> Void)? = nil) { withAnimation(.spring(duration: 0.26)) { shown = false; catching = false }; Task { try? await Task.sleep(for: .milliseconds(270)); ChatLifted.shared.id = nil; close(); then?() } }
+    private func leave(_ then: (() -> Void)? = nil) { withAnimation(.spring(duration: 0.26)) { shown = false; catching = false }; Task { try? await Task.sleep(for: .milliseconds(270)); ChatLifted.shared.id = nil; close()
+        // First the cover is gone, then the next thing opens. In the same moment iOS would slide the whole picture down.
+        if let then { try? await Task.sleep(for: .milliseconds(60)); then() } } }
 }
 extension Array where Element: Hashable { func uniqued() -> [Element] { var seen = Set<Element>(); return filter { seen.insert($0).inserted } } }
 
@@ -113,6 +115,7 @@ struct ChatInfoSheet: View {
     }
     @ViewBuilder private var origin: some View {
         if message.payload.fromWatch { LabeledContent { Text("Apple Watch") } label: { Label("Von", systemImage: "applewatch") } }
+        if message.payload.bySiri { LabeledContent { Text("Per Siri gesendet") } label: { Label("Art", systemImage: "waveform") } }
         if message.payload.quickReply { LabeledContent { Text("In der Mitteilung beantwortet") } label: { Label("Art", systemImage: "arrowshape.turn.up.left") } }
     }
     /// Every recording of its own, with the moment of the last listening.

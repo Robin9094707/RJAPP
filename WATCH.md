@@ -2,6 +2,7 @@
 
 Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.0.md](RELEASE-13.4.0.md), Diagnose und „Per Apple Watch gesendet“ in [RELEASE-13.4.1.md](RELEASE-13.4.1.md), Online-Anzeige mit LTE oder WLAN in [RELEASE-13.5.0.md](RELEASE-13.5.0.md).
 
+- `WatchCare` (ab 13.7.0) zeigt Mitteilungen, Regeln und Wegbegleitung. Die Daten kommen im Live-Teil `care`; geändert wird über `POST /v1/care/…`. Festtage und große Momente zeichnet `Shared/Festival.swift` für iPhone und Uhr.
 - `WatchRun` (ab 13.6.0) schaut nur zurück, wenn die Uhr ohnehin wach ist: viele Schritte in drei Minuten heißt Rennen, dazu der neueste Puls aus Health. Kein Training, kein eigener Sensor. Bemerkt das iPhone das Rennen, weckt der Server die Uhr höchstens alle fünf Minuten (`wake_for_run`). Ob der Puls gezeigt werden darf, entscheidet allein das iPhone.
 
 - `WatchApp/`: die Uhr-App. `WatchWidgets/`: Zifferblatt und Kontrollzentrum. `WatchShared/`: was beide brauchen.

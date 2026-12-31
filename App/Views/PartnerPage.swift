@@ -12,6 +12,7 @@ struct PartnerPage: View {
                 PartnerQuick()
                 PushNotice(); PartnerNotice()
                 PartnerPlace()
+                PartnerCare()
                 PartnerPhone()
                 CompareTeaser()
                 PartnerShared()
@@ -33,7 +34,7 @@ private struct PartnerHead: View {
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         VStack(spacing: 5) {
-            Button { suggesting = true } label: { PartnerAvatar(name: name, size: 104).background { SkyHalo(size: 104) }.overlay(alignment: .bottomTrailing) { OfflineBadge.of(app.partner?.presence, size: 32).offset(x: -1, y: -1) } }.buttonStyle(.lovePress).padding(.bottom, 5).accessibilityHint("Profilbild vorschlagen").accessibilityIdentifier("partner-avatar")
+            Button { suggesting = true } label: { PartnerAvatar(name: name, size: 116).background { SkyHalo(size: 116) }.overlay(alignment: .bottomTrailing) { OfflineBadge.of(app.partner?.presence, size: 32).offset(x: -1, y: -1) } }.buttonStyle(.lovePress).padding(.bottom, 5).accessibilityHint("Profilbild vorschlagen").accessibilityIdentifier("partner-avatar")
             if app.features?.nicknameEnabled == true || NicknameEditor.preview {
                 Button { naming = true } label: { HStack(spacing: 7) { Text(name).font(.loveDisplay(30, weight: .bold)).multilineTextAlignment(.center); Image(systemName: "pencil").font(.subheadline.weight(.bold)).foregroundStyle(.tertiary) }.padding(.leading, 21).contentShape(Rectangle()) }
                     .buttonStyle(.lovePress).accessibilityLabel(name + ", Spitznamen ändern").accessibilityIdentifier("partner-nickname")
@@ -76,17 +77,20 @@ private struct PartnerQuick: View {
     private var quick: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
+            button("Chat", "message.fill") { app.openChat() }
             button("Funk", "antenna.radiowaves.left.and.right") { app.open(.walkie) }
-            button("Karte", "map.fill") { app.open(.map) }
+            button("Karte", "location.fill") { app.open(.map) }
             button("Furz", "wind") { app.open(.recordFart) }
             button("Herz", "heart.fill") { hearts += 1; Task { await app.sendThought() } }.overlay { LoveHeartBurst(trigger: hearts) }
         }
     }
     private func button(_ title: String, _ symbol: String, act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            VStack(spacing: 6) { Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(LovePalette.pink).frame(height: 24); Text(title).font(.caption.weight(.medium)).foregroundStyle(.primary) }
-                .frame(maxWidth: .infinity).padding(.vertical, 12).contentShape(Rectangle())
-        }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20, style: .continuous)).accessibilityIdentifier("partner-quick-" + title)
+            VStack(spacing: 7) {
+                Image(systemName: symbol).font(.system(size: 21, weight: .semibold)).foregroundStyle(LovePalette.pink).frame(width: 54, height: 54).glassEffect(.regular.interactive(), in: Circle())
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("partner-quick-" + title)
     }
 }
 private struct PartnerPlace: View {
@@ -97,7 +101,8 @@ private struct PartnerPlace: View {
         VStack(spacing: 0) {
             if presence?.locationSharing == true, let latitude = presence?.latitude, let longitude = presence?.longitude {
                 Button { app.open(.map) } label: {
-                    StillMap(latitude: latitude, longitude: longitude) { PartnerAvatar(name: name, size: 34).shadow(radius: 4, y: 2) }.frame(height: 150).allowsHitTesting(false)
+                    StillMap(latitude: latitude, longitude: longitude) { PartnerAvatar(name: name, size: 34).shadow(radius: 4, y: 2) }.frame(height: 190).allowsHitTesting(false)
+                        .overlay(alignment: .bottomTrailing) { Label("Wo ist \(name)?", systemImage: "arrow.up.left.and.arrow.down.right").font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 8).glassEffect(.regular, in: Capsule()).padding(12) }
                 }.buttonStyle(.plain).accessibilityLabel("Karte öffnen")
             }
             VStack(spacing: 10) {
@@ -109,6 +114,27 @@ private struct PartnerPlace: View {
             }.buttonStyle(.plain).padding(LoveMetrics.cardPadding)
         }.loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous)).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
             .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
+    }
+}
+/// What the two want to know about each other: alerts, the way and the birthday.
+private struct PartnerCare: View {
+    @Environment(AppState.self) private var app
+    @State private var care = CareCenter.shared
+    @State private var starting = false
+    @State private var birthday = false
+    private var waiting: String { let count = care.state.alerts.count; return count == 0 ? "Akku, Offline, Fahrten und Orte" : count == 1 ? "1 einmalige Mitteilung steht aus" : "\(count) einmalige Mitteilungen stehen aus" }
+    var body: some View {
+        if care.enabled {
+            LoveGroup("Füreinander da") {
+                if let trip = care.theirsOnTheWay { CompanionCard(trip: trip); LoveRowDivider() }
+                if let trip = care.mineOnTheWay { CompanionCard(trip: trip); LoveRowDivider() }
+                Button { app.open(.care) } label: { PartnerLine(title: "Mitteilungen", symbol: "bell.badge.fill", tint: LovePalette.pink, detail: waiting) }.buttonStyle(.plain).accessibilityIdentifier("partner-care"); LoveRowDivider()
+                if care.mineOnTheWay == nil { Button { starting = true } label: { PartnerLine(title: "Wegbegleitung", symbol: "figure.walk.motion", tint: LovePalette.cyan, detail: "Zeigen, wann du ankommst") }.buttonStyle(.plain).accessibilityIdentifier("partner-companion"); LoveRowDivider() }
+                BirthdayRow(theirs: true) { birthday = true }
+            }
+            .sheet(isPresented: $starting) { CompanionSheet() }.sheet(isPresented: $birthday) { BirthdaySheet(theirs: true) }
+            .task { await care.refresh() }
+        }
     }
 }
 private struct PartnerPhone: View {

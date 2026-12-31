@@ -12,6 +12,7 @@ struct WatchPartner: View {
                 if let words = model.presence?.ownWords { Text(words).font(.body).multilineTextAlignment(.center).padding(.horizontal, 10).privacySensitive() }
                 if let watch = model.presence?.watch, watch.apart == true { Label(watch.words, systemImage: watch.symbol).font(.caption2.weight(.semibold)).foregroundStyle(watch.alone ? LovePalette.cyan : .secondary) }
                 map
+                if model.features?.careEnabled == true { WatchCareCard() }
                 source
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) { ForEach(facts) { cell($0) } }
                 hearts

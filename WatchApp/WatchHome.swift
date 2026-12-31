@@ -9,6 +9,7 @@ struct WatchHome: View {
             VStack(spacing: 8) {
                 hero
                 if let next = model.waiting.first { gift(next) }
+                if let trip = model.theirsOnTheWay { Button { model.path = [.partner, .care] } label: { WatchCompanionCard(trip: trip).padding(.vertical, 4) } }
                 HStack(spacing: 8) { heart; recorder }
                 chat
                 NavigationLink(value: WatchPlace.farts) { WatchTile(title: "Fürze", detail: fresh > 0 ? "\(fresh) noch nicht gehört" : "Anhören und bewerten", symbol: "wind", tint: LovePalette.violet) }

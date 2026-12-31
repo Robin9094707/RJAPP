@@ -106,7 +106,7 @@ struct ChatRowView: View, Equatable {
             }
             if effect != nil, !message.deleted { Button { replay(message, effect!) } label: { Label("Mit \(effect!.title) gesendet", systemImage: "arrow.counterclockwise").font(.caption2.weight(.semibold)) }.tint(theme.tint).padding(.horizontal, 6).padding(.top, 1) }
             if message.payload.editedAt != nil, !message.deleted { Text("Bearbeitet").font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6) }
-            if message.payload.fromWatch || message.payload.quickReply, !message.deleted { ChatFromWatch(watch: message.payload.fromWatch, quick: message.payload.quickReply) }
+            if message.payload.hasOrigin, !message.deleted { ChatFromWatch(watch: message.payload.fromWatch, quick: message.payload.quickReply, siri: message.payload.bySiri) }
             if mine, message.payload.silent == true, !message.deleted { Image(systemName: "bell.slash.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityLabel("Still gesendet").accessibilityIdentifier("chat-silent") }
             if row.outgoing != nil { sending(message) }
             else if let status = row.status { ChatDelivery(status: status, symbols: message.deliveredAt == nil && message.readAt == nil ? [] : message.reached) }
@@ -672,9 +672,11 @@ private struct ChatDelivery: View {
 private struct ChatFromWatch: View {
     let watch: Bool
     let quick: Bool
-    private var words: String { !watch ? "Schnellantwort" : quick ? "Schnellantwort per Apple Watch" : "Per Apple Watch gesendet" }
+    var siri = false
+    private var symbol: String { siri ? "waveform" : watch ? "applewatch" : "arrowshape.turn.up.left.fill" }
+    private var words: String { siri ? (watch ? "Per Siri auf der Apple Watch gesendet" : "Per Siri gesendet") : !watch ? "Schnellantwort" : quick ? "Schnellantwort per Apple Watch" : "Per Apple Watch gesendet" }
     var body: some View {
-        HStack(spacing: 3) { Image(systemName: watch ? "applewatch" : "arrowshape.turn.up.left.fill").font(.system(size: watch ? 10 : 9, weight: .semibold)); Text(words) }
+        HStack(spacing: 3) { Image(systemName: symbol).font(.system(size: watch ? 10 : 9, weight: .semibold)); Text(words) }
             .font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6).accessibilityElement(children: .combine).accessibilityIdentifier("chat-from-watch")
     }
 }

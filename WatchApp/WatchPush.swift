@@ -10,6 +10,9 @@ import WidgetKit
     private static var told: String?
 
     static func start() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--celebrate=") }) { return }
+        #endif
         guard WatchModel.shared.account != nil else { return }
         let center = UNUserNotificationCenter.current()
         #if DEBUG
@@ -42,6 +45,13 @@ import WidgetKit
         guard let link = info["rj_delivered"] as? String, let url = URL(string: link), url.scheme == "https" else { return }
         var call = URLRequest(url: url, timeoutInterval: 8); call.httpMethod = "POST"; call.httpBody = Data("{}".utf8); call.setValue("application/json", forHTTPHeaderField: "Content-Type")
         _ = try? await URLSession.shared.data(for: call)
+    }
+    /// Spoken to Siri on the watch.
+    static func siri(_ words: String) async -> Bool {
+        var item = WatchOutgoing(); item.payload.text = String(words.prefix(4000)); item.reply = "siri"
+        let id = item.id; WatchOutbox.shared.add(item)
+        for _ in 0..<40 where WatchOutbox.shared.items.contains(where: { $0.id == id && $0.failure == nil }) { try? await Task.sleep(for: .milliseconds(200)) }
+        return !WatchOutbox.shared.items.contains { $0.id == id }
     }
     /// An answer from the notification. It waits in the outbox when there is no connection.
     static func answer(_ words: String) async {

@@ -1,4 +1,11 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.6.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.7.0)
+
+**Neu in 13.7.0:**
+- **Ortsmitteilungen:** Euer Server merkt sich Ort, Umkreis und wer Bescheid bekommt. Nach der Mitteilung oder dem Entfernen ist der Eintrag weg. Beide sehen, was aussteht.
+- **Wegbegleitung:** Ziel, Verkehrsmittel und geschätzte Ankunft liegen auf eurem Server. Nach der Ankunft endet sie von selbst. Die Fahrzeit rechnet Apple Karten auf dem iPhone aus; Apple bekommt dafür Start und Ziel, keinen Namen.
+- **Genaue Strecke:** So dicht wie nötig für die Live-Strecke wird nur während einer erkannten Autofahrt gemessen.
+- **Geburtstage** liegen nur auf eurem Server und sind für euch beide sichtbar.
+- **Siri:** Was du Siri sagst, verarbeitet Apple. RJ Love merkt sich an der Nachricht, dass sie über Siri kam, und teilt iOS mit, dass du hier schreibst, ohne den Text.
 
 **Neu in 13.6.0:**
 - **Bus und Bahn (Versuch, abschaltbar):** Beginnt eine Fahrt, fragt euer Server den offenen Fahrplandienst des Verkehrsverbunds Rhein-Ruhr (openservice.vrr.de). Er schickt einen auf drei Nachkommastellen (etwa 100 Meter) gerundeten Ort, die Uhrzeit und danach nur noch Haltestellen und Linien. Namen, Konto oder Fahrtverlauf gehen nie dorthin; der VRR sieht wie jeder Webdienst die Internetadresse eures Servers. Verglichen wird auf eurem Server. Ist der Ton mit dem Auto verbunden, wird gar nicht gefragt.

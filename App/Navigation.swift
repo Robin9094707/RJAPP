@@ -10,6 +10,7 @@ enum AppPlace: Hashable {
     case plans
     case surprises
     case serverStorage
+    case care
 }
 
 extension AppState {
@@ -102,6 +103,7 @@ struct AppPlaceView: View {
         case .plans: PlansPage()
         case .surprises: SurprisesPage()
         case .serverStorage: ServerStoragePage()
+        case .care: CarePage()
         }
     }
 }
@@ -144,6 +146,9 @@ struct MainView: View {
         .tint(LovePalette.pink)
         .onChange(of: cinema.mediaID) { _, _ in cinema.miniPlayerHidden = false }
         .overlay { SurpriseOverlay() }
+        .overlay { CelebrationOverlay() }
+        .sheet(isPresented: Bindable(CelebrationStage.shared).askingBirthday, onDismiss: { appState.offerForegroundMoments() }) { BirthdaySheet(theirs: false, first: true) }
+        .task { CelebrationStage.shared.appeared() }
         .overlay(alignment: .top) { TVConnectionBanner() }
         .overlay(alignment: .top) { WalkieNowPlayingPill() }
         #if DEBUG
@@ -161,7 +166,7 @@ struct MainView: View {
             dismissKeyboard()
             if old.contains(.action(.timeline)), !new.contains(.action(.timeline)) { appState.openedTrip = nil }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now; CelebrationStage.shared.appeared() }
         .modifier(MainSheets())
         .modifier(MainCovers())
     }

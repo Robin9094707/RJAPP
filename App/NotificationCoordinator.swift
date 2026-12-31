@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        SiriMessageHandler.post = { await ChatReplies.siri($0) }; SendLoveMessageIntent.post = { await ChatReplies.siri($0) }; SiriPeople.teach()
         UNUserNotificationCenter.current().delegate = self
         PhoneWatchLink.shared.start()
         BackgroundRefreshCoordinator.shared.handler = { await BackgroundDeliveryService.shared.run(source: "iOS-Hintergrundaktualisierung") }
@@ -160,7 +161,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? { intent is INShareFocusStatusIntent ? FocusStatusHandler() : nil }
+    func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? { intent is INShareFocusStatusIntent ? FocusStatusHandler() : intent is INSendMessageIntent ? SiriMessageHandler() : nil }
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -188,6 +189,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
 /// An answer typed into the notification itself. It goes through the outbox, so it survives a missing connection.
 @MainActor enum ChatReplies {
+    /// Spoken to Siri or sent by a shortcut: the same safe way, marked as such. False: it still waits for a connection.
+    static func siri(_ words: String) async -> Bool {
+        var payload = ChatPayload(); payload.text = String(words.prefix(4000))
+        guard let item = try? ChatOutbox.add(payload: payload, drafts: [], reply: "siri") else { return false }
+        ChatOutbox.claim(item.id)
+        var left = false
+        if let transport = ChatTransport() { left = (try? await ChatOutbox.deliver(item, over: transport, claiming: true) { _ in }) != nil }
+        if left { ChatOutbox.remove(item.id) } else { try? FileManager.default.removeItem(at: ChatOutbox.home(item.id).appendingPathComponent("claimed")) }
+        ChatSender.shared.reload(); ChatSender.shared.kick()
+        return left
+    }
     static func send(_ words: String) async {
         guard let transport = ChatTransport() else { return }
         var payload = ChatPayload(); payload.text = String(words.prefix(4000))

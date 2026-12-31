@@ -16,108 +16,196 @@ struct PartnerMapView: View {
     @State private var canNudge=false
     @State private var liveSince=Date.now
     private var partnerName:String {appState.partner?.displayName ?? "Schatzi"}
-    @State private var refreshTurn=0.0
     @State private var geocodeTask:Task<Void,Never>?
     @State private var position: MapCameraPosition = .automatic
     @State private var address = "Standort wird aufgelöst …"
     @State private var showingPlaceEditor = false
     @State private var showingPlaces = false
 
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            Map(position: $position) {
-                UserAnnotation()
-                if let coordinate = partnerCoordinate {
-                    if let accuracy=partnerAccuracy {
-                        MapCircle(center:coordinate,radius:accuracy)
-                            .foregroundStyle(LovePalette.pink.opacity(0.12))
-                            .stroke(LovePalette.pink.opacity(0.6),lineWidth:1.5)
-                    }
-                    Annotation(appState.partner?.displayName ?? "Schatzi", coordinate: coordinate, anchor: .bottom) {
-                        VStack(spacing: 3) {
-                            ZStack {
-                                VoiceRings(active: live, level: 0.3, tint: LovePalette.pink, size: 58)
-                                PartnerAvatar(name: partnerName, size: 58)
-                            }
-                            Image(systemName: "triangle.fill")
-                                .font(.caption2)
-                                .foregroundStyle(LovePalette.pink)
-                                .rotationEffect(.degrees(180))
-                        }
-                    }
-                }
-                ForEach(appState.geofences) { record in
-                    if let latitude = record.payload.latitude, let longitude = record.payload.longitude {
-                        MapCircle(
-                            center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
-                            radius: record.payload.radius ?? 100
-                        )
-                        .foregroundStyle(LovePalette.cyan.opacity(0.12))
-                        .stroke(LovePalette.cyan.opacity(0.65), lineWidth: 2)
-                    }
-                }
-            }
-            .safeAreaPadding(.bottom, 270)
-            .mapStyle(.standard(elevation: .realistic))
-            .mapControls {
-                MapCompass()
-                MapPitchToggle()
-                MapUserLocationButton()
-            }
-            .ignoresSafeArea(edges: .bottom)
+    @State private var care = CareCenter.shared
+    @State private var addingAlert = false
+    @State private var sendingTrip = false
+    @State private var level = PanelLevel.middle
+    @State private var arrived = false
+    @State private var satellite = false
+    @State private var track: [CLLocationCoordinate2D] = []
+    @State private var placeName: String?
+    @State private var walkMinutes: Double?
+    @State private var asking = false
+    private var ride: PresencePayload.Ride? { appState.partner?.presence?.ride }
 
-            partnerSheet
-                .padding(.horizontal, 12)
-                .padding(.bottom, 10)
-        }
-        .chatReturn().navigationTitle("Wo ist Schatzi?")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                NavigationLink { JourneyView() } label: { Image(systemName: "point.bottomleft.forward.to.point.topright.scurvepath") }.accessibilityLabel("Unsere Wege")
-                Button { showingPlaces = true } label: { Image(systemName: "mappin.and.ellipse") }.accessibilityLabel("Gemeinsame Orte")
-                Button { centerOnPartner() } label: { Image(systemName: "scope") }
-                    .disabled(partnerCoordinate == nil)
+    var body: some View {
+        GeometryReader { area in
+            ZStack(alignment: .bottom) {
+                map(bottom: level.height(area.size.height)).ignoresSafeArea()
+                MapPanel(level: $level, room: area.size.height) { panelHead } content: { panelBody }
+                    .offset(y: arrived ? 0 : area.size.height * 0.6)
             }
+            .overlay(alignment: .topTrailing) { mapButtons.padding(.trailing, 14).padding(.top, 10).opacity(level == .high ? 0 : 1) }
         }
-        .sheet(isPresented: $showingPlaceEditor) {
-            GeofenceEditorView(initialCoordinate: partnerCoordinate)
-        }
-        .sheet(isPresented: $showingPlaces) {
-            GeofenceListView()
-        }
-        .onAppear {
-            centerOnPartner()
-            resolveAddress()
-        }
-        .onChange(of: appState.partner?.presence?.locationTimestamp) { _, _ in resolveAddress() }
+        .ignoresSafeArea(edges: .bottom)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline).toolbarBackground(.hidden, for: .navigationBar).chatReturn()
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Mitteilungen", systemImage: "bell.badge") { appState.open(.care) }.accessibilityIdentifier("map-care") } }
+        .sheet(isPresented: $showingPlaceEditor) { GeofenceEditorView(initialCoordinate: partnerCoordinate) }
+        .sheet(isPresented: $showingPlaces) { GeofenceListView() }
+        .sheet(isPresented: $addingAlert) { PlaceAlertSheet() }
+        .sheet(isPresented: $sendingTrip) { CompanionSheet() }
+        .modifier(CareProblem())
+        .task { await arrive() }
+        .task { await care.refresh() }
+        .task(id: ride?.tripID) { await followTrack() }
+        .onAppear { resolveAddress() }
+        .onChange(of: appState.partner?.presence?.locationTimestamp) { _, _ in resolveAddress(); if ride != nil, let spot = partnerCoordinate, !track.isEmpty { track.append(spot) } }
         .onChange(of: appState.partner?.presence?.locationSharing) { _,_ in resolveAddress() }
         .onDisappear {geocodeTask?.cancel();locateTask?.cancel();stopLive()}
-        .onChange(of:partnerCoordinate.map{[$0.latitude,$0.longitude]}) {_,_ in if live {withAnimation(reduceMotion ? nil:.smooth(duration:0.9)){centerOnPartner()}}}
+        .onChange(of:partnerCoordinate.map{[$0.latitude,$0.longitude]}) {_,_ in if live || ride != nil {withAnimation(reduceMotion ? nil:.smooth(duration:0.9)){centerOnPartner()}}}
+        .accessibilityIdentifier("partner-map")
     }
 
-    private var partnerSheet: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(spacing: 13) {
-                BatteryRingAvatar(name: partnerName, level: appState.partner?.presence?.batteryLevel, charging: appState.partner?.presence?.batteryState == "charging", size: 60).onTapGesture{appState.open(.partner)}
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(appState.partner?.displayName ?? "Schatzi")
-                        .font(.title2.bold())
-                    Text(address)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    if let date = appState.partner?.presence?.locationTimestamp?.rjDate {
-                        Text(date.formatted(.relative(presentation: .named)))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Date.now.timeIntervalSince(date) < 90 ? .green : .orange)
-                    }
-                }
-                Spacer()
-                BatteryBadge(level: appState.partner?.presence?.batteryLevel, state: appState.partner?.presence?.batteryState)
+    /// From high above the town down to the person, while the card rises from below.
+    private func arrive() async {
+        guard !arrived else { return }
+        if let spot = partnerCoordinate, !reduceMotion {
+            position = .camera(MapCamera(centerCoordinate: spot, distance: 26_000, heading: 0, pitch: 0))
+            try? await Task.sleep(for: .milliseconds(120))
+            withAnimation(.smooth(duration: 1.25)) { centerOnPartner() }
+        } else { centerOnPartner() }
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.2)) { arrived = true }
+    }
+    private func map(bottom: CGFloat) -> some View {
+        Map(position: $position) {
+            UserAnnotation()
+            if track.count > 1 {
+                MapPolyline(coordinates: track).stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
+                MapPolyline(coordinates: track).stroke(LovePalette.blue, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round)).mapOverlayLevel(level: .aboveLabels)
             }
+            if let trip = care.theirsOnTheWay ?? care.mineOnTheWay, trip.toPartner != true {
+                Marker(trip.name ?? "Ziel", systemImage: "flag.checkered", coordinate: .init(latitude: trip.latitude, longitude: trip.longitude)).tint(LovePalette.pink)
+            }
+            if let coordinate = partnerCoordinate {
+                if let accuracy = partnerAccuracy, accuracy > 25 {
+                    MapCircle(center: coordinate, radius: accuracy).foregroundStyle(LovePalette.blue.opacity(0.13)).stroke(LovePalette.blue.opacity(0.4), lineWidth: 1)
+                }
+                Annotation(partnerName, coordinate: coordinate, anchor: .bottom) { pin }.annotationTitles(.hidden)
+            }
+            ForEach(appState.geofences) { record in
+                if let latitude = record.payload.latitude, let longitude = record.payload.longitude {
+                    MapCircle(center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude), radius: record.payload.radius ?? 100).foregroundStyle(LovePalette.cyan.opacity(0.12)).stroke(LovePalette.cyan.opacity(0.65), lineWidth: 2)
+                }
+            }
+            ForEach(care.state.alerts.filter(\.arriving)) { alert in
+                MapCircle(center: .init(latitude: alert.latitude, longitude: alert.longitude), radius: alert.radius).foregroundStyle(LovePalette.coral.opacity(0.12)).stroke(LovePalette.coral.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [5, 5]))
+            }
+        }
+        .safeAreaPadding(.bottom, min(bottom, 420))
+        .mapStyle(satellite ? .hybrid(elevation: .realistic) : .standard(elevation: track.count > 1 ? .flat : .realistic))
+        .mapControls { MapCompass() }
+    }
+    private var pin: some View {
+        VStack(spacing: -2) {
+            ZStack {
+                VoiceRings(active: live || ride != nil, level: 0.3, tint: ride != nil ? LovePalette.blue : LovePalette.pink, size: 62)
+                PartnerAvatar(name: partnerName, size: 56).overlay { Circle().strokeBorder(.white, lineWidth: 3.5) }.shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                    .overlay(alignment: .topTrailing) { if let ride { RideGlyph(ride: ride, size: 12).foregroundStyle(.white).padding(6).background(LovePalette.blue, in: Capsule()).offset(x: 10, y: -4) } }
+            }
+            Image(systemName: "triangle.fill").font(.system(size: 13)).foregroundStyle(.white).rotationEffect(.degrees(180)).shadow(color: .black.opacity(0.2), radius: 2, y: 2)
+        }.scaleEffect(arrived ? 1 : 0.2, anchor: .bottom).onTapGesture { appState.open(.partner) }
+    }
+    private var mapButtons: some View {
+        VStack(spacing: 0) {
+            button(satellite ? "map" : "globe.europe.africa.fill", satellite ? "Karte" : "Satellit") { satellite.toggle() }
+            Divider().frame(width: 28)
+            button("scope", "Auf \(partnerName) zentrieren") { withAnimation(.smooth(duration: 0.7)) { centerOnPartner() } }.disabled(partnerCoordinate == nil)
+            Divider().frame(width: 28)
+            button("person.2.fill", "Euch beide zeigen") { showBoth() }.disabled(partnerCoordinate == nil || appState.location.lastLocation == nil)
+        }.glassEffect(.regular.interactive(), in: Capsule())
+    }
+    private func button(_ symbol: String, _ title: String, act: @escaping () -> Void) -> some View { Button { Haptics.selection(); act() } label: { Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).frame(width: 46, height: 46).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(title) }
+    private func showBoth() {
+        guard let a = partnerCoordinate, let b = appState.location.lastLocation?.coordinate else { return }
+        let first = MKMapPoint(a), second = MKMapPoint(b), least = MKMapPointsPerMeterAtLatitude(a.latitude) * 500
+        let rect = MKMapRect(x: min(first.x, second.x), y: min(first.y, second.y), width: abs(first.x - second.x), height: abs(first.y - second.y))
+        withAnimation(.smooth(duration: 0.8)) { position = .rect(rect.insetBy(dx: -max(rect.width * 0.25, least), dy: -max(rect.height * 0.25, least))) }
+    }
+    /// The measured way of a running drive, renewed while it is watched.
+    private func followTrack() async {
+        guard ride != nil, let person = appState.partner?.id else { withAnimation { track = [] }; return }
+        while !Task.isCancelled, ride != nil {
+            if let journey = try? await appState.api.journey(user: person, from: .now.addingTimeInterval(-43_200), to: .now.addingTimeInterval(60)), let trip = journey.trips.last(where: \.open) {
+                var line = trip.line; if let here = partnerCoordinate { line.append(here) }
+                withAnimation(.smooth(duration: 0.6)) { track = line }
+            }
+            try? await Task.sleep(for: .seconds(8))
+        }
+    }
 
+    private var panelHead: some View {
+        HStack(spacing: 13) {
+            BatteryRingAvatar(name: partnerName, level: appState.partner?.presence?.batteryLevel, charging: appState.partner?.presence?.batteryState == "charging", size: 56).onTapGesture{appState.open(.partner)}
+            VStack(alignment: .leading, spacing: 2) {
+                Text(partnerName).font(.title2.bold()).lineLimit(1)
+                Text(placeLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                TimelineView(.periodic(from: .now, by: 10)) { line in
+                    HStack(spacing: 5) {
+                        if let date = appState.partner?.presence?.locationTimestamp?.rjDate { Text(line.date.timeIntervalSince(date) < 60 ? "Jetzt" : ChatWhereabouts.age(date, now: line.date)).foregroundStyle(line.date.timeIntervalSince(date) < 90 ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary)) }
+                        if let distance { Text("· " + distance.formatted(.measurement(width: .abbreviated, usage: .road))).foregroundStyle(.secondary) }
+                    }.font(.caption.weight(.semibold))
+                }
+            }
+            Spacer(minLength: 0)
+            BatteryBadge(level: appState.partner?.presence?.batteryLevel, state: appState.partner?.presence?.batteryState)
+        }
+    }
+    /// A shop or café says more than its house number.
+    private var placeLine: String { if let ride { return ride.words.prefix(1).uppercased() + ride.words.dropFirst() }; guard let placeName, placeName != address else { return address }; return placeName + " · " + address }
+
+    private var panelBody: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                tile("Nachricht", "Zum Chat", "message.fill", LovePalette.blue) { appState.openChat() }
+                tile("Route", walkMinutes.map { "\(Int($0.rounded())) Min." } ?? "In Karten", "arrow.triangle.turn.up.right.diamond.fill", LovePalette.cyan) { openRoute() }.disabled(partnerCoordinate == nil)
+            }
+            if let ride { LoveGroup("Gerade unterwegs") { ChatRideLine(ride: ride); Text("Die Strecke erscheint live auf der Karte. So genau wird nur während einer Fahrt gemessen.").font(.footnote).foregroundStyle(.secondary) } }
+            if care.enabled { alerts; company }
+            liveButton
+            PartnerNotice(only:["location","background-location","precise","refresh","closed"])
+            LoveGroup("Standort") {
+                line("Ort aktualisieren", locateNote ?? "Fragt das iPhone nach der genauen Position", "arrow.clockwise", LovePalette.violet, busy: refreshing) { locate() }.disabled(refreshing)
+                if canNudge {Button("Mitteilung schicken",systemImage:"bell.badge.fill"){nudge()}.buttonStyle(.bordered).tint(LovePalette.pink).font(.subheadline.weight(.semibold))}
+                LoveRowDivider()
+                line("Ort dauerhaft merken", "Meldet jede Ankunft und jedes Losgehen", "mappin.and.ellipse", LovePalette.pink) { showingPlaceEditor = true }.disabled(partnerCoordinate == nil)
+                LoveRowDivider()
+                line("Gemeinsame Orte", appState.geofences.isEmpty ? "Noch keine" : "\(appState.geofences.count) gespeichert", "mappin.circle.fill", LovePalette.cyan) { showingPlaces = true }
+                LoveRowDivider()
+                line("Unsere Wege", "Orte und Fahrten, Tag für Tag", "point.bottomleft.forward.to.point.topright.scurvepath.fill", LovePalette.blue) { appState.open(.timeline) }
+                LoveRowDivider()
+                line("Genau finden", "Wenn ihr ganz nah beieinander seid", "location.viewfinder", LovePalette.coral) { appState.open(.nearby) }
+                PlaceSourcePicker()
+                if let accuracy=partnerAccuracy {Label("Genauigkeit ca. \(Int(accuracy.rounded())) m",systemImage:"scope").font(.caption).foregroundStyle(.secondary)}
+            }
+        }
+    }
+    private var alerts: some View {
+        LoveGroup("Mitteilungen") {
+            ForEach(care.state.alerts) { alert in AlertRow(alert: alert); LoveRowDivider() }
+            if care.leaving == nil, partnerCoordinate != nil {
+                line("Einmal sagen, wenn \(partnerName) losgeht", placeName.map { "Von: " + $0 } ?? "Vom jetzigen Ort", "figure.walk.departure", LovePalette.coral, busy: asking) { asking = true; Task { _ = await care.whenLeaving(name: placeName); asking = false } }.disabled(asking).accessibilityIdentifier("alert-leave")
+                LoveRowDivider()
+            }
+            line("Hinzufügen …", "Zum Beispiel bei der Ankunft an einem Ort", "plus.circle.fill", LovePalette.pink) { addingAlert = true }.accessibilityIdentifier("alert-add")
+            LoveRowDivider()
+            line("Alle Mitteilungen anpassen", "Akku, Offline, Fahrten", "bell.badge.fill", LovePalette.violet) { appState.open(.care) }
+        }
+    }
+    private var company: some View {
+        LoveGroup("Wegbegleitung") {
+            if let trip = care.theirsOnTheWay { CompanionCard(trip: trip) }
+            if let trip = care.mineOnTheWay { if care.theirsOnTheWay != nil { Divider() }; CompanionCard(trip: trip) }
+            else { line("Auf dem Weg sein", "\(partnerName) sieht, wann du ankommst", "figure.walk.motion", LovePalette.pink) { sendingTrip = true }.accessibilityIdentifier("companion-new") }
+        }
+    }
+    private var liveButton: some View {
+        VStack(spacing: 9) {
             Button {if live {stopLive()} else {startLive()}} label: {
                 Label(live ? "Live beenden":"Live verfolgen",systemImage:live ? "stop.fill":"dot.radiowaves.left.and.right")
                     .font(.system(.headline,design:.rounded)).frame(maxWidth:.infinity).contentTransition(.symbolEffect(.replace))
@@ -132,33 +220,23 @@ struct PartnerMapView: View {
                     Text("Endet beim Verlassen der Karte").font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
-            PlaceSourcePicker()
-            PartnerNotice(only:["location","background-location","precise","refresh","closed"])
             if let liveError {Text(liveError).font(.footnote).foregroundStyle(.orange)}
-            HStack(spacing: 11) {
-                mapAction("Route", symbol: "arrow.triangle.turn.up.right.diamond.fill", tint: LovePalette.cyan) {
-                    openRoute()
-                }
-                .disabled(partnerCoordinate == nil)
-                mapAction("Ort merken", symbol: "mappin.and.ellipse", tint: LovePalette.pink) {
-                    showingPlaceEditor = true
-                }
-                .disabled(partnerCoordinate == nil)
-                mapAction("Aktualisieren", symbol: "arrow.clockwise", tint: LovePalette.violet) {
-                    locate()
-                }.disabled(refreshing)
-            }
-            if let locateNote {Label(locateNote,systemImage:refreshing ? "location.magnifyingglass":"location.fill").font(.caption).foregroundStyle(.secondary).contentTransition(.opacity)}
-            if canNudge {Button("Mitteilung schicken",systemImage:"bell.badge.fill"){nudge()}.buttonStyle(.bordered).tint(LovePalette.pink).font(.subheadline.weight(.semibold))}
-            if let accuracy=partnerAccuracy {Label("Genauigkeit ca. \(Int(accuracy.rounded())) m",systemImage:"scope").font(.caption).foregroundStyle(.secondary)}
-            if let distance {
-                Label(distance.formatted(.measurement(width: .abbreviated, usage: .road)), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
-        .padding(18)
-        .loveGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+    }
+    private func tile(_ title: String, _ detail: String, _ symbol: String, _ tint: Color, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            VStack(alignment: .leading, spacing: 9) { Image(systemName: symbol).font(.title2).foregroundStyle(tint).frame(height: 28); VStack(alignment: .leading, spacing: 1) { Text(title).font(.headline).foregroundStyle(.primary); Text(detail).font(.footnote).foregroundStyle(.secondary) } }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(LoveSurface.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous)).contentShape(Rectangle())
+        }.buttonStyle(.lovePress)
+    }
+    private func line(_ title: String, _ detail: String, _ symbol: String, _ tint: Color, busy: Bool = false, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 13) {
+                if busy { ProgressView().frame(width: 30, height: 30) } else { LoveIcon(symbol: symbol, tint: tint, size: 30) }
+                VStack(alignment: .leading, spacing: 1) { Text(title).foregroundStyle(.primary).multilineTextAlignment(.leading); Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                Spacer(minLength: 0); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }.frame(minHeight: 36).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     private var partnerCoordinate: CLLocationCoordinate2D? {
@@ -182,7 +260,7 @@ struct PartnerMapView: View {
     private func centerOnPartner() {
         guard let coordinate = partnerCoordinate else { return }
         position = .camera(
-            MapCamera(centerCoordinate: coordinate, distance: max(1_100,min((partnerAccuracy ?? 0)*5,20_000_000)), heading: 0, pitch: 35)
+            MapCamera(centerCoordinate: coordinate, distance: max(ride == nil ? 1_100 : 2_200,min((partnerAccuracy ?? 0)*5,20_000_000)), heading: 0, pitch: 35)
         )
     }
 
@@ -195,6 +273,10 @@ struct PartnerMapView: View {
             return
         }
         geocodeTask=Task {
+            if walkMinutes == nil, let own = appState.location.lastLocation { walkMinutes = await CompanionGuide.minutes(from: own.coordinate, to: coordinate, by: "car") }
+            let near = await CareCenter.placeName(coordinate, accuracy: partnerAccuracy ?? 999)
+            guard !Task.isCancelled else { return }
+            placeName = (partnerAccuracy ?? 999) <= 80 ? near : nil
             do {
                 let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
                 guard let request = MKReverseGeocodingRequest(location: location) else { return }
@@ -238,7 +320,6 @@ struct PartnerMapView: View {
     private func locate() {
         guard !refreshing else {return}
         refreshing=true;canNudge=false;liveError=nil;locateNote="Das iPhone von \(partnerName) wird gefragt …"
-        if !reduceMotion {withAnimation(.linear(duration:0.8)) {refreshTurn += 360}}
         locateTask=Task {
             defer {refreshing=false}
             let asked=Date.now
@@ -282,21 +363,6 @@ struct PartnerMapView: View {
         let item = MKMapItem(location: location, address: nil)
         item.name = appState.partner?.displayName ?? "Schatzi"
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
-    }
-
-    private func mapAction(_ title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Group {
-                    if title == "Aktualisieren" && refreshing {ProgressView().tint(tint)}
-                    else {Image(systemName:symbol).font(.title3).foregroundStyle(tint).rotationEffect(.degrees(title == "Aktualisieren" ? refreshTurn:0))}
-                }
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: 62)
-            .background(tint.opacity(0.10),in:RoundedRectangle(cornerRadius:18,style:.continuous))
-        }
-        .buttonStyle(.lovePress)
     }
 }
 
@@ -410,4 +476,44 @@ private struct GeofenceListView: View {
             }
         }
     }
+}
+
+enum PanelLevel: CaseIterable { case low, middle, high
+    func height(_ room: CGFloat) -> CGFloat { switch self { case .low: 138; case .middle: max(300, room * 0.47); case .high: room - 8 } }
+}
+/// The card over the map. It follows the finger and rests at three heights; only fully open does its content scroll.
+struct MapPanel<Head: View, Content: View>: View {
+    @Binding var level: PanelLevel
+    let room: CGFloat
+    @ViewBuilder let head: () -> Head
+    @ViewBuilder let content: () -> Content
+    @State private var pull: CGFloat = 0
+    @State private var atTop = true
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        let height = max(120, min(room - 8, level.height(room) - pull))
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                Capsule().fill(.tertiary).frame(width: 38, height: 5).padding(.top, 7)
+                head()
+            }.padding(.horizontal, 18).padding(.bottom, 12).contentShape(Rectangle()).gesture(drag)
+                .accessibilityAction(named: "Vergrößern") { move(1) }.accessibilityAction(named: "Verkleinern") { move(-1) }
+            ScrollView { content().padding(.horizontal, 16).padding(.bottom, 60) }
+                .scrollIndicators(.hidden).scrollDisabled(level != .high)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= 1 } action: { _, value in atTop = value }
+                .simultaneousGesture(drag, isEnabled: level != .high || atTop)
+        }
+        .frame(height: height, alignment: .top).frame(maxWidth: 620).clipShape(UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous)).background { UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous).fill(.regularMaterial).ignoresSafeArea(edges: .bottom).shadow(color: .black.opacity(0.18), radius: 16, y: -2) }
+    }
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in if level != .high || value.translation.height > 0 { pull = value.translation.height } }
+            .onEnded { value in
+                let goal = level.height(room) - value.predictedEndTranslation.height
+                let next = PanelLevel.allCases.min { abs($0.height(room) - goal) < abs($1.height(room) - goal) } ?? .middle
+                if next != level { Haptics.selection() }
+                withAnimation(calm ? nil : .spring(duration: 0.42, bounce: 0.14)) { level = level == .high && value.translation.height <= 0 ? .high : next; pull = 0 }
+            }
+    }
+    private func move(_ step: Int) { let all = PanelLevel.allCases, index = (all.firstIndex(of: level) ?? 1) + step; if all.indices.contains(index) { withAnimation { level = all[index] } } }
 }

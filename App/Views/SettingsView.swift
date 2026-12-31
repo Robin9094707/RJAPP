@@ -48,6 +48,7 @@ struct ProfileSettingsDetailView: View {
 
             case .permissions:
             Section {NavigationLink{PhoneDiagnosisView()}label:{Label("Diagnose beider iPhones",systemImage:"stethoscope")}} footer:{Text("Zeigt, was hier und beim anderen erlaubt ist und ob RJ Love im Hintergrund läuft.")}
+            Section { SiriSetupRow() }
             Section("Berechtigungen") {
                 PermissionRow(title: "Mikrofon", status: microphone == .granted ? "Erlaubt" : microphone == .denied ? "Abgelehnt" : "Nicht gefragt", symbol: "mic.fill", tint: microphone == .granted ? .green : .orange, actionTitle: microphone == .granted ? nil : microphone == .denied ? "Einstellungen" : "Erlauben") {
                     if microphone == .denied { openSettings() }

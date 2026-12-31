@@ -48,6 +48,12 @@
 	<string>Rennst du gerade, zeigt RJ Love deinem Lieblingsmenschen auf Wunsch auch deinen Puls. Gelesen wird nur der Puls, und nur, wenn du Vitalwerte in RJ Love teilst.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>RJ Love liest nur und schreibt nichts in Health.</string>
+	<key>INIntentsSupported</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
+	<key>NSSiriUsageDescription</key>
+	<string>Mit Siri kannst du deinem Lieblingsmenschen schreiben, ohne RJ Love zu öffnen.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>An deinen Schritten merkt RJ Love, ob du die Uhr trägst oder ob sie zu Hause liegt.</string>
 	<key>NSMicrophoneUsageDescription</key>

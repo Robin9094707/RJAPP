@@ -35,6 +35,20 @@ struct SendSignalIntent: AppIntent {
     }
     enum SignalError: Error, CustomLocalizedStringResourceConvertible { case offline; var localizedStringResource: LocalizedStringResource { "Gerade keine Verbindung zu eurem Server." } }
 }
+/// The words for the chat. In "Kurzbefehle" it can get any name, for example "Schreib" plus the name of the other one: then that alone is enough for Siri.
+struct SendLoveMessageIntent: AppIntent {
+    static var title: LocalizedStringResource = "Nachricht senden"
+    static var description = IntentDescription("Schickt eine Nachricht in euren Chat, ohne RJ Love zu öffnen. Gib dem Kurzbefehl einen eigenen Namen, dann reicht dieser Name für Siri.")
+    static var openAppWhenRun = false
+    @Parameter(title: "Nachricht", requestValueDialog: "Was möchtest du schreiben?") var words: String
+    /// Set by the app when it starts; widgets never send messages.
+    @MainActor static var post: ((String) async -> Bool)?
+    @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let post = Self.post else { return .result(dialog: "Bitte RJ Love einmal öffnen, dann klappt es.") }
+        return .result(dialog: await post(text) ? "Gesendet." : "Die Nachricht wartet auf Verbindung und geht dann von selbst hinaus.")
+    }
+}
 struct DrawForPartnerIntent: AppIntent {
     static var title: LocalizedStringResource = "Etwas malen"
     static var openAppWhenRun = true
@@ -44,6 +58,7 @@ struct DrawForPartnerIntent: AppIntent {
 struct RJLoveShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent:EmergencyFartIntent(),phrases:["Notfallfurz mit \(.applicationName)"],shortTitle:"Notfallfurz",systemImageName:"cloud.fill")
+        AppShortcut(intent: SendLoveMessageIntent(), phrases: ["Nachricht an \(.applicationName)", "Schreib \(.applicationName)", "Nachricht mit \(.applicationName) senden"], shortTitle: "Nachricht senden", systemImageName: "message.fill")
         AppShortcut(intent:LogPoopIntent(),phrases:["Drop-Poop mit \(.applicationName)"],shortTitle:"Drop setzen",systemImageName:"toilet.fill")
         AppShortcut(intent:OpenMomentsIntent(),phrases:["Momente in \(.applicationName) öffnen"],shortTitle:"Unsere Momente",systemImageName:"photo.stack.fill")
         AppShortcut(intent:OpenPartnerMapIntent(),phrases:["Schatzi in \(.applicationName) finden"],shortTitle:"Partnerkarte",systemImageName:"location.fill")

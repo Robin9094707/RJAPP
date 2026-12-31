@@ -1,4 +1,13 @@
-# RJ Love – aktuelle Funktionen (App 13.6.0)
+# RJ Love – aktuelle Funktionen (App 13.7.0)
+
+## Stand 13.7.0
+- Karte im Stil von „Wo ist“: ganzer Bildschirm, Karte zum Hochziehen, Satellit, beide zusammen zeigen, laufende Fahrt mit gezeichneter Strecke.
+- Einmalige Mitteilungen beim Verlassen eines Ortes oder bei der Ankunft, für einen selbst oder den anderen. Sie verfallen nach dem ersten Mal und lassen sich vorher entfernen.
+- Gemeinsamer Bereich „Mitteilungen“: Akku (an), länger offline (aus, mit Rückfrage), Fahrten, was aussteht und was zuletzt kam.
+- Wegbegleitung mit Ankunftszeit, wenigen Zwischenmeldungen und einer Animation bei der Ankunft.
+- Animationen zu Silvester, Weihnachten, Ostern, Karneval und Halloween, ein großer Moment zu Neujahr und zum Geburtstag.
+- Mit Siri schreiben, erkennbar an „Per Siri gesendet“. Eigener Kurzbefehl „Nachricht senden“.
+- Partnerprofil und „Unsere Wege“ aufgefrischt. Alles Neue auch auf der Apple Watch.
 
 ## Stand 13.6.0
 - Fahrten: Losfahren wird nach wenigen hundert Metern erkannt, eine rote Ampel beendet nichts, Aussteigen und Weiterlaufen beendet die Fahrt am Auto. Neustarts von Server oder App setzen dieselbe Fahrt fort.

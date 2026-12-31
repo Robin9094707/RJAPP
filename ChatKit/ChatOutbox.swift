@@ -39,7 +39,7 @@ struct OutboxItem: Codable, Identifiable, Hashable, Sendable {
     var failure: String?
     /// Kept by the server until its time has come (13.3).
     var plan: ChatPlanTime?
-    /// Answered in a notification (13.6): "notification", or "wrist" for the watch.
+    /// Answered in a notification (13.6): "notification", or "wrist" for the watch. "siri": spoken to Siri (13.7).
     var reply: String?
 }
 
@@ -183,7 +183,7 @@ enum ChatOutbox {
 
     @discardableResult func add(_ payload: ChatPayload, drafts: [ChatDraft] = [], plan: ChatPlanTime? = nil) throws -> OutboxItem {
         let item = try ChatOutbox.add(payload: payload, drafts: drafts, plan: plan)
-        items.append(item); changed?(); kick()
+        items.append(item); changed?(); kick(); SiriPeople.donate()
         return item
     }
     func discard(_ id: String) { ChatOutbox.remove(id); items.removeAll { $0.id == id }; progress[id] = nil; changed?() }

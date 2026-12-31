@@ -1,3 +1,4 @@
+import Intents
 import SwiftUI
 import UserNotifications
 import WatchKit
@@ -16,8 +17,13 @@ import WatchKit
             case .active:
                 model.start(); model.markRead(); WatchReach.shared.look(); Task { await WatchPush.start(); await WatchReach.shared.prepare(); await WatchReach.shared.tell() }
                 #if DEBUG
-                let places: [String: WatchPlace] = ["chat": .chat, "partner": .partner, "farts": .farts, "record": .record, "status": .status, "surprise": .surprise, "info": .info]
+                let places: [String: WatchPlace] = ["chat": .chat, "partner": .partner, "care": .care, "farts": .farts, "record": .record, "status": .status, "surprise": .surprise, "info": .info]
                 if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-open=") }), let place = places[String(lab.dropFirst(11))], model.path.isEmpty { model.path = [place] }
+                #endif
+                #if DEBUG
+                if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--celebrate=") })?.dropFirst(12) {
+                    if lab == "new-year" { model.preview(FestivalStage.Moment.newYear(2027)) } else if lab == "arrival" { model.preview(FestivalStage.Moment.arrived(name: model.name, toMe: true)) } else if let feast = Festival(rawValue: String(lab)) { model.preview(feast) }
+                }
                 #endif
                 if WatchFartIntent.take() { model.path = [.record] }
             case .background: model.stop(); WatchMedia.tidy(); WatchReach.shared.plan()
@@ -29,7 +35,7 @@ import WatchKit
 
 final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching() {
-        WatchLink.shared.start()
+        WatchLink.shared.start(); SiriMessageHandler.post = { await WatchPush.siri($0) }
         let center = UNUserNotificationCenter.current(); center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")
         let heart = UNNotificationAction(identifier: "RJ_HEART", title: "❤️", options: [])
@@ -38,6 +44,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCe
             UNNotificationCategory(identifier: "RJ_WAKE", actions: [UNNotificationAction(identifier: "RJ_AWAKE", title: "Ich bin wach", options: [])], intentIdentifiers: [], options: [])
         ])
     }
+    func handler(for intent: INIntent) -> Any? { intent is INSendMessageIntent ? SiriMessageHandler() : nil }
     func didRegisterForRemoteNotifications(withDeviceToken token: Data) { WatchPush.token = token.map { String(format: "%02x", $0) }.joined(); Task { await WatchPush.register() } }
     func didFailToRegisterForRemoteNotificationsWithError(_ error: Error) {}
     /// Something new came while nobody looked: confirm it and freshen the watch face.
@@ -78,6 +85,7 @@ struct WatchRoot: View {
                     switch place {
                     case .chat: WatchChat()
                     case .partner: WatchPartner()
+                    case .care: WatchCare()
                     case .farts: WatchFarts()
                     case .record: WatchFartRecorder()
                     case .status: WatchStatus()
@@ -86,6 +94,8 @@ struct WatchRoot: View {
                     }
                 }
             }
+            .overlay { if let festival = model.weather, model.moment == nil { FestivalWeather(festival: festival, start: .now, seconds: 8, amount: 14).id(festival).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) } }
+            .overlay { if let moment = model.moment { FestivalStage(moment: moment.stage, small: true, faces: [AnyView(WatchFace(size: 54))]) { model.celebrated() }.ignoresSafeArea().transition(.opacity) } }
             .alert("RJ Love", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }) { Button("OK") {} } message: { Text(model.notice ?? "") }
         }
     }

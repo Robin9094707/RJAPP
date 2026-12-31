@@ -359,6 +359,7 @@ final class AppState {
         if let mine = live.mine { keep(\.myStatus, mine) }
         if let value = live.activity { keep(\.activity, value.activity); keep(\.lastOpened, value.lastOpened) }
         if let value = live.storage { keep(\.storageByUser, value) }
+        if let value = live.care { CareCenter.shared.adopt(value) }
         if live.people != nil || live.presence != nil { updateWidgetSnapshot() }
         // Whether these are new or only unknown yet: right after a full comparison nothing has to be loaded again.
         if first, lastSync.map({ Date.now.timeIntervalSince($0) < 3 }) ?? true { return }
@@ -403,7 +404,7 @@ final class AppState {
             keep(\.partners, snapshot.partners)
             if snapshot.features.avatarEnabled == true { AvatarStore.shared.adopt(me: snapshot.me, partner: snapshot.partners.first, api: api) }
             Task{await refreshNearbySearch()}
-            keep(\.activity, snapshot.activity ?? [:]); FartEars.app = self; FartEars.tell(); VoiceEars.app = self; VoiceEars.tell()
+            keep(\.activity, snapshot.activity ?? [:]); FartEars.app = self; FartEars.tell(); VoiceEars.app = self; VoiceEars.tell(); CareCenter.shared.app = self
             keep(\.myStatus, snapshot.myPresence)
             if let preferences = snapshot.preferences { applyPreferences(preferences) }
             let snapshotIDs=Set(snapshot.records.map(\.id));let deleted=Set(snapshot.deletedRecordIDs ?? [])
@@ -743,6 +744,10 @@ final class AppState {
         if updateDue {showingUpdate=true;return}
         // Asked once, and only when the server can keep the answer. iOS itself asks only after a yes here.
         if features?.surroundingsEnabled == true, !SurroundingsService.asked, partner != nil {showingInvite=true;return}
+        CelebrationStage.shared.look()
+        if CelebrationStage.shared.show != nil {return}
+        // Asked once. Whoever says later finds it in the profile.
+        if CareCenter.shared.enabled, CareCenter.shared.known, CareCenter.shared.myBirthday == nil, !defaults.bool(forKey:"rjlove.birthday-asked") {defaults.set(true,forKey:"rjlove.birthday-asked");CelebrationStage.shared.askingBirthday=true;return}
         if permissionReminderDue {defaults.set(Date.now,forKey:Self.permissionAskedKey);showingPermissionReminder=true;return}
         if health.needsExpandedAccess {showingHealthUpgrade=true;return}
         if defaults.object(forKey:"rjlove.sweet-autoplay") == nil || defaults.bool(forKey:"rjlove.sweet-autoplay") {
@@ -1015,6 +1020,7 @@ final class AppState {
     }
 
     private func updateWidgetSnapshot() {
+        if let partner { SiriPeople.know(id: partner.id, name: partner.displayName, other: partner.realName) }
         var value = WidgetSnapshot(
             partnerName: partner?.displayName ?? "Schatzi",
             partnerBattery: partner?.presence?.batteryLevel,

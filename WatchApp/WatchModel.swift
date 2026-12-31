@@ -18,14 +18,14 @@ struct WatchPage: Decodable {
     struct Activity: Decodable { let activity: [String: PartnerActivity] }
     struct Surprises: Decodable { let mine: [ChatSurprise]; let waiting: [ChatSurprise.Waiting] }
     struct Live: Decodable {
-        var people: People?, presence: PresencePayload?, mine: PresencePayload?, activity: Activity?, surprises: Surprises?, farts: String?, rest: String?
-        enum Key: String, CodingKey { case people, presence, mine, activity, surprises, farts, rest }
+        var people: People?, presence: PresencePayload?, mine: PresencePayload?, activity: Activity?, surprises: Surprises?, farts: String?, rest: String?, care: CareState?
+        enum Key: String, CodingKey { case people, presence, mine, activity, surprises, farts, rest, care }
         /// One unexpected value must never stop the messages.
         init(from decoder: Decoder) throws {
             let box = try decoder.container(keyedBy: Key.self)
             people = try? box.decodeIfPresent(People.self, forKey: .people); presence = try? box.decodeIfPresent(PresencePayload.self, forKey: .presence); mine = try? box.decodeIfPresent(PresencePayload.self, forKey: .mine)
             activity = try? box.decodeIfPresent(Activity.self, forKey: .activity); surprises = try? box.decodeIfPresent(Surprises.self, forKey: .surprises)
-            farts = try? box.decodeIfPresent(String.self, forKey: .farts); rest = try? box.decodeIfPresent(String.self, forKey: .rest)
+            farts = try? box.decodeIfPresent(String.self, forKey: .farts); rest = try? box.decodeIfPresent(String.self, forKey: .rest); care = try? box.decodeIfPresent(CareState.self, forKey: .care)
         }
     }
     let messages: [ChatMessage]
@@ -46,7 +46,9 @@ struct WatchStart: Decodable {
     }
 }
 
-enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise, info }
+enum WatchPlace: Hashable { case chat, partner, care, farts, record, status, surprise, info }
+
+struct WatchMoment: Equatable { let key: String, mark: String; var trip: String? = nil; let stage: FestivalStage.Moment }
 
 @MainActor @Observable final class WatchModel {
     static let shared = WatchModel()
@@ -62,6 +64,9 @@ enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise,
     private(set) var mine: PresencePayload?
     private(set) var features: ServerFeatures?
     private(set) var active = false
+    private(set) var care: CareState?
+    var moment: WatchMoment?
+    private(set) var weather: Festival?
     private(set) var rows: [WatchRow] = []
     private(set) var theme = ChatTheme()
     private(set) var typing: String?
@@ -190,6 +195,7 @@ enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise,
         if let value = live.presence { presence = value }
         if let value = live.mine { mine = value; WatchReach.shared.sharing = value.locationSharing == true }
         if let activity = live.activity, let id = partner?.id { active = activity.activity[id]?.recentlyActive(at: .now) == true }
+        if let value = live.care { if care != value { withAnimation(.smooth(duration: 0.35)) { care = value } }; celebrate() }
         if let surprises = live.surprises { withAnimation { waiting = surprises.waiting }; prepared = surprises.mine }
         if let mark = live.farts, mark != fartMark { let known = fartMark != nil; fartMark = mark; if known || clips.isEmpty { Task { await loadFarts() } } }
         if let mark = live.rest, mark != restMark { let known = restMark != nil; restMark = mark; if known { Task { try? await compare() } } }
@@ -234,6 +240,7 @@ enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise,
 
     private func store() {
         guard let account else { return }
+        if let partner { SiriPeople.know(id: partner.id, name: partner.displayName, other: partner.realName) }
         glance.unread = unread; glance.name = partner?.displayName ?? glance.name; glance.partnerID = partner?.id ?? glance.partnerID; glance.meID = account.userID; glance.avatar = partner?.avatar ?? glance.avatar
         glance.take(presence: presence); glance.take(last: messages.last { !$0.deleted }, me: account.userID)
         keep()
@@ -343,6 +350,39 @@ enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise,
         if done { var value = mine ?? PresencePayload(); value.statusMessage = text; mine = value; WKInterfaceDevice.current().play(.success); try? await compare() }
         return done
     }
+    // MARK: Looking after each other (13.7)
+    var theirsOnTheWay: CareState.Companion? { care?.companions.first { $0.running && $0.userID != account?.userID } }
+    var mineOnTheWay: CareState.Companion? { care?.companions.first { $0.running && $0.userID == account?.userID } }
+    @discardableResult func look(_ what: String, _ body: [String: Any]) async -> Bool {
+        let done = await act { let value = try await $0.post("/v1/care/" + what, body, as: CareState.self); withAnimation(.smooth(duration: 0.35)) { self.care = value } }
+        WKInterfaceDevice.current().play(done ? .success : .failure); return done
+    }
+    /// The great moments: the other one arrived, a new year, a birthday. Each is shown once.
+    func celebrate(_ now: Date = .now) {
+        guard moment == nil, let me = account?.userID else { return }
+        let store = UserDefaults.standard, calendar = Calendar(identifier: .gregorian), day = calendar.dateComponents([.year, .month, .day], from: now), year = day.year ?? 0
+        if let trip = care?.companions.first(where: { $0.state == "arrived" && $0.userID != me }), store.string(forKey: "rjlove.arrival-seen") != trip.id { moment = WatchMoment(key: "rjlove.arrival-seen", mark: trip.id, trip: trip.id, stage: .arrived(name: name, toMe: trip.toPartner == true)) }
+        else if day.month == 1, (day.day ?? 9) <= 3, store.string(forKey: "rjlove.new-year-seen") != "\(year)" { moment = WatchMoment(key: "rjlove.new-year-seen", mark: "\(year)", stage: .newYear(year)) }
+        else if let (who, birthday) = care?.birthdays.compactMap({ id, text in Birthday(text).map { (id, $0) } }).first(where: { $0.1.days(from: now) == 0 && store.string(forKey: "rjlove.birthday-seen-" + ($0.0 == me ? "me" : "them")) != "\(year)" }) {
+            moment = WatchMoment(key: "rjlove.birthday-seen-" + (who == me ? "me" : "them"), mark: "\(year)", stage: .birthday(name: name, own: who == me, age: birthday.age(from: now)))
+        }
+        if moment != nil { WKInterfaceDevice.current().play(.success); return }
+        guard let festival = Festival.current(now) else { return }
+        let mark = "\(year)-\(day.month ?? 0)-\(day.day ?? 0)"
+        guard store.string(forKey: "rjlove.festival-seen") != mark else { return }
+        store.set(mark, forKey: "rjlove.festival-seen"); weather = festival
+        Task { try? await Task.sleep(for: .seconds(9)); weather = nil }
+    }
+    func celebrated() {
+        guard let done = moment else { return }
+        UserDefaults.standard.set(done.mark, forKey: done.key); withAnimation(.easeOut(duration: 0.35)) { moment = nil }
+        if let trip = done.trip { Task { if let api { _ = try? await api.post("/v1/care/companion", ["action": "seen", "id": trip], as: CareState.self) } } }
+    }
+    #if DEBUG
+    func preview(_ stage: FestivalStage.Moment) { moment = WatchMoment(key: "rjlove.preview", mark: "x", stage: stage) }
+    func preview(_ festival: Festival) { weather = festival }
+    #endif
+
     func choosePlace(_ source: String) { Task { await act { try await $0.post("/v1/presence/source", ["source": source]) } } }
     func rest(until: Date?) async {
         if await act({ try await $0.post("/v1/quiet", ["until": until?.rjISO8601 ?? ""]) }) { WKInterfaceDevice.current().play(.success); try? await compare() }
@@ -358,6 +398,7 @@ enum WatchPlace: Hashable { case chat, partner, farts, record, status, surprise,
         case "fart", "farts", "fart-comments": path = [.farts]
         case "recorder": path = [.record]
         case "partner": path = [.partner]
+        case "care", "map": path = [.partner, .care]
         default: path = []
         }
     }

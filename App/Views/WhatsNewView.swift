@@ -13,6 +13,18 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "find", symbol: "location.fill", tint: LovePalette.blue, title: "Die neue Karte",
+                        detail: "Fast wie „Wo ist“: Karte über den ganzen Bildschirm, alles Wichtige zum Hochziehen. Fährt der andere Auto, siehst du die Strecke live."),
+        WhatsNewFeature(id: "place-alert", symbol: "figure.walk.departure", tint: LovePalette.coral, title: "Sag mir einmal Bescheid",
+                        detail: "Wenn der andere losgeht oder irgendwo ankommt. Die Mitteilung kommt genau einmal, und vorher kannst du sie wieder entfernen."),
+        WhatsNewFeature(id: "care", symbol: "bell.badge.fill", tint: LovePalette.pink, title: "Mitteilungen füreinander",
+                        detail: "Akku, länger offline, Fahrten: Ihr stellt gemeinsam ein, wer was erfährt. Zu finden im Profil und auf der Karte."),
+        WhatsNewFeature(id: "companion", symbol: "figure.walk.motion", tint: LovePalette.cyan, title: "Wegbegleitung",
+                        detail: "Zeig, dass du unterwegs bist und wann du ankommst. Bei der Ankunft gibt es eine kleine Überraschung."),
+        WhatsNewFeature(id: "festival", symbol: "sparkles", tint: .orange, title: "Festtage und Geburtstage",
+                        detail: "Silvester, Weihnachten, Ostern, Karneval und Halloween sehen jetzt auch so aus. Tragt eure Geburtstage ein!"),
+        WhatsNewFeature(id: "siri", symbol: "waveform", tint: LovePalette.violet, title: "Mit Siri schreiben",
+                        detail: "Unter der Nachricht steht „Per Siri gesendet“. Wie es nur mit dem Namen geht, steht in den Einstellungen unter Berechtigungen."),
         WhatsNewFeature(id: "ride", symbol: "car.fill", tint: LovePalette.blue, title: "Gute Fahrt!",
                         detail: "Losfahren, rote Ampel, Aussteigen: RJ Love merkt es jetzt viel schneller. Im Chat fährt ein kleines Auto mit, mit Dauer, Strecke und Tempo."),
         WhatsNewFeature(id: "ride-live", symbol: "road.lanes", tint: LovePalette.cyan, title: "Deine Fahrt auf dem Sperrbildschirm",
@@ -160,7 +172,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.6.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.7.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

@@ -58,6 +58,10 @@ struct ChatPayload: Codable, Hashable, Sendable {
     /// "reply" when it was answered right in the notification (13.6). The server writes it as well.
     var sentVia: String?
     var quickReply: Bool { sentVia == "reply" }
+    /// Spoken to Siri (13.7).
+    var bySiri: Bool { sentVia == "siri" }
+    /// Something stands below the message about how it was sent.
+    var hasOrigin: Bool { fromWatch || quickReply || bySiri }
     /// Media somebody cleared from the server (13.3).
     var removed: [Removed]?
     struct Removed: Codable, Hashable, Sendable { var assetID: String; var kind: ChatAttachment.Kind?; var name: String?; var at: String?; var by: String?; enum CodingKeys: String, CodingKey { case kind, name, at, by; case assetID = "asset_id" } }

@@ -22,8 +22,9 @@ struct JourneyView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                controls
                 map
+                controls
+                now
                 if let error = model.error { Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange) }
                 if model.journey?.shared == false {
                     ContentUnavailableView("Zeitachse pausiert", systemImage: "pause.circle", description: Text(model.person == app.me?.id ? "Du zeichnest deine Wege gerade nicht auf." : "\(name) zeichnet die eigenen Wege gerade nicht auf."))
@@ -34,7 +35,8 @@ struct JourneyView: View {
                 ForEach(model.days, id: \.day) { day in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(Calendar.current.isDateInToday(day.day) ? "Heute" : Calendar.current.isDateInYesterday(day.day) ? "Gestern" : day.day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                            .font(.headline).padding(.bottom, 14)
+                            .font(.title3.weight(.bold)).padding(.bottom, 12)
+                        band(day.day, day.items).padding(.bottom, 16)
                         ForEach(Array(day.items.enumerated()), id: \.element.id) { index, item in
                             row(item, first: index == 0, last: index == day.items.count - 1)
                         }
@@ -71,7 +73,6 @@ struct JourneyView: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
-            Picker("Person", selection: $model.person) { ForEach(people, id: \.id) { Text($0.name).tag($0.id) } }.pickerStyle(.segmented)
             Picker("Zeitraum", selection: $model.span) { ForEach(JourneyModel.Span.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
             HStack {
                 Button { model.step(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 36) }.accessibilityLabel("Früher")
@@ -100,10 +101,11 @@ struct JourneyView: View {
         }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
-        .frame(height: 340).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
+        .frame(height: 400).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
         .overlay(alignment: .topTrailing) {
             Button { fit() } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass").frame(width: 40, height: 40) }.glassEffect(.regular.interactive(), in: Circle()).padding(12).accessibilityLabel("Alles zeigen")
         }
+        .overlay(alignment: .bottom) { faces.padding(12) }
         .overlay(alignment: .topLeading) { if model.loading { ProgressView().padding(12).glassEffect(.regular, in: Circle()).padding(12) } }
     }
     private func marker(_ place: JourneyPlace) -> some View {
@@ -125,6 +127,53 @@ struct JourneyView: View {
         withAnimation(.smooth(duration: 0.6)) { position = .rect(rect) }
     }
 
+    /// Whose ways: the two pictures, right on the map.
+    private var faces: some View {
+        HStack(spacing: 4) {
+            ForEach(people, id: \.id) { person in
+                let chosen = model.person == person.id
+                Button { Haptics.selection(); withAnimation(.smooth(duration: 0.3)) { model.person = person.id } } label: {
+                    HStack(spacing: 8) { PartnerAvatar(name: person.name, size: 28, mine: person.id == app.me?.id); Text(person.name).font(.subheadline.weight(.semibold)).lineLimit(1) }
+                        .foregroundStyle(chosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6).background { if chosen { Capsule().fill(LovePalette.heart) } }.contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("journey-person-" + (person.id == app.me?.id ? "me" : "partner"))
+            }
+        }.padding(4).glassEffect(.regular, in: Capsule())
+    }
+    /// The way that is going on right now, above everything else.
+    @ViewBuilder private var now: some View {
+        if let trip = model.journey?.trips.last(where: \.open), trip.distance >= 150 {
+            Button { opened = trip } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: trip.symbol).font(.title2.weight(.bold)).symbolEffect(.pulse).frame(width: 52, height: 52).background(.white.opacity(0.22), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) { Text("Gerade unterwegs").font(.caption.weight(.heavy)).textCase(.uppercase).opacity(0.85); Text(trip.title).font(.title3.weight(.bold)); Text(JourneyText.distance(trip.distance) + " · " + JourneyText.duration(trip.duration)).font(.subheadline.weight(.medium)).monospacedDigit().contentTransition(.numericText()) }
+                    Spacer(minLength: 0); Image(systemName: "chevron.right").font(.subheadline.weight(.bold)).opacity(0.7)
+                }.foregroundStyle(.white).padding(16).background(LinearGradient(colors: [TripStyle.tint(trip), LovePalette.violet], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
+            }.buttonStyle(.lovePress).accessibilityElement(children: .combine)
+        }
+    }
+    /// The day from midnight to midnight as one coloured band: at a place, on the road, on foot.
+    private func band(_ day: Date, _ items: [JourneyItem]) -> some View {
+        VStack(spacing: 4) {
+            GeometryReader { area in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    ForEach(items) { item in
+                        let span = Self.share(item, day)
+                        Rectangle().fill(Self.tint(item)).frame(width: max(2, area.size.width * (span.upperBound - span.lowerBound))).offset(x: area.size.width * span.lowerBound)
+                    }
+                }.clipShape(Capsule())
+            }.frame(height: 10)
+            HStack { ForEach([0, 6, 12, 18, 24], id: \.self) { hour in Text("\(hour)"); if hour < 24 { Spacer() } } }.font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary).monospacedDigit()
+        }.accessibilityHidden(true)
+    }
+    private static func share(_ item: JourneyItem, _ day: Date) -> ClosedRange<Double> {
+        let (from, to): (Date, Date)
+        switch item { case .visit(let visit): (from, to) = (visit.arrived, visit.departed); case .trip(let trip): (from, to) = (trip.started, trip.ended) }
+        let a = min(1, max(0, from.timeIntervalSince(day) / 86_400)), b = min(1, max(0, to.timeIntervalSince(day) / 86_400))
+        return a...max(a, b)
+    }
+    private static func tint(_ item: JourneyItem) -> Color { if case .trip(let trip) = item { return TripStyle.tint(trip) }; return LovePalette.pink.opacity(0.45) }
+
     @ViewBuilder private var summary: some View {
         if let journey = model.journey, !journey.trips.isEmpty {
             HStack(spacing: 10) {
@@ -136,8 +185,8 @@ struct JourneyView: View {
     }
     private func stat(_ title: String, _ value: String, _ symbol: String, _ tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(tint).font(.subheadline.weight(.semibold))
-            Text(value).font(.system(.headline, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
+            Image(systemName: symbol).foregroundStyle(.white).font(.footnote.weight(.bold)).frame(width: 30, height: 30).background(tint.gradient, in: Circle())
+            Text(value).font(.system(.title3, design: .rounded, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
             Text(title).font(.caption2).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(13).background(LoveSurface.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityElement(children: .combine)
     }

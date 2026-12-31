@@ -172,7 +172,7 @@ struct MessengerView: View {
         }
     }
     private var newest: some View {
-        Button { Task { await store.showNewest(); withAnimation(.spring(duration: 0.4)) { position.scrollTo(edge: .bottom) } } } label: { Image(systemName: "chevron.down").font(.headline).frame(width: 42, height: 42).contentShape(Circle()) }
+        Button { Task { await store.showNewest(); toEnd() } } label: { Image(systemName: "chevron.down").font(.headline).frame(width: 42, height: 42).contentShape(Circle()) }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
             .overlay(alignment: .top) { if store.arrivals > 0 { Text("\(store.arrivals)").font(.caption2.weight(.bold)).foregroundStyle(store.theme.ink).padding(.horizontal, 7).padding(.vertical, 2).background(store.theme.tint, in: Capsule()).offset(y: -9).accessibilityHidden(true) } }
             .padding(14).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Zu den neuesten Nachrichten").accessibilityIdentifier("chat-newest")
@@ -281,7 +281,7 @@ struct MessengerView: View {
     private func follow() {
         guard settled else { return }
         // At the bottom the list grows upwards by itself; a second scroll would only fight with it.
-        if !atBottom, store.rows.last?.message?.ownerID == store.me { withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) } }
+        if !atBottom, store.rows.last?.message?.ownerID == store.me { toEnd() }
         if atBottom || store.rows.last?.message?.ownerID == store.me { store.seenNewest() }
         Task { await store.readThrough() }
     }
@@ -306,6 +306,18 @@ struct MessengerView: View {
     }
     /// Keyboard, menu and a new message can change the height in the same moment; the list then sometimes stops too high.
     /// Whatever hole is left once everything stands still closes softly.
+    /// To the newest message. From far away the list only guesses the heights in between and would stop beside its end,
+    /// so it goes near the end at once and glides over the last piece, which it has really measured.
+    private func toEnd() {
+        let rows = store.rows, far = seen.gap < -2500 && rows.count > 24
+        if far { quietly { position.scrollTo(id: rows[rows.count - 12].id, anchor: .top) } }
+        Task {
+            if far { try? await Task.sleep(for: .milliseconds(60)) }
+            withAnimation(.smooth(duration: 0.35)) { position.scrollTo(edge: .bottom) }
+            try? await Task.sleep(for: .milliseconds(450))
+            if !seen.touched { seen.atEnd = true; settleEnd(); closeGap() }
+        }
+    }
     /// A picture is first measured too small, so the list stops short of its end. Whoever was at the end gets there, gently;
     /// only an own finger or a jump to another message leaves the end.
     private func settleEnd() {

@@ -57,10 +57,11 @@
 	<key>NSMotionUsageDescription</key>
 	<string>An deinen Schritten merkt RJ Love, ob du die Uhr trägst oder ob sie zu Hause liegt.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RJ Love nimmt auf, solange du sprichst: für Sprachnachrichten im Chat und für den Notfallfurz.</string>
+	<string>RJ Love nimmt auf, solange du sprichst: für Anrufe, Sprachnachrichten im Chat und für den Notfallfurz.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>voip</string>
 		<string>remote-notification</string>
 	</array>
 	<key>WKApplication</key>

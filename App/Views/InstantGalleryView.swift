@@ -28,7 +28,7 @@ struct InstantGalleryView:View {
                 VStack(alignment:.leading,spacing:5) {Text(selectedDay.formatted(.dateTime.weekday(.wide))).font(.caption.bold()).foregroundStyle(LovePalette.pink);Text(selectedDay.formatted(date:.long,time:.omitted)).font(.title2.bold())}
                 Spacer();Text("\(dayPhotos.count) Fotos").font(.caption.bold()).foregroundStyle(.secondary)
             }
-            NavigationLink{SharedJournalView(initialDay:selectedDay)}label:{Label("Diesen Tag gemeinsam ansehen",systemImage:"sparkles.rectangle.stack.fill").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
+            NavigationLink{SharedJournalView(initialDay:selectedDay)}label:{Label("Diesen Tag gemeinsam ansehen",systemImage:"sparkles.rectangle.stack.fill").frame(maxWidth:.infinity)}.buttonStyle(.glass)
             if dayPhotos.isEmpty {ContentUnavailableView("Platz für euer echtes Leben",systemImage:"camera.on.rectangle",description:Text("An diesem Tag gibt es noch kein BeReal. Auch die leisen Tage gehören zu euch."))}
             ForEach(dayPhotos){photo in photoCard(photo)}
             if !requests.isEmpty {DisclosureGroup("Offene Fotowünsche · \(requests.count)") {ForEach(requests){request in
@@ -47,7 +47,7 @@ struct InstantGalleryView:View {
             LoveEyebrow(text:"Echte Augenblicke. Unser kleines Leben.")
             HStack{Text("Ein Tag. Ein Blick.\nGanz viel wir.").font(.system(size:33,weight: .bold, design: .rounded));Spacer(minLength:0);Image(systemName:"camera.on.rectangle.fill").font(.system(size:46)).foregroundStyle(LovePalette.pink.gradient)}
             Text("Blättert durch eure Tage und findet das Lächeln dazwischen. Ein Fotowunsch öffnet beim Gegenüber die sichtbare Kamera, wenn die App geöffnet und die Funktion erlaubt ist.").font(.subheadline).foregroundStyle(.secondary)
-            Button(sendingRequest ? "Wird gewünscht …":"Ein Foto wünschen",systemImage:"camera.badge.ellipsis"){creating=true}.disabled(sendingRequest || app.sendingPhotoRequest || app.outgoingPhotoRequest != nil || app.recallingPhotoRequest).buttonStyle(.borderedProminent).controlSize(.large)
+            Button(sendingRequest ? "Wird gewünscht …":"Ein Foto wünschen",systemImage:"camera.badge.ellipsis"){creating=true}.disabled(sendingRequest || app.sendingPhotoRequest || app.outgoingPhotoRequest != nil || app.recallingPhotoRequest).buttonStyle(.glassProminent).controlSize(.large)
             if let line=InstantClock.shared.line {Label(line,systemImage:"stopwatch").font(.caption).foregroundStyle(.secondary)}
             if sent,app.outgoingPhotoRequest != nil {Label("Fotowunsch gesendet",systemImage:"checkmark.circle.fill").foregroundStyle(.green).accessibilityIdentifier("photo-request-sent")}
         }.loveCard()
@@ -60,8 +60,8 @@ struct InstantGalleryView:View {
             Text("Ein Wunsch nach dem anderen. Sobald das Foto da ist, du zurückrufst oder der Wunsch nach 12 Stunden abläuft, kannst du einen neuen senden.").font(.subheadline).foregroundStyle(.secondary)
             if let expiry=request.createdAt.rjDate?.addingTimeInterval(12*3600) {Label("Läuft "+expiry.formatted(.relative(presentation:.named))+" ab",systemImage:"hourglass").font(.caption).foregroundStyle(.secondary)}
             HStack(spacing:10){
-                Button(app.nudgingPhotoRequest ? "Erinnert …":"Sanft erinnern",systemImage:"bell.badge"){Task{if await app.nudgePhotoRequest(request){nudged=true}}}.buttonStyle(.borderedProminent).tint(LovePalette.violet).disabled(app.nudgingPhotoRequest || nudged)
-                Button(app.recallingPhotoRequest ? "Wird zurückgerufen …":"Zurückrufen",systemImage:"arrow.uturn.backward"){recalling=request}.buttonStyle(.bordered).disabled(app.recallingPhotoRequest).accessibilityIdentifier("photo-request-recall")
+                Button(app.nudgingPhotoRequest ? "Erinnert …":"Sanft erinnern",systemImage:"bell.badge"){Task{if await app.nudgePhotoRequest(request){nudged=true}}}.buttonStyle(.glassProminent).tint(LovePalette.violet).disabled(app.nudgingPhotoRequest || nudged)
+                Button(app.recallingPhotoRequest ? "Wird zurückgerufen …":"Zurückrufen",systemImage:"arrow.uturn.backward"){recalling=request}.buttonStyle(.glass).disabled(app.recallingPhotoRequest).accessibilityIdentifier("photo-request-recall")
             }
             if nudged {Label("Erinnerung gesendet. Dein Lieblingsmensch bekommt eine Mitteilung.",systemImage:"checkmark.circle.fill").font(.caption).foregroundStyle(.green)}
         }.loveCard().accessibilityIdentifier("outgoing-photo-request")

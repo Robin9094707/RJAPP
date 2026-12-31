@@ -149,7 +149,7 @@ struct ProfileSettingsDetailView: View {
                     .lineLimit(1)
                 LabeledContent("Benutzer", value: appState.me?.displayName ?? appState.profile?.username ?? "–")
                 LabeledContent("Transport") {
-                    Label(appState.isUsingHTTPS ? "HTTPS" : "HTTP", systemImage: appState.isUsingHTTPS ? "lock.fill" : "exclamationmark.lock.open.fill")
+                    HStack(spacing: 5) { Image(systemName: appState.isUsingHTTPS ? "lock.fill" : "lock.open.fill").font(.footnote); Text(appState.isUsingHTTPS ? "HTTPS" : "HTTP") }
                         .foregroundStyle(appState.isUsingHTTPS ? .green : .orange)
                 }
                 LabeledContent("Status", value: appState.connectionMessage)
@@ -277,7 +277,7 @@ private struct PermissionRow: View {
             Spacer()
             if let actionTitle {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                     .controlSize(.small)
             }
         }

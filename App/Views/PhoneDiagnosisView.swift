@@ -12,7 +12,7 @@ private struct PhoneCheckRow: View {
                 Text(check.detail).font(.caption).foregroundStyle(.secondary)
                 if let fix = check.fix {
                     Button(fix == .settings ? "In den Einstellungen ändern" : "Jetzt einschalten") { working = true; Task { await PhoneFix.run(fix, app: app); working = false } }
-                        .font(.caption.weight(.semibold)).buttonStyle(.bordered).tint(LovePalette.pink).disabled(working).padding(.top, 4)
+                        .font(.caption.weight(.semibold)).buttonStyle(.glass).tint(LovePalette.pink).disabled(working).padding(.top, 4)
                 }
             }
             Spacer(minLength: 0)
@@ -86,7 +86,7 @@ private struct PushPathCard: View {
                     Button("Auf RJ Love umstellen") { switching = true; Task {
                         var settings = push.settings; settings.provider = "apns"
                         do { app.push = try await app.api.saveExternalPush(settings) } catch { result = (false, error.localizedDescription) }
-                        switching = false } }.buttonStyle(.bordered).tint(LovePalette.pink).disabled(switching)
+                        switching = false } }.buttonStyle(.glass).tint(LovePalette.pink).disabled(switching)
                 }
                 if let apple = push.apple { step(apple.ok, apple.ok ? "Server erreicht Apple" : "Server und Apple", apple.text) }
                 ForEach(push.issues.filter { $0 != push.apple?.text }, id: \.self) { step(false, "Noch nicht bereit", $0) }
@@ -96,7 +96,7 @@ private struct PushPathCard: View {
             if let result { step(result.good, result.good ? "Angekommen" : "Nicht angekommen", result.text) }
             Button { Task { await test() } } label: {
                 HStack { if testing { ProgressView() }; Text(testing ? "Warte auf die Mitteilung …" : "Mitteilung testen") }.frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).tint(LovePalette.pink).disabled(testing).accessibilityIdentifier("push-path-test")
+            }.buttonStyle(.glassProminent).tint(LovePalette.pink).disabled(testing).accessibilityIdentifier("push-path-test")
         }.loveCard()
     }
     private func step(_ good: Bool, _ title: String, _ detail: String) -> some View {

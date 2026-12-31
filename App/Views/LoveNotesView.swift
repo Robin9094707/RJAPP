@@ -152,8 +152,8 @@ struct LoveNoteEditor: View {
                         Button { paper = index; photo = nil; picked = nil } label: { RoundedRectangle(cornerRadius: 9).fill(Color(uiColor: Self.papers[index])).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(photo == nil && paper == index ? LovePalette.pink : .primary.opacity(0.18), lineWidth: photo == nil && paper == index ? 3 : 1) }.frame(width: 34, height: 34) }.buttonStyle(.plain).accessibilityLabel("Papier \(Self.papersNames[index])")
                     }
                     Spacer(minLength: 0)
-                    PhotosPicker(selection: $picked, matching: .images) { Image(systemName: "photo") }.buttonStyle(.bordered).accessibilityLabel("Foto wählen")
-                    Button { canvas.undoManager?.undo() } label: { Image(systemName: "arrow.uturn.backward") }.buttonStyle(.bordered).accessibilityLabel("Rückgängig")
+                    PhotosPicker(selection: $picked, matching: .images) { Image(systemName: "photo") }.buttonStyle(.glass).accessibilityLabel("Foto wählen")
+                    Button { canvas.undoManager?.undo() } label: { Image(systemName: "arrow.uturn.backward") }.buttonStyle(.glass).accessibilityLabel("Rückgängig")
                 }
                 TextField("Ein paar Worte dazu", text: $caption).padding(12).background(LoveSurface.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).onChange(of: caption) { _, value in if value.count > 140 { caption = String(value.prefix(140)) } }
                 if let error = service.error { Text(error).font(.footnote).foregroundStyle(.orange) }

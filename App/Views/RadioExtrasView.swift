@@ -143,7 +143,7 @@ struct RadioPauseView: View {
                 }
                 Section {
                     TextField("Deine Worte dazu", text: $message, axis: .vertical).lineLimit(1...3).onChange(of: message) { _, value in if value.count > 120 { message = String(value.prefix(120)) } }
-                    ScrollView(.horizontal) { HStack { ForEach(ideas, id: \.self) { idea in Button(idea) { message = idea; Haptics.selection() }.buttonStyle(.bordered).font(.footnote) } } }.scrollIndicators(.hidden)
+                    ScrollView(.horizontal) { HStack { ForEach(ideas, id: \.self) { idea in Button(idea) { message = idea; Haptics.selection() }.buttonStyle(.glass).font(.footnote) } } }.scrollIndicators(.hidden)
                 } header: { Text("Was \(name) liest") }
                 Section { Toggle("Auch Mitteilungen von RJ Love stumm", isOn: $quiet) } footer: { Text("Während der Pause spricht niemand live aus deinem iPhone. Funksprüche warten im Verlauf. Wichtige Nachrichten kommen weiter an, wenn du das in den Mitteilungen erlaubst.") }
                 Section { Button { save(minutes) } label: { Text(running == nil ? "Funkpause beginnen" : "Funkpause ändern").frame(maxWidth: .infinity) }.disabled(saving) }

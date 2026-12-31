@@ -159,7 +159,7 @@ struct PlansPage: View {
             picture(item.payload, item.id)
             VStack(alignment: .leading, spacing: 3) { Text(item.payload.summary).lineLimit(2); Text(item.failure ?? item.plan?.words ?? "").font(.footnote).foregroundStyle(item.failure == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)) }
             Spacer(minLength: 0)
-            if item.failure != nil { Button("Erneut") { ChatSender.shared.retry(item.id) }.buttonStyle(.bordered) } else { ProgressView(value: ChatSender.shared.progress[item.id] ?? 0).progressViewStyle(.circular) }
+            if item.failure != nil { Button("Erneut") { ChatSender.shared.retry(item.id) }.buttonStyle(.glass) } else { ProgressView(value: ChatSender.shared.progress[item.id] ?? 0).progressViewStyle(.circular) }
         }.swipeActions { Button("Löschen", systemImage: "trash", role: .destructive) { ChatSender.shared.discard(item.id) } }
     }
     private func row(_ plan: ChatPlan) -> some View {

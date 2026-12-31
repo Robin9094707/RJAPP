@@ -191,14 +191,27 @@ struct ChatTranscriptButton: View {
             let list = ChatTranscripts.shared, busy = list.busy.contains(message.id), open = words && !list.closed.contains(message.id)
             Button { if words { withAnimation(.smooth(duration: 0.3)) { list.toggle(message.id) } } else { list.convert(message) } } label: {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(ink.opacity(open ? 0.26 : 0.15))
+                    Circle().fill(ink.opacity(open ? 0.26 : 0.15))
                     if busy { ProgressView().controlSize(.small).tint(ink) }
                     else if words { Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0)) }
-                    else { HStack(spacing: 1) { Image(systemName: "arrow.right").font(.system(size: 8, weight: .heavy)); Text("A").font(.system(size: 15, weight: .bold, design: .rounded)) } }
-                }.frame(width: 32, height: 30).contentShape(Rectangle().inset(by: -7))
+                    else { Image(systemName: "text.bubble").font(.system(size: 14, weight: .semibold)) }
+                }.frame(width: 32, height: 32).contentShape(Rectangle().inset(by: -7))
             }.buttonStyle(.plain).disabled(busy)
                 .accessibilityLabel(words ? (open ? "Text zuklappen" : "Text aufklappen") : busy ? "Wird umgewandelt" : "In Text umwandeln, " + (local ? "auf diesem iPhone" : "über OpenAI")).accessibilityIdentifier("chat-transcribe")
         }
+    }
+}
+
+/// Lines of light where the words will stand in a moment.
+struct ChatWritingLines: View {
+    let ink: Color
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: calm)) { time in
+            let t = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+            VStack(alignment: .leading, spacing: 7) { ForEach([1.0, 0.86, 0.55], id: \.self) { share in Capsule().frame(height: 9).containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in min(width, 210) * share } } }
+                .foregroundStyle(LinearGradient(colors: [ink.opacity(0.14), ink.opacity(0.42), ink.opacity(0.14)], startPoint: UnitPoint(x: t * 2 - 1, y: 0.4), endPoint: UnitPoint(x: t * 2, y: 0.6)))
+        }.accessibilityLabel("Wird in Text umgewandelt")
     }
 }
 
@@ -210,13 +223,14 @@ struct ChatTranscript: View {
     var body: some View {
         if let words = message.payload.transcript, !words.isEmpty, !ChatTranscripts.shared.closed.contains(message.id) {
             VStack(alignment: .leading, spacing: 4) {
-                Rectangle().fill(ink.opacity(0.18)).frame(height: 0.7).padding(.top, 7)
-                Text(words).font(.subheadline).foregroundStyle(ink.opacity(0.94)).lineLimit(whole ? nil : 8).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                Text("„" + words + "“").font(.subheadline).padding(.top, 6).foregroundStyle(ink.opacity(0.94)).lineLimit(whole ? nil : 8).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle()).onTapGesture { withAnimation(.smooth(duration: 0.25)) { whole.toggle() } }.accessibilityLabel("Text der Sprachnachricht: " + words)
                 if let source = message.payload.transcriptSource {
                     Label(source == "device" ? "Auf dem iPhone umgewandelt" : "Mit OpenAI umgewandelt", systemImage: source == "device" ? "iphone" : "cloud").font(.system(size: 10, weight: .medium)).foregroundStyle(ink.opacity(0.6)).labelStyle(.titleAndIcon)
                 }
             }.frame(maxWidth: 244).transition(.opacity.combined(with: .offset(y: -8)))
+        } else if ChatTranscripts.shared.busy.contains(message.id) {
+            ChatWritingLines(ink: ink).padding(.top, 8).frame(maxWidth: 244).transition(.opacity)
         }
     }
 }

@@ -18,6 +18,8 @@ import WatchKit
                 model.start(); model.markRead(); WatchReach.shared.look(); Task { await WatchPush.start(); await WatchReach.shared.prepare(); await WatchReach.shared.tell() }
                 #if DEBUG
                 let places: [String: WatchPlace] = ["chat": .chat, "partner": .partner, "care": .care, "farts": .farts, "record": .record, "status": .status, "surprise": .surprise, "info": .info]
+                if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--call=") }) { WatchCall.shared.pretend(String(lab.dropFirst(7))) }
+                if ProcessInfo.processInfo.arguments.contains("--lab-call") { Task { try? await Task.sleep(for: .seconds(4)); WatchCall.shared.call(force: true) } }
                 if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-open=") }), let place = places[String(lab.dropFirst(11))], model.path.isEmpty { model.path = [place] }
                 #endif
                 #if DEBUG
@@ -35,7 +37,7 @@ import WatchKit
 
 final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching() {
-        WatchLink.shared.start(); SiriMessageHandler.post = { await WatchPush.siri($0) }
+        WatchLink.shared.start(); WatchCall.shared.begin(); SiriMessageHandler.post = { await WatchPush.siri($0) }
         let center = UNUserNotificationCenter.current(); center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")
         let heart = UNNotificationAction(identifier: "RJ_HEART", title: "❤️", options: [])
@@ -96,6 +98,9 @@ struct WatchRoot: View {
             }
             .overlay { if let festival = model.weather, model.moment == nil { FestivalWeather(festival: festival, start: .now, seconds: 8, amount: 14).id(festival).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) } }
             .overlay { if let moment = model.moment { FestivalStage(moment: moment.stage, small: true, faces: [AnyView(WatchFace(size: 54))]) { model.celebrated() }.ignoresSafeArea().transition(.opacity) } }
+            .overlay { if WatchCall.shared.phase != .idle { WatchCallScreen().transition(.opacity) } }.animation(.smooth(duration: 0.3), value: WatchCall.shared.phase == .idle)
+            .toolbarVisibility(WatchCall.shared.phase == .idle ? .automatic : .hidden, for: .navigationBar)
+            .confirmationDialog(WatchCall.shared.quiet ?? "", isPresented: Binding { WatchCall.shared.quiet != nil } set: { if !$0 { WatchCall.shared.quiet = nil } }, titleVisibility: .visible) { Button("Trotzdem anrufen") { WatchCall.shared.call(force: true) } }
             .alert("RJ Love", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }) { Button("OK") {} } message: { Text(model.notice ?? "") }
         }
     }

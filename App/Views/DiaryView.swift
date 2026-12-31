@@ -36,7 +36,7 @@ struct DiaryView: View {
                 if privateHidden {
                     Button { Task { privateUnlocked = await DiaryLock.unlock() } } label: {
                         Label("Private Seiten mit Face ID zeigen", systemImage: "lock.fill").frame(maxWidth: .infinity)
-                    }.buttonStyle(.bordered).tint(LovePalette.violet)
+                    }.buttonStyle(.glass).tint(LovePalette.violet)
                 }
                 Text("Gemeinsame Seiten und „Für uns“ liegen auf eurem eigenen Server. Private Seiten bleiben nur auf diesem iPhone.")
                     .font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -149,7 +149,7 @@ struct DiaryView: View {
             DatePicker("Tag", selection: $day, in: ...Date.now, displayedComponents: .date).labelsHidden()
             Spacer(minLength: 0)
             Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 40) }.disabled(cal.isDateInToday(day)).accessibilityLabel("Nächster Tag")
-        }.buttonStyle(.bordered)
+        }.buttonStyle(.glass)
 
         let together = pages.filter { $0.visibility == .together }
         let mine = pages.filter { $0.visibility == .privateOnly || ($0.visibility == .shared && $0.ownerID == app.me?.id) }
@@ -159,8 +159,8 @@ struct DiaryView: View {
             if together.isEmpty {
                 Text("Eine Seite, die ihr beide weiterschreiben könnt.").font(.subheadline).foregroundStyle(.secondary)
                 AdaptiveLoveRow {
-                    Button("Gemeinsam beginnen", systemImage: "pencil") { write(.together) }.buttonStyle(.borderedProminent).tint(LovePalette.pink)
-                    if ai.signedIn { Button("Mit KI aus eurem Tag", systemImage: "wand.and.sparkles") { editing = DiaryEditorRoute(day: dayKey, visibility: .together, autoCompose: true) }.buttonStyle(.bordered) }
+                    Button("Gemeinsam beginnen", systemImage: "pencil") { write(.together) }.buttonStyle(.glassProminent).tint(LovePalette.pink)
+                    if ai.signedIn { Button("Mit KI aus eurem Tag", systemImage: "wand.and.sparkles") { editing = DiaryEditorRoute(day: dayKey, visibility: .together, autoCompose: true) }.buttonStyle(.glass) }
                 }
             }
             ForEach(together) { page in pageCard(page) }
@@ -169,8 +169,8 @@ struct DiaryView: View {
             if mine.isEmpty {
                 Text(cal.isDateInToday(day) ? "Wie war dein Tag? Ein Satz genügt." : "Für diesen Tag hast du nichts geschrieben.").font(.subheadline).foregroundStyle(.secondary)
                 AdaptiveLoveRow {
-                    Button("Schreiben", systemImage: "pencil") { write(.shared) }.buttonStyle(.borderedProminent).tint(LovePalette.violet)
-                    Button("Privat schreiben", systemImage: "lock.fill") { write(.privateOnly) }.buttonStyle(.bordered)
+                    Button("Schreiben", systemImage: "pencil") { write(.shared) }.buttonStyle(.glassProminent).tint(LovePalette.violet)
+                    Button("Privat schreiben", systemImage: "lock.fill") { write(.privateOnly) }.buttonStyle(.glass)
                 }
             }
             ForEach(mine) { page in pageCard(page) }
@@ -193,7 +193,7 @@ struct DiaryView: View {
         }.loveCard()
         NavigationLink { SharedJournalView(initialDay: day) } label: {
             Label("Momente & Aktivität dieses Tages", systemImage: "sparkles.rectangle.stack").frame(maxWidth: .infinity)
-        }.buttonStyle(.bordered)
+        }.buttonStyle(.glass)
     }
 
     private func templateChip(_ title: String, _ symbol: String, _ tint: Color) -> some View {
@@ -328,7 +328,7 @@ struct DiaryReaderView: View {
                         } else {
                             Button { Task { reflecting = true; reflection = try? await DiaryAI.reflection(text: page.text, app: app); reflecting = false } } label: {
                                 HStack { if reflecting { ProgressView().controlSize(.small) }; Label("Spiegeln lassen", systemImage: "sparkles") }.frame(maxWidth: .infinity)
-                            }.buttonStyle(.bordered).tint(LovePalette.violet).disabled(reflecting)
+                            }.buttonStyle(.glass).tint(LovePalette.violet).disabled(reflecting)
                         }
                     }
                     if !page.notes.isEmpty {
@@ -388,7 +388,7 @@ struct DiaryPromptCard: View {
                 }
             }
             Text(prompt ?? fallback).font(.system(.title3, design: .serif)).fixedSize(horizontal: false, vertical: true)
-            Button("Darauf antworten", systemImage: "pencil") { write(prompt ?? fallback) }.buttonStyle(.bordered).tint(LovePalette.violet)
+            Button("Darauf antworten", systemImage: "pencil") { write(prompt ?? fallback) }.buttonStyle(.glass).tint(LovePalette.violet)
         }.loveCard()
     }
     private func personal() async {
@@ -437,7 +437,7 @@ struct DiaryReviewPanel: View {
                 if ai.signedIn {
                     Button { Task { await generate() } } label: {
                         HStack { if busy { ProgressView().tint(.white) }; Label(busy ? "Euer Rückblick entsteht …" : "Rückblick schreiben", systemImage: "wand.and.sparkles").frame(maxWidth: .infinity) }
-                    }.buttonStyle(.borderedProminent).tint(LovePalette.violet).controlSize(.large).disabled(busy || selection.isEmpty)
+                    }.buttonStyle(.glassProminent).tint(LovePalette.violet).controlSize(.large).disabled(busy || selection.isEmpty)
                 } else { AISignInPrompt() }
             }.loveCard()
             if let error { Text(error).font(.footnote).foregroundStyle(.orange) }
@@ -447,8 +447,8 @@ struct DiaryReviewPanel: View {
                     Text(AIChatBubble.rendered(text)).font(.system(.body, design: .serif)).lineSpacing(5).textSelection(.enabled)
                     if !busy {
                         AdaptiveLoveRow {
-                            Button(saved ? "Gespeichert ✓" : "Als gemeinsame Seite speichern", systemImage: "book.pages") { Task { await save() } }.buttonStyle(.bordered).disabled(saved)
-                            Button("Kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }.buttonStyle(.bordered)
+                            Button(saved ? "Gespeichert ✓" : "Als gemeinsame Seite speichern", systemImage: "book.pages") { Task { await save() } }.buttonStyle(.glass).disabled(saved)
+                            Button("Kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }.buttonStyle(.glass)
                         }
                     }
                 }.loveCard()
@@ -574,7 +574,7 @@ struct DiaryInsightsPanel: View {
             }
             Button(action: ask) {
                 Label("Frag dein Tagebuch", systemImage: "bubble.left.and.text.bubble.right.fill").frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).tint(LovePalette.violet).controlSize(.large).disabled(!AICompanion.shared.signedIn)
+            }.buttonStyle(.glassProminent).tint(LovePalette.violet).controlSize(.large).disabled(!AICompanion.shared.signedIn)
             Text("Die KI sieht deine Seiten nur, wenn du fragst. Private Seiten kennt nur deine eigene KI.").font(.caption2).foregroundStyle(.secondary)
         }
     }

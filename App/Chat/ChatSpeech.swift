@@ -33,7 +33,7 @@ struct SpeechSettingsView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "waveform.badge.mic").font(.system(size: 40)).foregroundStyle(LovePalette.pink)
                     Text("Aus Stimme wird Text").font(.title2.bold())
-                    Text("Tippe im Chat auf das kleine A neben einer Sprachnachricht, dann steht ihr Text darunter. Diktieren könnt ihr auch.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text("Tippe im Chat auf die Sprechblase neben einer Sprachnachricht, dann steht ihr Text darunter. Diktieren könnt ihr auch.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity).padding(.vertical, 8)
             }
             Section { Toggle("Ganz leicht tippen beim Aufnehmen", isOn: $haptic).tint(.green).accessibilityIdentifier("voice-haptic") } header: { Text("Mikrofon-Knopf") } footer: { Text("Du spürst sofort, dass die Aufnahme beginnt. Unabhängig vom Schalter „Vibration“.") }
@@ -48,7 +48,7 @@ struct SpeechSettingsView: View {
                     if status?.ownKey == true { Button("Schlüssel entfernen", role: .destructive) { removing = true }.disabled(busy) }
                 } header: { Text("OpenAI") } footer: { Text("Der Schlüssel liegt nur auf eurem Server. Keine App bekommt ihn zurück. Du erstellst ihn auf platform.openai.com unter „API keys“; OpenAI rechnet die Nutzung über dieses Konto ab.") }
                 if status?.ready == true {
-                    Section { Toggle("Neue Sprachnachrichten automatisch", isOn: Binding(get: { status?.automatic ?? false }, set: { status?.automatic = $0; save(["automatic": $0]) })).disabled(busy) } footer: { Text("Gilt für euch beide und läuft über OpenAI. Aus: Umgewandelt wird erst, wenn jemand auf das kleine A neben der Aufnahme tippt.") }
+                    Section { Toggle("Neue Sprachnachrichten automatisch", isOn: Binding(get: { status?.automatic ?? false }, set: { status?.automatic = $0; save(["automatic": $0]) })).disabled(busy) } footer: { Text("Gilt für euch beide und läuft über OpenAI. Aus: Umgewandelt wird erst, wenn jemand auf die Sprechblase neben der Aufnahme tippt.") }
                 }
                 Section { Text("Nur über OpenAI schickt euer Server die Aufnahme weiter. Mit „Auf diesem iPhone“ oder ohne Schlüssel verlässt keine Aufnahme euren Server. Das Diktieren im Textfeld nutzt denselben Weg, den du oben gewählt hast.").font(.footnote).foregroundStyle(.secondary) }
             }

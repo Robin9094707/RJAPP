@@ -12,6 +12,7 @@ struct RJLoveApp: App {
                 .environment(appState)
                 .tint(LovePalette.pink)
                 .buttonBorderShape(.capsule)
+                .toggleStyle(LoveSwitchStyle())
                 .onOpenURL { url in
                     if url.scheme?.lowercased() == "rjlove" {
                         appState.handleDeepLink(url)

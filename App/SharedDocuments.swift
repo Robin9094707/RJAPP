@@ -256,7 +256,7 @@ struct DocumentsView:View {
             Button {Task {await open(file)}} label:{DocumentThumbnail(file:file,api:app.api).frame(height:130)}.buttonStyle(.lovePress).disabled(busy).accessibilityLabel("Vorschau für "+file.filename)
             Text(file.filename).font(.subheadline.bold()).lineLimit(2).frame(height:40,alignment:.topLeading)
             HStack {Text(ByteCountFormatter.string(fromByteCount:file.sizeBytes,countStyle:.file)).font(.caption).foregroundStyle(.secondary);Spacer(minLength:0);fileMenu(file)}
-        }.padding(12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:20))
+        }.padding(12).glassEffect(.regular,in:RoundedRectangle(cornerRadius:26,style:.continuous))
     }
     private func folderPath(_ id:String?)->String {
         var parts:[String]=[];var current=id;var visited=Set<String>()

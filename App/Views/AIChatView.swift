@@ -162,8 +162,7 @@ struct AIChatView: View {
             TextField(sending ? "Antwort entsteht …" : "Frag deinen KI-Begleiter …", text: $draft, axis: .vertical)
                 .lineLimit(1...6).focused($focused)
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(LoveSurface.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(LoveSurface.hairline, lineWidth: 0.5) }
+                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .submitLabel(.send)
                 .accessibilityIdentifier("ai-chat-input")
             Button {
@@ -176,7 +175,7 @@ struct AIChatView: View {
             .disabled(!sending && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel(sending ? "Antwort stoppen" : "Senden")
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous)).padding(.horizontal, 8).padding(.bottom, 4)
+        .padding(.horizontal, 14).padding(.vertical, 6)
     }
 
     private var optionsMenu: some View {
@@ -280,7 +279,7 @@ struct AIChatBubble: View {
                         if let onSend { Button("An \(partnerName) senden", systemImage: "paperplane") { onSend() } }
                     }
                 }
-                if let onRetry { Button("Erneut versuchen", systemImage: "arrow.clockwise", action: onRetry).font(.caption).buttonStyle(.bordered) }
+                if let onRetry { Button("Erneut versuchen", systemImage: "arrow.clockwise", action: onRetry).font(.caption).buttonStyle(.glass) }
                 if let sources = message.sources, !sources.isEmpty, !streaming { AISourceList(sources: sources).padding(.horizontal, 6) }
                 if !streaming, !mine, message.failed != true, let model = message.model {
                     Text(model + " · " + message.date.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.tertiary)
@@ -350,7 +349,7 @@ struct AISignInPrompt: View {
                 }
             }
             NavigationLink { ChatGPTAccountView() } label: { Label("Mit ChatGPT verbinden", systemImage: "person.badge.key.fill").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).tint(LovePalette.violet)
+                .buttonStyle(.glassProminent).tint(LovePalette.violet)
         }.loveCard()
     }
 }

@@ -139,10 +139,20 @@ struct WatchBubble: View {
             if let quote = model.quote(message) {
                 HStack(spacing: 5) { Capsule().fill(theme.tint).frame(width: 2.5); Text(quote.deleted ? "Gelöscht" : quote.payload.summary).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
+            if let guarded = message.payload.guarded { shielded(guarded) } else {
             ForEach(message.payload.items) { item in attachment(item) }
             if let place = message.payload.place { Button { choose(message) } label: { bubble(Label(place.name ?? "Standort", systemImage: "mappin.circle.fill").font(.body)) }.buttonStyle(.plain) }
             if !message.payload.words.isEmpty || (message.payload.items.isEmpty && message.payload.place == nil) { words }
+            }
         }
+    }
+    /// Protected pictures never come to the watch: it has no camera that could look who is watching.
+    private func shielded(_ guarded: ChatGuarded) -> some View {
+        let gone = message.guardState?.goneAt != nil
+        return Button { choose(message) } label: { bubble(HStack(spacing: 7) {
+            Image(systemName: gone ? "checkmark.shield" : "lock.shield.fill").font(.title3)
+            VStack(alignment: .leading, spacing: 1) { Text(guarded.title.replacingOccurrences(of: "🔒 ", with: "")).font(.footnote.weight(.semibold)); Text(gone ? "Angesehen und gelöscht" : mine ? "Geschützt gesendet" : "Nur am iPhone ansehen").font(.caption2).opacity(0.75) }.multilineTextAlignment(.leading)
+        }) }.buttonStyle(.plain)
     }
     private var words: some View {
         let hidden = message.payload.effect == "ink" && !mine && !revealed
@@ -263,7 +273,8 @@ struct WatchEventLine: View {
     @Environment(WatchModel.self) private var model
     var body: some View {
         let mine = event.ownerID == model.account?.userID
-        if event.kind == "fart", let clip = event.details.clip { WatchFartCard(clip: model.clips.first { $0.id == clip.id } ?? clip, mine: mine).padding(mine ? .leading : .trailing, 14).padding(.vertical, 4) }
+        if event.kind == "call" { WatchCallCard(event: event, mine: mine, name: model.name) }
+        else if event.kind == "fart", let clip = event.details.clip { WatchFartCard(clip: model.clips.first { $0.id == clip.id } ?? clip, mine: mine).padding(mine ? .leading : .trailing, 14).padding(.vertical, 4) }
         else {
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
@@ -282,10 +293,14 @@ struct WatchTyping: View {
     var body: some View {
         HStack(spacing: 6) {
             if let symbol { Image(systemName: symbol).font(.caption).foregroundStyle(.secondary) }
+            if kind == "dictate" { Text("diktiert").font(.caption).foregroundStyle(.secondary) }
             TimelineView(.animation(minimumInterval: 1 / 20, paused: calm)) { line in
                 HStack(spacing: 4) { ForEach(0..<3, id: \.self) { index in Circle().fill(.white.opacity(calm ? 0.6 : 0.35 + 0.5 * max(0, sin(line.date.timeIntervalSinceReferenceDate * 5 - Double(index) * 0.8)))).frame(width: 7, height: 7) } }
             }
-        }.padding(.horizontal, 12).padding(.vertical, 10).background(.white.opacity(0.17), in: WatchBubbleShape(mine: false, tail: true)).frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(kind == "audio" ? "Nimmt eine Sprachnachricht auf" : "Schreibt")
+        }.padding(.horizontal, 12).padding(.vertical, 10).background(.white.opacity(0.17), in: WatchBubbleShape(mine: false, tail: true)).frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(Self.words(kind))
     }
-    private var symbol: String? { switch kind { case "audio", "send_audio": "mic.fill"; case "send_photo": "photo"; case "send_video": "video.fill"; case "send_pdf", "send_file": "doc.fill"; default: nil } }
+    static func words(_ kind: String?) -> String {
+        switch kind { case "audio": "nimmt Sprachnachricht auf"; case "dictate": "diktiert einen Text"; case "send_photo": "sendet ein Foto"; case "send_video": "sendet ein Video"; case "send_audio": "sendet eine Sprachnachricht"; case "send_pdf", "send_file": "sendet eine Datei"; default: "schreibt" }
+    }
+    private var symbol: String? { switch kind { case "audio", "send_audio": "mic.fill"; case "dictate": "text.bubble.fill"; case "send_photo": "photo"; case "send_video": "video.fill"; case "send_pdf", "send_file": "doc.fill"; default: nil } }
 }

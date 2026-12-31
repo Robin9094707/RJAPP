@@ -118,8 +118,8 @@ struct CompanionView: View {
                 badge(partnerWrote ? "\(app.partner?.displayName ?? "Partner") hat geschrieben" : "\(app.partner?.displayName ?? "Partner") noch nicht", partnerWrote)
             }
             AdaptiveLoveRow {
-                Button("Heute schreiben", systemImage: "pencil") { writing = DiaryEditorRoute(day: today, visibility: .shared) }.buttonStyle(.borderedProminent).tint(LovePalette.violet)
-                if ai.signedIn { Button("KI schreibt mit", systemImage: "wand.and.sparkles") { writing = DiaryEditorRoute(day: today, visibility: .shared, autoCompose: true) }.buttonStyle(.bordered) }
+                Button("Heute schreiben", systemImage: "pencil") { writing = DiaryEditorRoute(day: today, visibility: .shared) }.buttonStyle(.glassProminent).tint(LovePalette.violet)
+                if ai.signedIn { Button("KI schreibt mit", systemImage: "wand.and.sparkles") { writing = DiaryEditorRoute(day: today, visibility: .shared, autoCompose: true) }.buttonStyle(.glass) }
             }
         }.loveCard()
     }

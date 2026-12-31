@@ -116,20 +116,19 @@ struct GroupChatView: View {
                             Button { Task { await chat.askAI(action: action, webSearch: webSearch) } } label: {
                                 Label(action.title, systemImage: action.symbol).font(.caption.weight(.semibold))
                                     .padding(.horizontal, 11).padding(.vertical, 7)
-                                    .background(LovePalette.pink.opacity(0.1), in: Capsule())
+                                    .glassEffect(.regular.interactive(), in: Capsule())
                             }.buttonStyle(.lovePress).foregroundStyle(LovePalette.pink).disabled(!ai.signedIn || chat.aiWorking)
                         }
                     }.padding(.horizontal, 14)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     Button { Task { await transcriber.start(record: true) } } label: {
-                        Image(systemName: "mic.fill").font(.headline).frame(width: 40, height: 40).background(LoveSurface.card, in: Circle())
+                        Image(systemName: "mic.fill").font(.headline).frame(width: 42, height: 42).glassEffect(.regular.interactive(), in: Circle())
                     }.buttonStyle(.lovePress).accessibilityLabel("Sprachnachricht aufnehmen")
                     TextField("Nachricht · @KI fragt ChatGPT", text: $draft, axis: .vertical)
                         .lineLimit(1...5).focused($focused)
                         .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(LoveSurface.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(LoveSurface.hairline, lineWidth: 0.5) }
+                        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 21, style: .continuous))
                     if ai.signedIn {
                         Button {
                             let text = draft.trimmingCharacters(in: .whitespacesAndNewlines); draft = ""
@@ -151,7 +150,8 @@ struct GroupChatView: View {
             }
             if let error = transcriber.error { Text(error).font(.caption).foregroundStyle(.orange).padding(.horizontal, 14) }
         }
-        .padding(.vertical, 10).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous)).padding(.horizontal, 8).padding(.bottom, 4)
+        .padding(.vertical, transcriber.isRunning ? 12 : 6)
+        .background { if transcriber.isRunning { Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous)).padding(.horizontal, 8) } }.padding(.bottom, 4)
     }
 
     private var recordingPanel: some View {
@@ -166,14 +166,14 @@ struct GroupChatView: View {
                 .font(.subheadline).foregroundStyle(transcriber.transcript.isEmpty ? .secondary : .primary)
                 .frame(maxWidth: .infinity, alignment: .leading).lineLimit(5)
             HStack {
-                Button(role: .destructive) { transcriber.cancel() } label: { Label("Verwerfen", systemImage: "trash") }.buttonStyle(.bordered)
+                Button(role: .destructive) { transcriber.cancel() } label: { Label("Verwerfen", systemImage: "trash") }.buttonStyle(.glass)
                 Spacer()
                 Button {
                     Task {
                         let result = await transcriber.stop()
                         if result.seconds >= 0.8 { await chat.sendVoice(result) }
                     }
-                } label: { Label("Senden", systemImage: "paperplane.fill") }.buttonStyle(.borderedProminent).tint(LovePalette.pink)
+                } label: { Label("Senden", systemImage: "paperplane.fill") }.buttonStyle(.glassProminent).tint(LovePalette.pink)
             }
         }.padding(14).loveCard().padding(.horizontal, 14)
     }

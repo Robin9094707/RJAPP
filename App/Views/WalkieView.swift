@@ -85,7 +85,7 @@ struct WalkieView: View {
         VStack(spacing: 10) {
             Text("Live sprechen, auch wenn das iPhone gesperrt ist. iOS zeigt dabei eine Funk-Anzeige.").font(.footnote).foregroundStyle(style.ink.opacity(0.9)).multilineTextAlignment(.center)
             Button { Task { await radio.setEnabled(true) } } label: { Text("Live-Funk einschalten").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("radio-enable")
+                .buttonStyle(.glassProminent).controlSize(.large).accessibilityIdentifier("radio-enable")
         }.frame(maxHeight: .infinity)
     }
     private var displayState: String {

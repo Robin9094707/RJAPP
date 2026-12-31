@@ -139,11 +139,11 @@ struct DiaryEditorView: View {
                         HStack(spacing: 10) {
                             Button { Task { await toggleDictation() } } label: {
                                 Label(transcriber.isRunning ? "Fertig" : "Sprechen", systemImage: transcriber.isRunning ? "stop.circle.fill" : "mic.fill").font(.caption.weight(.semibold))
-                            }.buttonStyle(.bordered).tint(transcriber.isRunning ? .red : LovePalette.pink).disabled(working != nil)
+                            }.buttonStyle(.glass).tint(transcriber.isRunning ? .red : LovePalette.pink).disabled(working != nil)
                             if ai.signedIn {
                                 Button { Task { await loadQuestions(force: true) } } label: {
                                     HStack(spacing: 4) { if askingQuestions { ProgressView().controlSize(.mini) }; Label("Frag mich", systemImage: "questionmark.bubble") }.font(.caption.weight(.semibold))
-                                }.buttonStyle(.bordered).tint(LovePalette.violet).disabled(askingQuestions || working != nil)
+                                }.buttonStyle(.glass).tint(LovePalette.violet).disabled(askingQuestions || working != nil)
                             }
                             Spacer()
                             Text("\(text.split { $0.isWhitespace || $0.isNewline }.count) Wörter").font(.caption2).foregroundStyle(.secondary)
@@ -251,7 +251,7 @@ struct DiaryEditorView: View {
                 Text(suggestion.tags.isEmpty ? "Vorschlag aus deinem Text" : "Themen: " + suggestion.tags.map { "#" + $0 }.joined(separator: " ")).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Übernehmen") { applySuggestion() }.buttonStyle(.borderedProminent).tint(LovePalette.violet).font(.caption.bold())
+            Button("Übernehmen") { applySuggestion() }.buttonStyle(.glassProminent).tint(LovePalette.violet).font(.caption.bold())
         }.padding(12).background(LovePalette.violet.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
@@ -416,7 +416,7 @@ struct DiaryEditorView: View {
                     HStack(spacing: 8) {
                         ForEach(DiaryTool.allCases) { tool in
                             Button { Task { await run(tool) } } label: { Label(tool.title, systemImage: tool.symbol).font(.subheadline) }
-                                .buttonStyle(.bordered).tint(LovePalette.violet)
+                                .buttonStyle(.glass).tint(LovePalette.violet)
                                 .disabled(working != nil || (tool != .compose && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                         }
                     }
@@ -426,7 +426,7 @@ struct DiaryEditorView: View {
         } else {
             NavigationLink { ChatGPTAccountView() } label: {
                 Label("KI-Schreibhilfe mit ChatGPT einschalten", systemImage: "wand.and.sparkles").frame(maxWidth: .infinity)
-            }.buttonStyle(.bordered).tint(LovePalette.violet)
+            }.buttonStyle(.glass).tint(LovePalette.violet)
         }
     }
 

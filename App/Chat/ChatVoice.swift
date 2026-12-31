@@ -139,6 +139,7 @@ struct ChatVoiceBar: View {
             switch model.phase {
             case .holding: dot.padding(.leading, 16); time(voice.duration); Spacer(minLength: 0); slide; Spacer(minLength: 58)
             case .locked: dot.padding(.leading, 16); time(voice.duration); live
+                if model.dictating { Label("Diktat", systemImage: "text.bubble.fill").font(.caption.weight(.semibold)).foregroundStyle(theme.tint).fixedSize().padding(.leading, 2) }
                 if !model.dictating { Button { model.listen() } label: { Image(systemName: "stop.circle.fill").font(.system(size: 26)).foregroundStyle(.red).frame(width: 36, height: 42) }.buttonStyle(.plain).accessibilityLabel("Aufnahme beenden und anhören") }
                 arrow
             case .review:

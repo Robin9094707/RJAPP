@@ -500,6 +500,11 @@ extension View {
     func lovePage() -> some View { scrollContentBackground(.hidden).background(LoveBackground().ignoresSafeArea()) }
 }
 
+/// Switches are green like in Messages and Settings, on every page. Set once at the top of the app.
+struct LoveSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View { Toggle(configuration).toggleStyle(.switch).tint(.green) }
+}
+
 extension Binding {
     /// A binding to one element by its id. `ForEach($list)` keeps a place in the list instead: a switch that is
     /// drawn once more after its element was removed or loaded anew then reads past the end and the app crashes.

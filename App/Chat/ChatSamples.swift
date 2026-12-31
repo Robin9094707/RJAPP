@@ -47,6 +47,7 @@ import UIKit
         var grid = ChatPayload(); grid.attachments = [picture("g1", 600, 600, .image, .systemTeal, .systemIndigo, "leaf.fill"), picture("g2", 600, 600, .video, .systemPurple, .systemPink, "moon.fill"), picture("g3", 600, 600, .image, .systemYellow, .systemOrange, "sun.max.fill"), picture("g4", 600, 600, .live, .systemMint, .systemBlue, "sparkles"), picture("g5", 600, 600, .image, .systemRed, .systemPurple, "star.fill")]
         add("c8", true, 100, grid, [ChatReaction(userID: "partner", emoji: "❤️")])
         var voice = ChatPayload(); voice.attachments = [ChatAttachment(assetID: "v1", kind: .audio, name: "Sprachnachricht.m4a", mime: "audio/mp4", duration: 23, waveform: (0..<48).map { abs(sin(Double($0) * 0.55)) * (0.4 + 0.6 * abs(cos(Double($0) * 0.17))) })]
+        voice.transcript = "Hey, ich bin gleich da. Soll ich noch Brötchen mitbringen? Ich freu mich auf dich!"; voice.transcriptSource = "device"
         add("c9", false, 98, voice)
         var file = ChatPayload(); file.attachments = [ChatAttachment(assetID: "f1", kind: .file, name: "Reiseplan Sommer.pdf", mime: "application/pdf", size: 842_000)]
         add("c10", true, 60, file)

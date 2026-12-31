@@ -12,6 +12,7 @@ struct WatchHome: View {
                 if let trip = model.theirsOnTheWay { Button { model.path = [.partner, .care] } label: { WatchCompanionCard(trip: trip).padding(.vertical, 4) } }
                 HStack(spacing: 8) { heart; recorder }
                 chat
+                if model.features?.callsEnabled == true { Button { WatchCall.shared.call() } label: { WatchTile(title: "Anrufen", detail: "Mit \(model.name) sprechen", symbol: "phone.fill", tint: .green) }.accessibilityIdentifier("call") }
                 NavigationLink(value: WatchPlace.farts) { WatchTile(title: "Fürze", detail: fresh > 0 ? "\(fresh) noch nicht gehört" : "Anhören und bewerten", symbol: "wind", tint: LovePalette.violet) }
                 NavigationLink(value: WatchPlace.status) { WatchTile(title: "Mein Status", detail: mine, symbol: "quote.bubble.fill", tint: LovePalette.cyan) }
                 if model.features?.surprisesEnabled == true { NavigationLink(value: WatchPlace.surprise) { WatchTile(title: "Überraschung", detail: "Für \(model.name) vorbereiten", symbol: "gift.fill", tint: LovePalette.coral) } }
@@ -76,7 +77,7 @@ struct WatchHome: View {
                 Image(systemName: "message.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 32, height: 32).background(model.theme.gradient, in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) { Text("Chat").font(.body.weight(.semibold)); Spacer(minLength: 0); if let date = model.glance.lastDate { Text(date, format: Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.day().month(.twoDigits)).font(.caption2).foregroundStyle(.secondary) } }
-                    Text(model.typing != nil ? "schreibt …" : (model.glance.lastMine ? "Du: " : "") + (model.glance.lastMessage ?? "Schreib das Erste")).font(.caption).foregroundStyle(model.unread > 0 ? .primary : .secondary).lineLimit(2).multilineTextAlignment(.leading).privacySensitive()
+                    Text(model.typing != nil ? WatchTyping.words(model.typing) + " …" : (model.glance.lastMine ? "Du: " : "") + (model.glance.lastMessage ?? "Schreib das Erste")).font(.caption).foregroundStyle(model.unread > 0 ? .primary : .secondary).lineLimit(2).multilineTextAlignment(.leading).privacySensitive()
                 }
                 if model.unread > 0 { Text("\(model.unread)").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(LovePalette.pink, in: Capsule()) }
             }.padding(.vertical, 2)

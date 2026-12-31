@@ -187,6 +187,7 @@ targets:
         buildPhase: resources
       - path: WatchShared
       - path: CallShared
+      - path: App/ObjC
       - path: ChatKit/ChatModels.swift
       - path: ChatKit/ChatTransport.swift
       - path: ChatKit/SiriMessages.swift
@@ -209,6 +210,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: de.rj.love.watchkitapp
         PRODUCT_NAME: RJLoveWatch
         INFOPLIST_FILE: WatchApp/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: App/ObjC/RJLove-Bridging-Header.h
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: WatchApp/RJLoveWatch.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

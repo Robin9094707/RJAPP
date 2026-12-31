@@ -66,9 +66,9 @@ struct UpdateRequiredView: View {
                     Label("Eure Aufnahmen und Anmeldungen bleiben erhalten. Währenddessen werden keine inkompatiblen Änderungen gesendet.", systemImage: "lock.shield.fill").font(.footnote).foregroundStyle(.secondary)
                     if !serverUpdate {
                         Link(destination: URL(string: "itms-beta://")!) { Label("TestFlight öffnen", systemImage: "arrow.down.app.fill").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .buttonStyle(.glassProminent).controlSize(.large)
                         Button("IPA abrufen & mit Feather aktualisieren",systemImage:"arrow.down.app.fill"){showingUpdater=true}
-                            .buttonStyle(.bordered).controlSize(.large).frame(maxWidth: .infinity)
+                            .buttonStyle(.glass).controlSize(.large).frame(maxWidth: .infinity)
                     }
                     Button {
                         checking = true
@@ -79,7 +79,7 @@ struct UpdateRequiredView: View {
                         }
                     } label: {
                         HStack { if checking { ProgressView().controlSize(.small) }; Text(checking ? "Prüfe …" : "Nach dem Update erneut prüfen") }.frame(maxWidth: .infinity)
-                    }.buttonStyle(.bordered).disabled(checking)
+                    }.buttonStyle(.glass).disabled(checking)
                     if let error { Text(error).font(.footnote).foregroundStyle(.orange) }
                 }.loveCard().padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
             }

@@ -26,7 +26,7 @@ struct YouTubeWebBrowser: View {
                         }.disabled(page.videoID == nil)
                     }
                 }
-                .safeAreaInset(edge: .bottom) { if let error = page.error { Text(error).font(.caption).padding(10).background(.regularMaterial) } }
+                .safeAreaInset(edge: .bottom) { if let error = page.error { Text(error).font(.caption).padding(.horizontal,16).padding(.vertical,11).glassEffect(.regular,in: Capsule()).padding(10) } }
         }.onDisappear { Task { await NativeYouTubeService.shared.refreshCookies() } }
     }
 }

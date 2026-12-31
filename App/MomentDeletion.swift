@@ -30,7 +30,7 @@ private struct MomentDeletionPrompt: ViewModifier {
                 Button("OK",role: .cancel) { deletion.error = nil }
             } message: { Text(deletion.error ?? "Bitte erneut versuchen.") }
             .overlay(alignment: .top) {
-                if deletion.busy { ProgressView("Moment wird gelöscht …").padding(14).background(.regularMaterial,in: Capsule()).padding() }
+                if deletion.busy { ProgressView("Moment wird gelöscht …").padding(14).glassEffect(.regular,in: Capsule()).padding() }
             }
             .interactiveDismissDisabled(deletion.busy)
     }

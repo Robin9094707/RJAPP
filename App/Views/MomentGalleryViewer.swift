@@ -70,7 +70,7 @@ struct MomentGalleryViewer:View {
     var body:some View {
         NavigationStack {
             TabView(selection:$selection){ForEach(records){record in MomentGalleryPage(record:record,active:selection==record.id).tag(record.id)}}.tabViewStyle(.page(indexDisplayMode:.never)).background(.black)
-            .safeAreaInset(edge:.bottom){if let current{VStack(spacing:6){Text(current.payload.caption ?? "Unser Moment").font(.subheadline).lineLimit(2);HStack{Text(current.ownerID==app.me?.id ? "Von dir":"Von "+(app.partner?.displayName ?? "Schatzi"));if let date=JournalDates.date(current){Text(date.formatted(date:.abbreviated,time:.shortened))}}.font(.caption).foregroundStyle(.secondary);if exporting{ProgressView("Original wird für dich vorbereitet …")};if let message{Text(message).font(.caption)}}.padding(14).frame(maxWidth:.infinity).background(.regularMaterial)}}
+            .safeAreaInset(edge:.bottom){if let current{VStack(spacing:6){Text(current.payload.caption ?? "Unser Moment").font(.subheadline).lineLimit(2);HStack{Text(current.ownerID==app.me?.id ? "Von dir":"Von "+(app.partner?.displayName ?? "Schatzi"));if let date=JournalDates.date(current){Text(date.formatted(date:.abbreviated,time:.shortened))}}.font(.caption).foregroundStyle(.secondary);if exporting{ProgressView("Original wird für dich vorbereitet …")};if let message{Text(message).font(.caption)}}.padding(.horizontal,20).padding(.vertical,13).glassEffect(.regular,in:RoundedRectangle(cornerRadius:26,style:.continuous)).padding(.horizontal,18).padding(.bottom,6)}}
             .navigationTitle("\((records.firstIndex{$0.id==selection} ?? 0)+1) von \(records.count)").navigationBarTitleDisplayMode(.inline)
             .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("Fertig"){dismiss()}}
@@ -149,7 +149,7 @@ private struct MomentGalleryPage:View {
             else if let image,active{MomentZoomImage(image:image)}
             else{MomentPreview(record:record).aspectRatio(contentMode:.fit)}
             if loading{ProgressView().tint(.white).padding(20).background(.black.opacity(0.35),in:Circle())}
-            if let error{VStack(spacing:14){Text(error).foregroundStyle(.white);Button("Erneut laden"){retry += 1}.buttonStyle(.borderedProminent)}.padding(24).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:20))}
+            if let error{VStack(spacing:14){Text(error).foregroundStyle(.white);Button("Erneut laden"){retry += 1}.buttonStyle(.glassProminent)}.padding(24).background(.black.opacity(0.7),in:RoundedRectangle(cornerRadius:20))}
         }.task(id:"\(active)-\(retry)-\(record.updatedAt)"){await load()}.onDisappear{clear()}
         .onChange(of:scenePhase){_,phase in if phase == .background{player?.pause()}else if phase == .active,let player,active{do{try MomentVideoAudio.shared.activate(player,owner:audioOwner)}catch{self.error=error.localizedDescription}}}
     }

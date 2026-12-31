@@ -11,6 +11,7 @@ struct WatchPartner: View {
                 Text(state).font(.footnote.weight(.medium)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
                 if let words = model.presence?.ownWords { Text(words).font(.body).multilineTextAlignment(.center).padding(.horizontal, 10).privacySensitive() }
                 if let watch = model.presence?.watch, watch.apart == true { Label(watch.words, systemImage: watch.symbol).font(.caption2.weight(.semibold)).foregroundStyle(watch.alone ? LovePalette.cyan : .secondary) }
+                if model.features?.callsEnabled == true { Button { WatchCall.shared.call() } label: { Label("Anrufen", systemImage: "phone.fill").font(.body.weight(.semibold)).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(.green) }
                 map
                 if model.features?.careEnabled == true { WatchCareCard() }
                 source

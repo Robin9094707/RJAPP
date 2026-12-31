@@ -37,13 +37,15 @@ struct FartCommentsView:View {
             .safeAreaInset(edge:.bottom) {
                 VStack(alignment:.leading,spacing:8) {
                     if let error {Text(error).font(.caption).foregroundStyle(.orange);Button("Erneut laden"){Task{await load(reset:true)}}.font(.caption)}
-                    HStack(alignment:.bottom,spacing:12) {
-                        TextField("Ein paar Worte zur Duftpost …",text:$text,axis:.vertical).focused($commentFocused).lineLimit(1...5).textFieldStyle(.roundedBorder)
-                        Button{commentFocused=false}label:{Image(systemName:"keyboard.chevron.compact.down")}.accessibilityLabel("Tastatur schließen").disabled(!commentFocused)
-                        Button {Task{await send()}} label: {if sending {ProgressView()}else{Image(systemName:"arrow.up.circle.fill").font(.title)}}.accessibilityLabel("Kommentar senden").disabled(sending || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || text.count>1000)
-                    }
-                    Text("\(text.count) / 1000 · Nur für euch zwei").font(.caption2).foregroundStyle(.secondary)
-                }.padding(16).background(.regularMaterial)
+                    HStack(alignment:.bottom,spacing:6) {
+                        TextField("Ein paar Worte zur Duftpost …",text:$text,axis:.vertical).focused($commentFocused).lineLimit(1...5).padding(.leading,16).padding(.vertical,11)
+                        if commentFocused {Button{commentFocused=false}label:{Image(systemName:"keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width:34,height:42)}.buttonStyle(.plain).accessibilityLabel("Tastatur schließen")}
+                        if !text.isEmpty || sending {
+                            Button {Task{await send()}} label: {Group{if sending {ProgressView().tint(.white)}else{Image(systemName:"arrow.up").font(.system(size:16,weight:.bold)).foregroundStyle(.white)}}.frame(width:32,height:32).background(LovePalette.pink.gradient,in:Circle()).padding(5)}.buttonStyle(.plain).accessibilityLabel("Kommentar senden").disabled(sending || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || text.count>1000).transition(.scale.combined(with:.opacity))
+                        }
+                    }.glassEffect(.regular.interactive(),in:RoundedRectangle(cornerRadius:22,style:.continuous)).animation(.spring(duration:0.28,bounce:0.3),value:text.isEmpty)
+                    if text.count>800 {Text("\(text.count) / 1000").font(.caption2.monospacedDigit()).foregroundStyle(.secondary).padding(.leading,16)}
+                }.padding(.horizontal,14).padding(.vertical,8)
             }
             .navigationTitle("Kommentare").navigationBarTitleDisplayMode(.inline)
             .toolbar{ToolbarItem(placement:.confirmationAction){Button("Fertig"){dismiss()}}}

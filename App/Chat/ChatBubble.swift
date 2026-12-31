@@ -590,7 +590,7 @@ struct TypingBubble: View {
     let kind: String
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.resting) private var resting
-    private var symbol: String? { switch kind { case "audio": "mic.fill"; case "dictate": "character.cursor.ibeam"; case "send_photo": "photo.fill"; case "send_video": "video.fill"; case "send_pdf", "send_file": "doc.fill"; case "send_audio": "waveform"; default: nil } }
+    private var symbol: String? { switch kind { case "audio": "mic.fill"; case "dictate": "text.bubble.fill"; case "send_photo": "photo.fill"; case "send_video": "video.fill"; case "send_pdf", "send_file": "doc.fill"; case "send_audio": "waveform"; default: nil } }
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: calm || resting)) { line in
             let t = line.date.timeIntervalSinceReferenceDate

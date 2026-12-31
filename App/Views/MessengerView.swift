@@ -301,6 +301,8 @@ struct MessengerView: View {
         case "guard-drafts": if let one = ChatMedia.shared.peek("p1")?.jpegData(compressionQuality: 0.9) { model.drafts = [ChatDrafts.picture(one, type: .jpeg)].compactMap { $0 }; model.guarding = "once" }
         case "guard": var payload = ChatPayload(); payload.guarded = ChatGuarded(mode: "once", kind: "image"); GuardCenter.shared.open = ChatMessage(id: "guard", ownerID: "partner", date: .now, payload: payload)
         case "dictate": store.pretendTyping("dictate")
+        case "words": position.scrollTo(id: "c9", anchor: .center)
+        case "writing": model.dictating = true
         case "record": focused = true; try? await Task.sleep(for: .seconds(1.2)); NotificationCenter.default.post(name: .init("rj-perf-mic"), object: "press")
         case "details": app.open(.partner)
         case "pinned": showPinned(true)

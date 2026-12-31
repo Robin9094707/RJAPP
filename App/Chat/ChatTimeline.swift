@@ -67,7 +67,7 @@ struct ChatMediaTimeline: View {
     private func chip(_ title: String, _ symbol: String) -> some View { Label(title, systemImage: symbol).font(.subheadline.weight(.medium)).lineLimit(1).foregroundStyle(Color.primary).padding(.horizontal, 13).padding(.vertical, 9).background(LoveSurface.card, in: Capsule()) }
     private func header(_ group: Group_) -> some View {
         HStack(alignment: .firstTextBaseline) { Text(group.title).font(.headline); Spacer(); Text("\(group.items.count)").font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(.secondary) }
-            .padding(.horizontal, 12).padding(.vertical, 8).background(.regularMaterial, in: Capsule()).padding(.top, 8).padding(.bottom, 4).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 12).padding(.vertical, 8).glassEffect(.regular, in: Capsule()).padding(.top, 8).padding(.bottom, 4).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
     private func tile(_ item: ChatViewerItem) -> some View {
         Button { viewing = item } label: {

@@ -332,7 +332,7 @@ struct CompanionCard: View {
                     Spacer(minLength: 4)
                     if trip.running, let arrival = trip.arrival { Text("Ankunft ca. " + arrival.formatted(date: .omitted, time: .shortened)).monospacedDigit().fixedSize() }
                 }.font(brief ? .caption2.weight(.medium) : .subheadline).foregroundStyle(.secondary)
-                if !brief, mine, trip.running { Button("Wegbegleitung beenden", role: .destructive) { ending = true }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered) }
+                if !brief, mine, trip.running { Button("Wegbegleitung beenden", role: .destructive) { ending = true }.font(.subheadline.weight(.semibold)).buttonStyle(.glass) }
             }
         }
         .animation(.smooth(duration: 0.6), value: trip)

@@ -368,8 +368,8 @@ struct FartRecorderView: View {
                     .frame(width: 140, height: 140)
                 }.buttonStyle(.lovePress).accessibilityLabel("Aufnahme stoppen")
             } else if studio.mode == .review {
-                Button { studio.playDraft() } label: { Label(studio.playingID == studio.draft?.id ? "Stoppen" : "Anhören", systemImage: studio.playingID == studio.draft?.id ? "stop.fill" : "play.fill") }.buttonStyle(.bordered).controlSize(.large)
-                Button("Neu aufnehmen", systemImage: "arrow.counterclockwise") { guard let ownerID = appState.me?.id else { return }; failedUpload = false; starting = true; Task { await studio.start(ownerID: ownerID); starting = false } }.disabled(starting).buttonStyle(.bordered).controlSize(.large)
+                Button { studio.playDraft() } label: { Label(studio.playingID == studio.draft?.id ? "Stoppen" : "Anhören", systemImage: studio.playingID == studio.draft?.id ? "stop.fill" : "play.fill") }.buttonStyle(.glass).controlSize(.large)
+                Button("Neu aufnehmen", systemImage: "arrow.counterclockwise") { guard let ownerID = appState.me?.id else { return }; failedUpload = false; starting = true; Task { await studio.start(ownerID: ownerID); starting = false } }.disabled(starting).buttonStyle(.glass).controlSize(.large)
             } else {
                 Button {
                     guard let ownerID = appState.me?.id else { return }

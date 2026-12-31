@@ -195,7 +195,7 @@ struct PartnerMapView: View {
             PartnerNotice(only:["location","background-location","precise","refresh","closed"])
             LoveGroup("Standort") {
                 line("Ort aktualisieren", locateNote ?? "Fragt das iPhone nach der genauen Position", "arrow.clockwise", LovePalette.violet, busy: refreshing) { locate() }.disabled(refreshing)
-                if canNudge {Button("Mitteilung schicken",systemImage:"bell.badge.fill"){nudge()}.buttonStyle(.bordered).tint(LovePalette.pink).font(.subheadline.weight(.semibold))}
+                if canNudge {Button("Mitteilung schicken",systemImage:"bell.badge.fill"){nudge()}.buttonStyle(.glass).tint(LovePalette.pink).font(.subheadline.weight(.semibold))}
                 LoveRowDivider()
                 line("Ort dauerhaft merken", "Meldet jede Ankunft und jedes Losgehen", "mappin.and.ellipse", LovePalette.pink) { showingPlaceEditor = true }.disabled(partnerCoordinate == nil)
                 LoveRowDivider()

@@ -95,9 +95,11 @@ struct WatchHeartBurst: View {
 struct WatchRain: View {
     let effect: String
     let start: Date
+    /// Another picture than the usual one of this effect.
+    var sign: String?
     static let signs: [String: String] = ["confetti": "🎉", "hearts": "❤️", "balloons": "🎈", "fireworks": "🎆", "stars": "⭐️", "kisses": "💋", "roses": "🌹", "snow": "❄️", "bubbles": "🫧", "butterflies": "🦋", "heartbeat": "💓", "together": "💞", "sunrise": "🌅", "aurora": "✨", "lasers": "✨", "echo": "✨", "spotlight": "✨"]
     var body: some View {
-        if let sign = Self.signs[effect] {
+        if let sign = sign ?? Self.signs[effect] {
             let rising = ["balloons", "bubbles", "hearts", "butterflies"].contains(effect)
             TimelineView(.animation) { line in
                 Canvas { context, size in

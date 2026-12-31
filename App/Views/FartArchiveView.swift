@@ -88,11 +88,11 @@ struct FartStudioView: View {
                         Image(systemName: "exclamationmark.arrow.circlepath").font(.title3).foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 1) { Label("Wartet noch", systemImage: "clock").font(.subheadline.weight(.semibold)); Text("Noch nicht gesendet. Eine neue Aufnahme ersetzt sie.").font(.caption).foregroundStyle(.secondary) }
                         Spacer(minLength: 0)
-                        Button("Erneut senden") { app.openFartRecorder(unsent: true) }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        Button("Erneut senden") { app.openFartRecorder(unsent: true) }.font(.subheadline.weight(.semibold)).buttonStyle(.glass).buttonBorderShape(.capsule)
                     }.padding(12).background(Color.chatTheirs, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityIdentifier("duft-unsent")
                 }
                 filters(count: visible.count)
-                if app.studio.queueCount>0{HStack{Image(systemName:"music.note.list").foregroundStyle(LovePalette.violet);Text("Konzert · \(app.studio.queueIndex+1) / \(app.studio.queueCount)").contentTransition(.numericText());Spacer();Button("Weiter"){app.studio.nextInPlaylist()};Button("Stoppen"){app.studio.stopPlayback()}}.font(.caption).buttonStyle(.bordered).padding(12).loveGlass(in:RoundedRectangle(cornerRadius:18,style:.continuous)).transition(.move(edge:.top).combined(with:.opacity))}
+                if app.studio.queueCount>0{HStack{Image(systemName:"music.note.list").foregroundStyle(LovePalette.violet);Text("Konzert · \(app.studio.queueIndex+1) / \(app.studio.queueCount)").contentTransition(.numericText());Spacer();Button("Weiter"){app.studio.nextInPlaylist()};Button("Stoppen"){app.studio.stopPlayback()}}.font(.caption).buttonStyle(.glass).padding(12).loveGlass(in:RoundedRectangle(cornerRadius:18,style:.continuous)).transition(.move(edge:.top).combined(with:.opacity))}
                 if app.loadingFartArchive { HStack(spacing: 10) { ProgressView(); Text("Euer vollständiges Archiv wird geladen …") }.font(.footnote).foregroundStyle(.secondary).transition(.opacity) }
                 switch room {
                 case .sammlung:
@@ -173,16 +173,14 @@ struct FartStudioView: View {
                         calendarDate = .now
                         selectedDay = nil
                         yearMode = false
-                    }.font(.caption.bold()).buttonStyle(.bordered).accessibilityIdentifier("duft-calendar-today").accessibilityLabel("Heute anzeigen")
+                    }.font(.caption.bold()).buttonStyle(.glass).accessibilityIdentifier("duft-calendar-today").accessibilityLabel("Heute anzeigen")
                 }.transition(.opacity)
             }
             if !query.isEmpty {
                 HStack {Text("\(results) Treffer").font(.caption.bold()).contentTransition(.numericText()).accessibilityIdentifier("duft-results");Spacer();Button("Suche leeren"){searchText="";query=""}.font(.caption)}
             }
         }
-        .padding(10)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 4)
+        .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 4)
         .animation(reduceMotion ? nil : LoveMotion.spring, value: room == .kalender)
     }
     private var recordBar: some View {
@@ -269,7 +267,7 @@ struct FartCalendarPanel: View {
                 Text(date.formatted(yearMode ? .dateTime.year() : .dateTime.month(.wide).year())).font(.headline).multilineTextAlignment(.center).accessibilityIdentifier("duft-calendar-heading")
                 Spacer(minLength: 0)
                 Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 40) }.accessibilityLabel(yearMode ? "Nächstes Jahr" : "Nächster Monat")
-            }.buttonStyle(.bordered)
+            }.buttonStyle(.glass)
             if yearMode { yearGrid } else { monthGrid }
         }.padding(12).frame(maxWidth: .infinity).loveGlass(in: RoundedRectangle(cornerRadius: 26))
             .onAppear {
@@ -348,7 +346,7 @@ struct FartAtlasView: View {
                     }
                 }.mapControls { MapCompass(); MapScaleView() }.frame(height: 330).clipShape(RoundedRectangle(cornerRadius: 26))
                 Text("\(located.count) mit Ort · \(clips.count-located.count) ohne Ort").font(.caption).foregroundStyle(.secondary)
-                ForEach(located) { clip in Button { selection = clip.id } label: { Label(clip.title, systemImage: "mappin.circle.fill").frame(maxWidth: .infinity,alignment: .leading) }.buttonStyle(.bordered) }
+                ForEach(located) { clip in Button { selection = clip.id } label: { Label(clip.title, systemImage: "mappin.circle.fill").frame(maxWidth: .infinity,alignment: .leading) }.buttonStyle(.glass) }
             }
         }.sheet(item: Binding(get: { located.first { $0.id == selection } }, set: { selection = $0?.id })) { clip in
             NavigationStack {

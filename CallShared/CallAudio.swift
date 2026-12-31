@@ -46,11 +46,7 @@ final class CallAudio: @unchecked Sendable {
     }
     private func close() { guard let old = engine else { return }; engine = nil; attempt { old.stop() } }
     @discardableResult private func attempt(_ work: () -> Void) -> Bool {
-        #if os(iOS)
-        return RJCatching(work) == nil
-        #else
-        work(); return true
-        #endif
+        RJCatching(work) == nil
     }
     /// Built anew each time: after another headset or a pause the old one keeps formats that no longer exist.
     private func open(_ tries: Int = 0) {
@@ -172,7 +168,7 @@ final class CallLine: @unchecked Sendable {
     init(audio: CallAudio, base: URLRequest, call: String, key: String) {
         self.audio = audio; self.base = base; self.call = call; self.key = key
         let setup = URLSessionConfiguration.ephemeral
-        setup.timeoutIntervalForRequest = 15; setup.httpMaximumConnectionsPerHost = 6; setup.networkServiceType = .responsiveAV; setup.waitsForConnectivity = false; setup.httpShouldUsePipelining = false
+        setup.timeoutIntervalForRequest = 15; setup.httpMaximumConnectionsPerHost = 6; setup.networkServiceType = .responsiveAV; setup.waitsForConnectivity = false
         session = URLSession(configuration: setup)
     }
     private func request(_ method: String, _ query: String) -> URLRequest {

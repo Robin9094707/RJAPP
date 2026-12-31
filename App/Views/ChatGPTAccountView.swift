@@ -56,7 +56,7 @@ struct ChatGPTAccountView: View {
                 Text("Jede Person meldet sich auf dem eigenen iPhone an. Ihr könnt auch beide dasselbe ChatGPT-Konto verwenden. Passwort und Bestätigungscodes gibst du nur auf der Seite von OpenAI ein.").font(.subheadline).foregroundStyle(.secondary)
                 Button { login.start() } label: {
                     HStack { if login.busy { ProgressView().tint(.white) }; Label(login.busy ? "Anmeldung läuft …" : "Mit ChatGPT anmelden", systemImage: "person.badge.key.fill").frame(maxWidth: .infinity) }
-                }.buttonStyle(.borderedProminent).controlSize(.large).tint(LovePalette.violet).disabled(login.busy).accessibilityIdentifier("chatgpt-sign-in")
+                }.buttonStyle(.glassProminent).controlSize(.large).tint(LovePalette.violet).disabled(login.busy).accessibilityIdentifier("chatgpt-sign-in")
                 if login.busy { Button("Abbrechen") { login.cancel() }.font(.caption).frame(maxWidth: .infinity) }
             }
             if let status = login.status { Text(status).font(.footnote).foregroundStyle(login.succeeded ? .green : .secondary) }

@@ -93,7 +93,7 @@ struct QuickCaptureFallbackButton:View {
         ZStack {
             if visible {
                 Button("Notfallaufnahme öffnen",systemImage:"cloud.fill",action:open)
-                    .buttonStyle(.borderedProminent).tint(LovePalette.violet).padding(8).transition(.opacity)
+                    .buttonStyle(.glassProminent).tint(LovePalette.violet).padding(8).transition(.opacity)
             }
         }
         .animation(LoveMotion.fade,value:visible)

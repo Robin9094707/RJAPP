@@ -31,8 +31,8 @@ struct WatchPage: Decodable {
     let messages: [ChatMessage]
     var replies: [ChatMessage]?, events: [ChatEvent]?
     var seq: Int
-    var more: Bool?, reset: Bool?, hasOlder: Bool?, typing: String?, state: String?, unread: Int?, theme: ChatTheme?, live: Live?, liveMarks: [String: String]?
-    enum CodingKeys: String, CodingKey { case messages, replies, events, seq, more, reset, typing, state, unread, theme, live; case hasOlder = "has_older", liveMarks = "live_marks" }
+    var more: Bool?, reset: Bool?, hasOlder: Bool?, typing: String?, state: String?, unread: Int?, theme: ChatTheme?, live: Live?, liveMarks: [String: String]?, call: CallHint?
+    enum CodingKeys: String, CodingKey { case messages, replies, events, seq, more, reset, typing, state, unread, theme, live, call; case hasOlder = "has_older", liveMarks = "live_marks" }
 }
 /// The parts of the general comparison the watch needs. Everything may be missing.
 struct WatchStart: Decodable {
@@ -94,6 +94,8 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
     @ObservationIgnored private var faceStamp: String?
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var paging = false
+    /// The call that is ringing right now, as the server says.
+    @ObservationIgnored private(set) var ringing: String?
     @ObservationIgnored private var readUpTo: String?
 
     var api: WatchAPI? { WatchAPI(account) }
@@ -185,7 +187,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         seq = page.seq; state = page.state ?? ""
         if theme != page.theme ?? ChatTheme() { theme = page.theme ?? ChatTheme() }
         if typing != page.typing { withAnimation(.smooth(duration: 0.3)) { typing = page.typing } }
-        unread = page.unread ?? unread
+        unread = page.unread ?? unread; ringing = page.call?.state == "ringing" ? page.call?.id : nil; WatchCall.shared.hint(page.call)
         if page.more == true { try await pull(wait: 0) }
         rebuild(); markRead(); store()
     }
@@ -206,7 +208,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         guard let api else { return }
         compared = .now
         let start = try await api.get("/v1/bootstrap", as: WatchStart.self)
-        me = start.me ?? me; partner = start.partners?.first ?? partner; mine = start.mine ?? mine; features = start.features ?? features
+        me = start.me ?? me; partner = start.partners?.first ?? partner; mine = start.mine ?? mine; features = start.features ?? features; WatchCall.shared.attach()
         if marks.isEmpty || presence == nil { presence = partner?.presence ?? presence; if let id = partner?.id { active = start.activity?[id]?.recentlyActive(at: .now) == true } }
         if let farts = start.farts, clips.isEmpty { clips = farts }
         if let thoughts = start.thoughts {

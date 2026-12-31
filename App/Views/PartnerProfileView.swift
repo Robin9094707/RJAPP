@@ -77,7 +77,7 @@ struct PartnerFactsView: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
             LoveMetric(title: "Akku", value: (presence?.batteryLevel.map { "\($0) %" } ?? "–") + (presence?.batteryState == "charging" ? " · lädt" : ""), symbol: "battery.75percent", tint: (presence?.batteryLevel ?? 100) <= 20 ? .red : .green)
             LoveMetric(title: "Stromsparmodus", value: yes(presence?.lowPowerMode), symbol: "leaf.fill", tint: .orange)
-            LoveMetric(title: "Verbindung", value: ConnectionLabel.text(presence?.networkType, presence?.networkDetail), symbol: ConnectionLabel.symbol(presence?.networkType), tint: LovePalette.blue)
+            LoveMetric(title: "Verbindung", value: ConnectionLabel.text(presence), symbol: ConnectionLabel.symbol(presence?.networkType), tint: LovePalette.blue)
             LoveMetric(title: "Fokus", value: presence?.focused.map { $0 ? "An" : "Aus" } ?? "Nicht geteilt", symbol: "moon.fill", tint: LovePalette.violet)
             LoveMetric(title: "Ruhe in RJ Love", value: presence?.rest.map { "Bis " + CalmText.clock($0.until) } ?? "Aus", symbol: "bell.slash.fill", tint: LovePalette.violet)
             LoveMetric(title: "Lautstärke", value: presence?.permissions?.outputVolume.map { "\(Int(($0 * 100).rounded())) %" } ?? "–", symbol: "speaker.wave.2.fill", tint: LovePalette.cyan)

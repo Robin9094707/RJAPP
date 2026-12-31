@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.2.0"
+APP_VERSION = "13.2.1"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -147,10 +147,12 @@ def version_tuple(value: str) -> tuple[int, int, int]:
 
 
 THERMAL_STATES = ("nominal", "fair", "serious", "critical")
+LINK_QUALITIES = ("minimal", "moderate", "good")
 
 
 def clean_device(values):
-    """The iOS version and how warm the iPhone is. Anything else is left out."""
+    """The iOS version, how warm the iPhone is and how good its reception. Anything else is left out."""
+    if "link_quality" in values and values["link_quality"] not in LINK_QUALITIES: values.pop("link_quality")
     if "thermal" in values and values["thermal"] not in THERMAL_STATES: values.pop("thermal")
     if "ios_version" in values and not (isinstance(values["ios_version"], str) and re.fullmatch(r"\d{1,2}(\.\d{1,2}){0,2}", values["ios_version"])): values.pop("ios_version")
 
@@ -6824,7 +6826,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         """Background location: merges position, battery and app state into the last full presence,
         so a short background wake never erases Health or status values."""
         body=self.read_json()
-        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio","ios_version","thermal"}
+        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio","ios_version","thermal","link_quality"}
         update={k:v for k,v in body.items() if k in allowed}
         try:
             latitude=float(update["latitude"]);longitude=float(update["longitude"])
@@ -6856,7 +6858,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             before=dict(merged)
             if merged.get("location_sharing") is False and row:
                 db.execute("COMMIT");self.send_json(200,{"updated_at":now,"ignored":True});return
-            if "network_type" in update:merged.pop("network_detail",None)  # never keep "5G" after a change to Wi-Fi
+            if "network_type" in update:merged.pop("network_detail",None);merged.pop("link_quality",None)  # never keep "5G" or its bars after a change to Wi-Fi
             merged.update(update);merged["location_sharing"]=True;merged["reported_at"]=now
             if update["app_state"]=="background":self.app.record_activity(user_id,"background","Standort im Hintergrund",db=db)
             db.execute("INSERT INTO presence(user_id,payload,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",(user_id,json.dumps(merged,ensure_ascii=False),now))
@@ -7372,7 +7374,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             "course", "location_timestamp", "battery_level", "battery_state",
             "low_power_mode", "network_type", "network_detail", "wifi_name",
             "motion", "motion_confidence", "motion_updated_at", "steps", "sleep_minutes", "sleep_score", "health_updated_at", "health_metrics", "health_metric_dates", "sleep_summary",
-            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused", "audio", "music", "ios_version", "thermal",
+            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused", "audio", "music", "ios_version", "thermal", "link_quality",
         }
         payload = {key: value for key, value in body.items() if key in allowed}
         if "latitude" in payload or "longitude" in payload:

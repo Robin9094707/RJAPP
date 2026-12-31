@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 
 /// Housing colours of the walkie-talkie.
@@ -53,9 +54,34 @@ struct RadioBody<Content: View>: View {
     }
 }
 
-/// How somebody is connected, as far as iOS tells: Wi-Fi or the mobile generation. Signal bars are not available to apps.
+/// How good the reception is, in the three steps iOS tells apps. The bars of the status bar are not available.
+enum Reception: String {
+    case minimal, moderate, good
+    init?(_ path: NWPath) {
+        guard path.status == .satisfied, path.usesInterfaceType(.wifi) || path.usesInterfaceType(.cellular) else { return nil }
+        switch path.linkQuality { case .minimal: self = .minimal; case .moderate: self = .moderate; case .good: self = .good; default: return nil }
+    }
+    init?(_ presence: PresencePayload?) {
+        guard let presence, ["wifi", "cellular"].contains(presence.networkType), let value = presence.linkQuality.flatMap(Self.init(rawValue:)) else { return nil }
+        self = value
+    }
+    var fill: Double { switch self { case .minimal: 0.25; case .moderate: 0.6; case .good: 1 } }
+    var title: String { switch self { case .minimal: "schwach"; case .moderate: "mittel"; case .good: "gut" } }
+}
+/// Wi-Fi waves or mobile bars, filled as far as the reception reaches. Without a judgement from iOS the plain symbol stays.
+struct ReceptionIcon: View {
+    let type: String?, reception: Reception?
+    var body: some View {
+        if let reception { Image(systemName: type == "cellular" ? "cellularbars" : "wifi", variableValue: reception.fill) }
+        else { Image(systemName: ConnectionLabel.symbol(type)) }
+    }
+}
+
+/// How somebody is connected, as far as iOS tells: Wi-Fi or the mobile generation.
 struct ConnectionLabel: View {
     let type: String?, detail: String?
+    var reception: Reception? = nil
+    static func text(_ presence: PresencePayload?) -> String { text(presence?.networkType, presence?.networkDetail) + (Reception(presence).map { " · " + $0.title } ?? "") }
     static func text(_ type: String?, _ detail: String?) -> String {
         switch type { case "wifi": "WLAN"; case "cellular": detail ?? "Mobil"; case "ethernet": "LAN"; case "offline": "Offline"; default: "–" }
     }
@@ -63,8 +89,8 @@ struct ConnectionLabel: View {
         switch type { case "wifi": "wifi"; case "cellular": "antenna.radiowaves.left.and.right"; case "ethernet": "cable.connector"; default: "wifi.slash" }
     }
     var body: some View {
-        HStack(spacing: 4) { Image(systemName: Self.symbol(type)); Text(Self.text(type, detail)) }
-            .accessibilityElement(children: .ignore).accessibilityLabel("Verbindung: " + Self.text(type, detail))
+        HStack(spacing: 4) { ReceptionIcon(type: type, reception: reception); Text(Self.text(type, detail)) }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Verbindung: " + Self.text(type, detail) + (reception.map { ", Empfang " + $0.title } ?? ""))
     }
 }
 
@@ -80,7 +106,7 @@ struct RadioDisplay: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 10) {
                 Text("DU")
-                ConnectionLabel(type: ownType, detail: ownDetail)
+                ConnectionLabel(type: ownType, detail: ownDetail, reception: DeviceStatusService.shared.reception)
                 Spacer()
                 Text("KANAL 1")
                 Image(systemName: lit ? "lock.open.fill" : "powersleep").accessibilityHidden(true)
@@ -94,7 +120,7 @@ struct RadioDisplay: View {
             Text(state).font(.system(.footnote, design: .monospaced, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.8).contentTransition(.opacity)
             if active { meter } else {
                 HStack(spacing: 12) {
-                    if let type = presence?.networkType { ConnectionLabel(type: type, detail: presence?.networkDetail) }
+                    if let type = presence?.networkType { ConnectionLabel(type: type, detail: presence?.networkDetail, reception: Reception(presence)) }
                     if let audio = presence?.audio, audio.worn {
                         HStack(spacing: 4) { Image(systemName: audio.symbol); if let volume = audio.volume { Text("\(Int((volume * 100).rounded())) %") } }
                             .accessibilityElement(children: .ignore).accessibilityLabel("Hört über " + audio.title)

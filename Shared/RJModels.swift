@@ -75,6 +75,8 @@ struct PresencePayload: Codable, Hashable, Sendable {
     /// From server 13.2.0 on.
     var iosVersion: String?
     var thermal: String?
+    /// From server 13.2.1 on: minimal, moderate or good, as iOS judges it.
+    var linkQuality: String?
     var reportedAt: String?
     var updatedAt: String?
 
@@ -100,7 +102,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
-        case appVersion = "app_version", iosVersion = "ios_version", thermal
+        case appVersion = "app_version", iosVersion = "ios_version", thermal, linkQuality = "link_quality"
         case reportedAt = "reported_at"
         case updatedAt = "updated_at"
     }

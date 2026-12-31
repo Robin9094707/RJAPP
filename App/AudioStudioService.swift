@@ -67,7 +67,8 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
         if draft == nil { restoreParkedDraft() }
         if draft != nil { mode = .review; elapsed = draft?.duration ?? 0 }
         Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification) {
+            // Only the start of an interruption ends a recording. The end of an older one must not.
+            for await kind in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification).map({ $0.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt }) where kind == AVAudioSession.InterruptionType.began.rawValue {
                 self?.finishRecording(); self?.stopPlayback()
             }
         }
@@ -147,6 +148,8 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
                 while !Task.isCancelled {
                     guard let self, let recorder = self.recorder, self.hasRecording else { return }
                     if self.mode == .recording {
+                        // The clock of a recorder runs on even when iOS took the microphone away.
+                        guard recorder.isRecording else { self.finishRecording(); return }
                         recorder.updateMeters()
                         let level = max(0, min(1, pow(10, Double(recorder.averagePower(forChannel: 0)) / 35)))
                         self.allLevels.append(level); self.liveLevels = Array(self.allLevels.suffix(48))
@@ -173,7 +176,9 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
         guard hasRecording else { return }
         elapsed = min(60, max(elapsed, recorder?.currentTime ?? 0))
         meterTask?.cancel(); meterTask = nil
+        let file = recorder?.url
         recorder?.stop(); recorder = nil
+        fitToSound(file)
         if elapsed >= 0.2 {
             persistDraft(duration: elapsed); mode = .review
         } else {
@@ -181,6 +186,16 @@ final class AudioStudioService: NSObject, AVAudioRecorderDelegate, AVAudioPlayer
             mode = .idle; draft = nil; restoreParkedDraft()
         }
         endRecordingActivity(); deactivateSession(); Haptics.impact(.light)
+    }
+    /// What counts is the sound in the file, not the clock.
+    private func fitToSound(_ url: URL?) {
+        guard let url, let file = try? AVAudioFile(forReading: url), file.fileFormat.sampleRate > 0 else { return }
+        let real = Double(file.length) / file.fileFormat.sampleRate
+        guard real < elapsed - 0.5 else { return }
+        DebugLogger.shared.log(String(format: "Aufnahme brach ab: %.1f von %.1f s", real, elapsed), category: "Furzstudio")
+        allLevels = Array(allLevels.prefix(max(1, Int(Double(allLevels.count) * real / elapsed))))
+        elapsed = real
+        errorMessage = String(format: "iOS hat das Mikrofon nach %.1f Sekunden weggenommen. Nur dieser Teil ist zu hören.", real)
     }
     private func persistDraft(duration: Double) {
         guard duration >= 0.2 else { return }

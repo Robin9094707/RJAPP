@@ -75,6 +75,16 @@ class Server132Tests(unittest.TestCase):
         self.call('/v1/presence', 1, 'POST', {'ios_version': 7, 'thermal': 'heiß'})
         seen = self.partner(0)['presence']; self.assertNotIn('thermal', seen); self.assertNotIn('ios_version', seen)
 
+    def test_reception(self):
+        self.call('/v1/presence', 1, 'POST', {'network_type': 'cellular', 'network_detail': '5G', 'link_quality': 'minimal', 'battery_level': 50})
+        self.assertEqual(self.partner(0)['presence']['link_quality'], 'minimal')
+        self.call('/v1/presence/location', 1, 'POST', {'latitude': 1.0, 'longitude': 2.0, 'network_type': 'wifi'})
+        self.assertNotIn('link_quality', self.partner(0)['presence'])
+        self.call('/v1/presence/location', 1, 'POST', {'latitude': 1.0, 'longitude': 2.0, 'network_type': 'wifi', 'link_quality': 'good'})
+        self.assertEqual(self.partner(0)['presence']['link_quality'], 'good')
+        self.call('/v1/presence', 1, 'POST', {'network_type': 'wifi', 'link_quality': 'super'})
+        self.assertNotIn('link_quality', self.partner(0)['presence'])
+
     def test_a_message_in_its_own_colour(self):
         send = lambda key, color: ('/v1/chat/messages', 0, 'POST', {'id': key, 'text': 'Rot', 'color': color})
         import uuid

@@ -46,3 +46,4 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Eine leere `Group` erscheint nie, ihr `.task` läuft also nicht. Zum Nachladen einen `VStack` nehmen.
 - Der Chat bleibt auch im Hintergrund „sichtbar“ (`isVisible`). Was jemand wirklich sehen soll, zusätzlich an `applicationState == .active` knüpfen.
 - Super-Reaktionen warten auf dem Server (`chat_super`), bis der Chat wirklich frei ist; liegt ein Blatt oder eine Seite darüber, spielt `playSupers` erst danach. Spitznamen (`nicknames`) gelten nur für den Betrachter: Namen in Antworten, Mitteilungen und Widgets immer über `name_for` holen.
+- Die Uhr von `AVAudioRecorder` läuft weiter, auch wenn der Ton abgeschaltet wurde. Aufnahmen immer an der Datei prüfen (`afinfo`). Neue Aufnahmearten gehören in `AudioSessionGate.recording`, sonst schaltet ein anderer Teil ihnen das Mikrofon ab.

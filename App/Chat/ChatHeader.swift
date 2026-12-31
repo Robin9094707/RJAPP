@@ -128,7 +128,7 @@ struct ChatStatusStrip: View {
                 HStack(spacing: 4) { ChatBattery(level: level, charging: charging, saving: presence?.lowPowerMode == true); Text("\(level) %").monospacedDigit() }
                     .accessibilityElement(children: .ignore).accessibilityLabel("Akku \(level) Prozent" + (charging ? ", lädt" : "") + (presence?.lowPowerMode == true ? ", Stromsparmodus" : ""))
             }
-            if let network = presence?.networkType { HStack(spacing: 3) { Image(systemName: ConnectionLabel.symbol(network)); if network == "cellular", let detail = presence?.networkDetail { Text(detail) } }.accessibilityElement(children: .ignore).accessibilityLabel("Verbindung " + ConnectionLabel.text(network, presence?.networkDetail)) }
+            if let network = presence?.networkType { HStack(spacing: 3) { ReceptionIcon(type: network, reception: Reception(presence)).foregroundStyle(Reception(presence) == .minimal ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)); if network == "cellular", let detail = presence?.networkDetail { Text(detail) } }.accessibilityElement(children: .ignore).accessibilityLabel("Verbindung " + ConnectionLabel.text(presence)) }
             if let audio = presence?.audio, audio.kind != "speaker" { Image(systemName: audio.symbol).foregroundStyle(LovePalette.violet).accessibilityLabel("Hört über " + audio.title) }
             if presence?.music != nil { Image(systemName: "music.note").foregroundStyle(LovePalette.pink).accessibilityLabel("Hört Musik") }
             if presence?.permissions?.notifications == false { Image(systemName: "bell.slash.fill").foregroundStyle(.orange).accessibilityLabel("Mitteilungen sind stumm") }

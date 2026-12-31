@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.2.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.2.1)
+
+**Neu in 13.2.1:** Übertragen wird zusätzlich, wie gut der Empfang ist (gut, mittel, schwach).
 
 **Neu in 13.2.0:** Übertragen werden zusätzlich die iOS-Version und die Temperaturstufe des iPhones. Ein Spitzname liegt auf eurem Server und wird nur demjenigen gezeigt, der ihn vergeben hat.
 

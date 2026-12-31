@@ -194,7 +194,7 @@ struct PartnerPhoneFacts: View {
         EvenGrid(items: Array(0..<8).map(Slot.init), columns: typeSize.isAccessibilitySize ? 1 : 2, spacing: 12, rowSpacing: 13, alignment: .leading) { slot in
             switch slot.id {
             case 0: fact(presence.batteryLevel.map { "\($0) %" + (presence.batteryState == "charging" ? " · lädt" : "") } ?? "–", "Akku", presence.batteryState == "charging" ? "battery.100percent.bolt" : "battery.75percent", (presence.batteryLevel ?? 100) <= 20 ? .red : .green)
-            case 1: fact(ConnectionLabel.text(presence.networkType, presence.networkDetail), "Netz", ConnectionLabel.symbol(presence.networkType), LovePalette.blue)
+            case 1: fact(ConnectionLabel.text(presence), "Netz", Reception(presence) == nil ? ConnectionLabel.symbol(presence.networkType) : presence.networkType == "cellular" ? "cellularbars" : "wifi", LovePalette.blue, fill: Reception(presence)?.fill)
             case 2: fact(presence.audio?.title ?? "–", "Ton", presence.audio?.symbol ?? "speaker.wave.2.fill", LovePalette.violet)
             case 3: fact(presence.music?.title ?? "Keine Musik", "Musik", "music.note", LovePalette.pink)
             case 4: fact(presence.focused.map { $0 ? "An" : "Aus" } ?? "Nicht geteilt", "Fokus", "moon.fill", LovePalette.violet)
@@ -205,8 +205,8 @@ struct PartnerPhoneFacts: View {
         }
     }
     private struct Slot: Identifiable { let id: Int }
-    private func fact(_ value: String, _ title: String, _ symbol: String, _ tint: Color) -> some View {
-        HStack(spacing: 10) { Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(tint).frame(width: 28); VStack(alignment: .leading, spacing: 0) { Text(title).font(.caption).foregroundStyle(.secondary); Text(value).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8) } }.accessibilityElement(children: .combine)
+    private func fact(_ value: String, _ title: String, _ symbol: String, _ tint: Color, fill: Double? = nil) -> some View {
+        HStack(spacing: 10) { Image(systemName: symbol, variableValue: fill).font(.body.weight(.semibold)).foregroundStyle(tint).frame(width: 28); VStack(alignment: .leading, spacing: 0) { Text(title).font(.caption).foregroundStyle(.secondary); Text(value).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8) } }.accessibilityElement(children: .combine)
     }
 }
 

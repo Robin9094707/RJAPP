@@ -13,6 +13,10 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "fart", symbol: "cloud.fill", tint: LovePalette.violet, title: "Notfallfurz wieder ganz",
+                        detail: "Die Aufnahme bricht nicht mehr nach einer halben Sekunde ab, auch wenn noch eine alte im Furzstudio liegt."),
+        WhatsNewFeature(id: "reception", symbol: "cellularbars", tint: LovePalette.blue, title: "Wie gut ist der Empfang?",
+                        detail: "Am WLAN- oder Mobilfunk-Symbol des anderen siehst du jetzt, ob der Empfang gut, mittel oder schwach ist."),
         WhatsNewFeature(id: "super", symbol: "burst.fill", tint: LovePalette.pink, title: "Super-Reaktionen",
                         detail: "Nachricht halten, dann ein Emoji gedrückt halten. Beim anderen füllt es den ganzen Bildschirm, sofort oder sobald der Chat wieder offen ist."),
         WhatsNewFeature(id: "paint", symbol: "paintpalette.fill", tint: LovePalette.coral, title: "Nachrichten in deiner Farbe",
@@ -112,7 +116,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.2.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.2.1").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

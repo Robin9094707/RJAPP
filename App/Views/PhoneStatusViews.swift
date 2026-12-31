@@ -6,7 +6,7 @@ struct PhoneStatusStrip: View {
     private struct Sign: Identifiable { let id: String, symbol: String, tint: Color }
     private var signs: [Sign] {
         var list: [Sign] = []
-        if presence.networkType != nil { list.append(.init(id: ConnectionLabel.text(presence.networkType, presence.networkDetail), symbol: ConnectionLabel.symbol(presence.networkType), tint: presence.networkType == "offline" ? .orange : LovePalette.blue)) }
+        if presence.networkType != nil { list.append(.init(id: ConnectionLabel.text(presence), symbol: ConnectionLabel.symbol(presence.networkType), tint: presence.networkType == "offline" ? .orange : LovePalette.blue)) }
         if presence.lowPowerMode == true { list.append(.init(id: "Stromsparen", symbol: "leaf.fill", tint: .orange)) }
         if presence.batteryState == "charging" { list.append(.init(id: "Lädt", symbol: "bolt.fill", tint: .green)) }
         if presence.focused == true { list.append(.init(id: "Fokus an", symbol: "moon.fill", tint: LovePalette.violet)) }
@@ -60,7 +60,7 @@ private struct PhoneMock: View {
                 Spacer(minLength: 2)
                 if presence?.focused == true { Image(systemName: "moon.fill") }
                 if presence?.isQuiet == true { Image(systemName: "bell.slash.fill") }
-                Image(systemName: ConnectionLabel.symbol(presence?.networkType))
+                ReceptionIcon(type: presence?.networkType, reception: Reception(presence))
             }.font(.system(size: 11, weight: .bold, design: .rounded)).padding(.top, 14)
             PartnerAvatar(name: name, size: 50)
             Text(name).font(.system(.subheadline, design: .rounded, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)

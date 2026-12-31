@@ -24,9 +24,9 @@ import UIKit
     }
     /// Everything an iPhone can tell, so the profile can be judged without a second device.
     static func enrich(_ p: inout PresencePayload) {
-        p.batteryLevel=17;p.lowPowerMode=true;p.focused=true;p.networkType="cellular";p.networkDetail="5G";p.motion="Auto";p.speed=14
+        p.batteryLevel=17;p.lowPowerMode=true;p.focused=true;p.networkType="cellular";p.networkDetail="5G";p.linkQuality="moderate";p.motion="Auto";p.speed=14
         p.locationSharing=true;p.latitude=51.2277;p.longitude=6.7735;p.horizontalAccuracy=12;p.locationTimestamp=Date.now.addingTimeInterval(-20).rjISO8601
-        p.radioPauseUntil=Date.now.addingTimeInterval(5400).rjISO8601;p.radioPauseMessage="Bin kurz im Kino 🍿";p.appVersion="13.2.0";p.iosVersion="27.3";p.thermal="fair";p.deviceName="iPhone"
+        p.radioPauseUntil=Date.now.addingTimeInterval(5400).rjISO8601;p.radioPauseMessage="Bin kurz im Kino 🍿";p.appVersion="13.2.1";p.iosVersion="27.3";p.thermal="fair";p.deviceName="iPhone"
         var permissions=PhonePermissions();permissions.outputVolume=0.35;permissions.focusAllowed=true;p.permissions=permissions
         p.audio=AudioPresence(kind:"airpods_pro",name:"AirPods Pro",playing:true,volume:0.55,limit:0.4,limitOn:true);p.music=MusicPresence(title:"Unser Lied",artist:"Die Lieblingsband",source:"Apple Music")
     }

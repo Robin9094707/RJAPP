@@ -14,6 +14,8 @@ final class DeviceStatusService: ObservableObject {
     @Published private(set) var lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Published private(set) var networkType = "offline"
     @Published private(set) var networkDetail: String?
+    /// How good Wi-Fi or mobile reception is. iOS keeps the real bars to itself.
+    @Published private(set) var reception: Reception?
     private let telephony = CTTelephonyNetworkInfo()
     @Published private(set) var wifiName: String?
     @Published private(set) var motion = "Unbekannt"
@@ -64,13 +66,17 @@ final class DeviceStatusService: ObservableObject {
             else if path.usesInterfaceType(.cellular) { type = "cellular" }
             else if path.usesInterfaceType(.wiredEthernet) { type = "ethernet" }
             else { type = "other" }
+            let reception = Reception(path)
             Task { @MainActor in
                 guard let self else { return }
                 let detail = type == "cellular" ? self.mobileGeneration : nil
                 let changed = self.networkType != type || self.networkDetail != detail
                 self.networkType = type; self.networkDetail = detail
                 if type == "wifi" { self.refreshWiFiName() } else { self.wifiName = nil }
-                if changed { self.onMeaningfulChange?() }
+                let better = self.reception != reception
+                if better { self.reception = reception }
+                // In the background the reception alone is not worth waking the network.
+                if changed || better && UIApplication.shared.applicationState == .active { self.onMeaningfulChange?() }
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "de.rj.love.network"))

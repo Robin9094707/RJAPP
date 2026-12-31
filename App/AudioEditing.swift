@@ -47,8 +47,10 @@ private enum AudioEditError: LocalizedError {
         }
     }
     func stop() {
+        // A preview that never played has nothing to let go of; the microphone may already be running for the next recording.
+        let used = player != nil
         stopTask?.cancel(); stopTask = nil; player?.stop(); player = nil; playing = false
-        if !EveningPlaylistService.shared.active {AudioSessionGate.release()}
+        if used, !EveningPlaylistService.shared.active {AudioSessionGate.release()}
     }
 }
 struct AudioTrimControls: View {

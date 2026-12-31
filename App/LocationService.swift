@@ -423,7 +423,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         ]
         let status = DeviceStatusService.shared
         status.start()
-        if status.networkType != "offline" { body["network_type"] = status.networkType; body["network_detail"] = status.networkDetail }
+        if status.networkType != "offline" { body["network_type"] = status.networkType; body["network_detail"] = status.networkDetail; body["link_quality"] = status.reception?.rawValue }
         if !points.isEmpty { body["points"] = TrackLog.json(points) }
         if let focused = FocusService.shared.refresh() { body["focused"] = focused }
         body["app_version"] = RJVersion.app; body["ios_version"] = UIDevice.current.systemVersion; body["thermal"] = Warmth.now.rawValue

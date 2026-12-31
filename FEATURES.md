@@ -1,4 +1,8 @@
-# RJ Love – aktuelle Funktionen (App 13.2.0)
+# RJ Love – aktuelle Funktionen (App 13.2.1)
+
+## Stand 13.2.1
+
+Empfang des anderen (gut, mittel, schwach) am WLAN- oder Mobilfunk-Symbol. Aufnahmen im Furzstudio brechen nicht mehr ab.
 
 ## Stand 13.2.0
 

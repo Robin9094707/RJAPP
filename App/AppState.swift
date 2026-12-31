@@ -624,7 +624,7 @@ final class AppState {
         payload.batteryState = deviceStatus.batteryState
         payload.lowPowerMode = deviceStatus.lowPowerMode
         payload.networkType = deviceStatus.networkType
-        payload.networkDetail = deviceStatus.networkDetail
+        payload.networkDetail = deviceStatus.networkDetail; payload.linkQuality = deviceStatus.reception?.rawValue
         payload.wifiName = shareWiFiName ? deviceStatus.wifiName : nil
         payload.motion = deviceStatus.motion
         payload.motionConfidence=deviceStatus.motionConfidence

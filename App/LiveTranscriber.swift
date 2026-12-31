@@ -9,7 +9,9 @@ import Speech
 @MainActor
 @Observable
 final class LiveTranscriber {
-    private(set) var isRunning = false
+    private(set) var isRunning = false { didSet { Self.listening = isRunning } }
+    /// Any transcriber has the microphone.
+    private(set) static var listening = false
     private(set) var transcript = ""
     private(set) var level: Double = 0
     private(set) var elapsed: TimeInterval = 0

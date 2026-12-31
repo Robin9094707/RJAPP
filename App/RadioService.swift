@@ -50,13 +50,18 @@ extension APIClient {
     /// Switching the session takes iOS up to a fifth of a second. On this queue the screen never waits for it.
     nonisolated private static let queue = DispatchQueue(label: "rjlove.audio-session", qos: .userInitiated)
     private static var turn = 0
+    /// Somebody is recording. Nobody else may switch the session off or change it until that is over.
+    static var recording: Bool {
+        AudioStudioService.shared.hasRecording || VoiceNoteService.shared.starting || VoiceNoteService.shared.recording
+            || WalkieService.shared.recording || RadioTones.shared.recording != nil || LiveTranscriber.listening
+    }
     /// Lets go shortly afterwards, unless something else plays or records by then.
     static func release() {
         turn += 1; let mine = turn
         Task {
             try? await Task.sleep(for: .milliseconds(250))
             let voice = VoiceNoteService.shared
-            guard mine == turn, !RadioService.shared.ownsSession, !voice.starting, !voice.recording, !voice.playing else { return }
+            guard mine == turn, !RadioService.shared.ownsSession, !recording, !voice.playing else { return }
             await withCheckedContinuation { done in queue.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation); done.resume() } }
             if mine == turn { RadioService.shared.standBy() }
         }
@@ -147,7 +152,7 @@ extension APIClient {
     }
     /// The category must be ready before iOS opens the microphone or the speaker for a channel; the default allows no recording.
     func standBy() {
-        guard enabled, !ownsSession, !EveningPlaylistService.shared.active else { return }
+        guard enabled, !ownsSession, !AudioSessionGate.recording, !EveningPlaylistService.shared.active else { return }
         configureSession()
     }
     private func log(_ message: String) { DebugLogger.shared.log(message, category: "Funk") }

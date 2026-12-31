@@ -70,7 +70,11 @@ enum SurroundingsPart: String, CaseIterable, Identifiable {
     @ObservationIgnored private var collecting: Task<Void, Never>?
     @ObservationIgnored private var asking: Task<Void, Never>?
     @ObservationIgnored private var sentAt: Date?
-    static let askedKey = "rjlove.surroundings.asked"
+    /// Once Apple lets RJ Love read the screen time, everybody is asked again, also those who tried before.
+    static let askedKey = ScreenTimeReader.unlocked ? "rjlove.surroundings.asked-screen" : "rjlove.surroundings.asked"
+    /// Somebody wanted to share the screen time while iOS still blocked it.
+    static let wishKey = "rjlove.surroundings.wish-screen"
+    static var wished: Bool { UserDefaults.standard.bool(forKey: wishKey) }
     private static let cacheKey = "rjlove.surroundings.last"
 
     private init() {
@@ -92,7 +96,7 @@ enum SurroundingsPart: String, CaseIterable, Identifiable {
     }
     func signOut() {
         collecting?.cancel(); asking?.cancel(); pair = SurroundingsPair(); sharing = []; trouble = [:]; sentAt = nil; state = .idle
-        for key in SurroundingsPart.allCases.map(\.key) + [Self.askedKey, Self.cacheKey] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in SurroundingsPart.allCases.map(\.key) + ["rjlove.surroundings.asked", Self.askedKey, Self.wishKey, Self.cacheKey] { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     /// Switching on asks iOS and reports at once. Switching off removes everything from the server at once.
@@ -102,6 +106,7 @@ enum SurroundingsPart: String, CaseIterable, Identifiable {
         trouble[part] = nil
         if Self.preview { return }
         UserDefaults.standard.set(on, forKey: part.key)
+        if part == .screen { UserDefaults.standard.set(on, forKey: Self.wishKey) }
         if on {
             starting = part; defer { starting = nil }
             if part == .screen, let problem = await ScreenTimeReader.ask() {
@@ -337,6 +342,24 @@ enum ThingKind {
 
 /// Only the sum of every day. Apple allows this in the EU from iOS 26.4 on, after an explicit yes on the iPhone.
 @MainActor enum ScreenTimeReader {
+    /// iOS lets an app from TestFlight talk to its screen time service only with the right `family-controls`,
+    /// and Apple has to grant that one first. Set to true together with that right in `RJLove.entitlements`.
+    nonisolated static let unlocked = false
+    nonisolated static let waiting = "Apple muss RJ Love dafür erst freischalten. Dein Wunsch ist gemerkt: Sobald es geht, fragt die App dich von selbst noch einmal."
+    nonisolated static func reason(_ error: any Error) -> String {
+        let plain = error as NSError
+        // The sandbox closes the connection before iOS even asks.
+        if plain.domain == NSCocoaErrorDomain, (4097...4101).contains(plain.code) { return waiting }
+        switch error as? FamilyControlsError {
+        case .authorizationCanceled: return "Du hast den Zugriff auf die Bildschirmzeit nicht erlaubt."
+        case .authorizationConflict: return "Eine andere App darf schon deine Bildschirmzeit lesen. iOS erlaubt das immer nur einer."
+        case .authenticationMethodUnavailable: return "Dafür braucht dein iPhone einen Gerätecode."
+        case .networkError: return "Dafür braucht dein iPhone gerade Internet. Versuch es gleich noch einmal."
+        case .invalidAccountType: return "Dafür musst du auf dem iPhone mit deinem Apple Account angemeldet sein."
+        case .restricted: return "Eine Einschränkung auf deinem iPhone sperrt den Zugriff auf die Bildschirmzeit."
+        default: return "iOS gibt die Bildschirmzeit gerade nicht frei (\(plain.domain) \(plain.code))."
+        }
+    }
     /// Nil when everything is fine, otherwise the reason in plain words.
     static func ask() async -> String? {
         guard #available(iOS 26.4, *) else { return "Dafür braucht dein iPhone mindestens iOS 26.4." }
@@ -344,8 +367,7 @@ enum ThingKind {
         if center.authorizationStatus == .approvedWithDataAccess { return nil }
         do { try await center.requestAuthorization(for: .individual) } catch {
             DebugLogger.shared.log("Bildschirmzeit: \(error)", category: "Umgebung")
-            if case FamilyControlsError.authorizationCanceled = error { return "Du hast den Zugriff auf die Bildschirmzeit nicht erlaubt." }
-            return "iOS gibt die Bildschirmzeit nicht frei. Sie muss in den iPhone-Einstellungen an sein, und es klappt nur in der EU."
+            return reason(error)
         }
         return center.authorizationStatus == .approvedWithDataAccess ? nil : "iOS hat den Zugriff auf die Bildschirmzeit nicht erlaubt."
     }

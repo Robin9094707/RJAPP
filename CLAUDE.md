@@ -41,7 +41,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Neue gesicherte Einstellungen gehören in `BACKUP_KEYS` (Server) und in `newestKeys` (`SettingsBackup.swift`, an eine neue Serverfunktion gebunden), sonst lehnen ältere Server die Sicherung ab.
 - `ForEach($liste)` mit Schaltern stürzt ab, wenn ein Eintrag verschwindet oder die Liste neu geladen wird. Stattdessen `ForEach(liste)` und `$liste.element(eintrag)` (`DesignSystem.swift`).
 - „Offline“ (`LifeSigns` im Server) braucht immer einen Beleg: unbestätigte Nachricht oder unbeantwortete leise Fragen. Reines Schweigen ist bei iOS normal und darf nie als offline gelten.
-- Bildschirmzeit läuft über `com.apple.developer.family-controls.app-and-website-usage` (ohne Antrag, nur EU, ab iOS 26.4). Das alte `family-controls` darf nicht in die Rechte: dafür müsste Apple zustimmen, sonst scheitert das Signieren.
+- Bildschirmzeit: Das Recht `…family-controls.app-and-website-usage` allein reicht auf echten iPhones nicht. Die Sandbox sperrt `com.apple.FamilyControlsAgent` (Fehler 4099/159), im Simulator fällt das nicht auf. Vermutlich braucht es zusätzlich `com.apple.developer.family-controls` für den Vertrieb, das Apple auf Antrag freigibt; vorher scheitert damit das Signieren. Nach der Freigabe: Recht in `RJLove.entitlements` eintragen und `ScreenTimeReader.unlocked = true`, dann fragt die App alle noch einmal.
 - Neue Bonjour-Typen in `NetworkScan` müssen auch in `NSBonjourServices` stehen, sonst findet iOS nichts.
 - Eine leere `Group` erscheint nie, ihr `.task` läuft also nicht. Zum Nachladen einen `VStack` nehmen.
 - Der Chat bleibt auch im Hintergrund „sichtbar“ (`isVisible`). Was jemand wirklich sehen soll, zusätzlich an `applicationState == .active` knüpfen.

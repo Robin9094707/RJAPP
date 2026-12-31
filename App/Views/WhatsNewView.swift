@@ -16,7 +16,7 @@ struct WhatsNewView: View {
         WhatsNewFeature(id: "offline", symbol: "wifi.slash", tint: .red, title: "Offline? Das siehst du jetzt",
                         detail: "Hat der andere kein Internet mehr, steht es rot unter dem Namen. Deine Nachrichten reihen sich ein und kommen später von selbst an."),
         WhatsNewFeature(id: "compare", symbol: "hourglass", tint: LovePalette.violet, title: "Wer ist süchtiger?",
-                        detail: "Bildschirmzeit von heute und der Woche nebeneinander im Profil. Nur die Summe, nie die Apps. Und nur, wer mag."),
+                        detail: "Bildschirmzeit von heute und der Woche nebeneinander im Profil. Nur die Summe, nie die Apps. Apple muss das noch freischalten, dann fragt die App euch beide noch einmal."),
         WhatsNewFeature(id: "nearby", symbol: "dot.radiowaves.left.and.right", tint: LovePalette.blue, title: "Eure Nerd-Ecke",
                         detail: "Welche Bluetooth-Geräte sind in der Nähe, welches WLAN, was hängt im Netzwerk? Jeder schaltet das selbst ein und wieder aus."),
         WhatsNewFeature(id: "battery", symbol: "battery.0percent", tint: LovePalette.coral, title: "Letzte Worte vom Akku",

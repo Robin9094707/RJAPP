@@ -314,7 +314,7 @@ struct SurroundingsInvite: View {
                 }
                 VStack(spacing: 10) { ForEach(SurroundingsPart.allCases) { choice($0) } }
                 if chosen.contains(.screen) {
-                    Label("Bei der Bildschirmzeit fragt iOS nach dem Zugriff auf deine ganze App-Nutzung und nach deinem Code. Anders geht es bei Apple nicht. RJ Love liest daraus nur die Summe pro Tag.", systemImage: "info.circle.fill").font(.footnote).foregroundStyle(.secondary).transition(.opacity)
+                    Label(!ScreenTimeReader.unlocked ? "Bei der Bildschirmzeit muss Apple RJ Love erst freischalten. Die App merkt sich deinen Wunsch und fragt dich dann von selbst noch einmal." : "Bei der Bildschirmzeit fragt iOS nach dem Zugriff auf deine ganze App-Nutzung und nach deinem Code. Anders geht es bei Apple nicht. RJ Love liest daraus nur die Summe pro Tag.", systemImage: "info.circle.fill").font(.footnote).foregroundStyle(.secondary).transition(.opacity)
                 }
                 Text("Du kannst alles jederzeit im Profil unter „Vergleich“ ein- und ausschalten.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }.padding(.horizontal, 22).padding(.bottom, 12)
@@ -326,6 +326,7 @@ struct SurroundingsInvite: View {
                 Button("Nicht teilen") { finish() }.font(.subheadline.weight(.medium)).padding(.vertical, 8).disabled(working).accessibilityIdentifier("invite-skip")
             }.padding(.horizontal, 22).padding(.top, 8)
         }
+        .onAppear { chosen = service.sharing.union(ScreenTimeReader.unlocked && SurroundingsService.wished ? [.screen] : []) }
         .interactiveDismissDisabled(working).onDisappear { SurroundingsService.asked = true }.accessibilityIdentifier("surroundings-invite")
     }
     private func choice(_ part: SurroundingsPart) -> some View {

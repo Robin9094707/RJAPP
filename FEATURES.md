@@ -1,4 +1,4 @@
-# RJ Love – aktuelle Funktionen (App 13.1.0)
+# RJ Love – aktuelle Funktionen (App 13.1.1)
 
 ## Stand 13.0.1
 
@@ -24,7 +24,7 @@ Details: [Release 12.1.0](RELEASE-12.1.0.md).
 - **Anhänge und Teilen:** Fotos, Videos, Dateien, Kamera und Orte; aus anderen Apps über „Teilen“. Abgebrochene Uploads laufen weiter.
 - **Speicher:** Verlauf und Medien liegen auf dem Server, das iPhone räumt eigene Kopien ab einer einstellbaren Größe auf.
 - **Offline-Anzeige:** Hat der andere kein Internet mehr oder ist das iPhone aus, steht das rot unter dem Namen und Nachrichten werden sichtbar eingereiht. „Wohl offline“ heißt: sehr wahrscheinlich, aber noch nicht durch eine Nachricht bestätigt.
-- **Vergleich:** Bildschirmzeit (heute und 7 Tage), Bluetooth-Geräte in der Nähe, WLAN und Geräte im Netzwerk von beiden nebeneinander. Freiwillig, einzeln abschaltbar, mit Aktualisieren oder letztem Stand.
+- **Vergleich:** Bildschirmzeit (heute und 7 Tage; wartet noch auf Apples Freischaltung), Bluetooth-Geräte in der Nähe, WLAN und Geräte im Netzwerk von beiden nebeneinander. Freiwillig, einzeln abschaltbar, mit Aktualisieren oder letztem Stand.
 - **Kopfhörer und Musik:** AirPods oder Bluetooth-Gerät, Lautstärke und auf Wunsch das Lied aus Apple Music. Funk kommt bei Bluetooth höchstens mit 40 % an (einstellbar).
 - **Home-Bildschirm:** Icon und Widgets passen zu dunklen, transparenten und eingefärbten Bildschirmen.
 

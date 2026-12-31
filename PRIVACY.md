@@ -1,4 +1,4 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.1.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.1.1)
 
 **Neu in 13.1.0:** Der „Vergleich“ ist freiwillig. Vor jeder iOS-Frage wählt man in der App aus, was der andere sehen darf; ohne Auswahl wird nichts erfasst. Bildschirmzeit: nur Sekunden pro Tag, höchstens 14 Tage, nie Apps oder Webseiten (Apple erlaubt das nur in der EU ab iOS 26.4; die iOS-Freigabe ist technisch weiter gefasst, RJ Love wertet auf dem iPhone nur die Tagessummen aus). Bluetooth: Namen, Art und Signalstärke von Geräten in der Nähe, keine Hardware-Adressen; das können auch Geräte fremder Leute sein. Netzwerk: WLAN-Name und Geräte, die sich selbst per Bonjour melden. Gespeichert wird nur der letzte Stand. Ausschalten löscht ihn sofort auf dem Server. Für die Offline-Anzeige merkt sich der Server je Person den Zeitpunkt des letzten Lebenszeichens, der letzten bestätigten Mitteilung und der letzten Antwort auf eine leise Nachfrage.
 

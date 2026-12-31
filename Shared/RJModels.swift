@@ -69,10 +69,28 @@ struct PresencePayload: Codable, Hashable, Sendable {
         var apart: Bool?; var worn: Bool?; var since: String?; var battery: Int?
         /// Where the shown place comes from, and what the one who looks has chosen: auto, watch or phone.
         var source: String?; var choice: String?
+        /// From server 13.4.1 on: the last sign of life, and what is allowed on the watch.
+        var seen: String?; var check: Check?
+        struct Check: Codable, Hashable, Sendable {
+            var notifications, location, motion, microphone: String?
+            var version, system: String?
+            var battery: Int?; var charging: Bool?
+            struct Right: Identifiable { let id: String; let symbol: String; let answer: String?; let need: String
+                var fine: Bool { answer == "yes" }
+                var words: String { switch answer { case "yes": "Erlaubt"; case "inUse": "Nur beim Benutzen"; case "no": "Nicht erlaubt"; case "none": "Gibt es dort nicht"; case "open": "Noch nicht gefragt"; default: "Unbekannt" } }
+            }
+            var rights: [Right] { [
+                Right(id: "Mitteilungen", symbol: "bell.fill", answer: notifications, need: "Nachrichten kommen auch ohne iPhone an"),
+                Right(id: "Standort", symbol: "location.fill", answer: location, need: "Die Uhr übernimmt den Ort, wenn das iPhone nicht dabei ist"),
+                Right(id: "Bewegung", symbol: "figure.walk", answer: motion, need: "Erkennt, ob die Uhr getragen wird"),
+                Right(id: "Mikrofon", symbol: "mic.fill", answer: microphone, need: "Sprachnachrichten und Notfallfurz")] }
+            /// Without the battery, which changes all the time.
+            var mark: String { [notifications, location, motion, microphone, version, system].map { $0 ?? "" }.joined(separator: "|") }
+        }
         var alone: Bool { apart == true && worn == true }
         var leftBehind: Bool { apart == true && worn != true }
-        var symbol: String { alone ? "applewatch.radiowaves.left.and.right" : "applewatch.slash" }
-        var words: String { alone ? "Nur mit der Uhr unterwegs" : "Ohne Uhr unterwegs" }
+        var symbol: String { apart != true ? "applewatch" : alone ? "applewatch.radiowaves.left.and.right" : "applewatch.slash" }
+        var words: String { apart != true ? "Apple Watch verbunden" : alone ? "Nur mit der Uhr unterwegs" : "Ohne Uhr unterwegs" }
     }
     /// Radio break of up to eight hours, with the words for the other person.
     var radioPauseUntil: String?

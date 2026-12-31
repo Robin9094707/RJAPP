@@ -79,7 +79,10 @@ struct WatchSettingsView: View {
                     VStack(alignment: .leading, spacing: 3) { Text(title).font(.headline); Text(detail).font(.subheadline).foregroundStyle(.secondary) }
                 }.padding(.vertical, 6).accessibilityElement(children: .combine).accessibilityIdentifier("watch-state")
             }
-            if app.myStatus?.watch?.apart == true { Section { WatchApartLine(watch: app.myStatus?.watch) } }
+            if app.features?.watchEnabled == true {
+                if link.stage != .none || app.myStatus?.watch != nil { Section("Deine Uhr") { WatchCheckRows(watch: app.myStatus?.watch, mine: true) } }
+                Section(app.partner?.displayName ?? "Schatzi") { WatchCheckRows(watch: app.partner?.presence?.watch, mine: false) }
+            }
             Section("Auf der Uhr") {
                 row("message.fill", "Chat", "Lesen, sprechen, schreiben, reagieren und Bilder ansehen")
                 row("mic.fill", "Sprachnachrichten", "Aufnehmen und anhören, auch über den Lautsprecher der Uhr")

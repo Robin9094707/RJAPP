@@ -1,4 +1,5 @@
 """Release 13.4: the Apple Watch gets its own notifications and works without the iPhone."""
+import json
 import unittest
 import uuid
 from unittest.mock import patch
@@ -81,7 +82,7 @@ class ApartTests(base.PlanTests.__mro__[1]):
 
     def test_both_see_it_and_the_watch_says_where_somebody_is(self):
         self.phone(altitude=80); self.assertNotIn('watch', self.seen())
-        self.assertEqual(self.watch(battery_level=77, horizontal_accuracy=30, location_timestamp=self.ago(minutes=1), **self.CITY), {'sharing': True})
+        self.assertEqual(self.watch(battery_level=77, horizontal_accuracy=30, location_timestamp=self.ago(minutes=1), **self.CITY)['sharing'], True)
         seen = self.seen()
         self.assertEqual((self.spot(), seen['watch']['battery'], seen['watch']['source'], seen['battery_level'], 'altitude' in seen), (self.CITY, 77, 'watch', 40, False))
         self.assertTrue(self.live(1)['live']['mine']['watch']['apart'])
@@ -97,7 +98,7 @@ class ApartTests(base.PlanTests.__mro__[1]):
 
     def test_without_sharing_the_place_is_neither_kept_nor_shown(self):
         self.phone(share=False)
-        self.assertEqual(self.watch(location_timestamp=self.ago(minutes=1), **self.CITY), {'sharing': False})
+        self.assertEqual(self.watch(location_timestamp=self.ago(minutes=1), **self.CITY)['sharing'], False)
         self.assertNotIn('latitude', self.seen()); self.assertTrue(self.seen()['watch']['apart'])
         self.assertNotIn('51.3', self.rows('SELECT payload FROM watch_state')[0]['payload'])
         self.phone(); self.watch(location_timestamp=self.ago(minutes=1), **self.CITY); self.phone(share=False)
@@ -132,6 +133,31 @@ class ApartTests(base.PlanTests.__mro__[1]):
         self.phone(); news = lambda change: base.LiveTests.news(self, 0, change)['live']['presence']
         self.assertTrue(news(self.watch)['watch']['apart']); self.watch(**self.CITY)
         self.assertEqual(news(lambda: self.call('/v1/presence/source', 0, 'POST', {'source': 'phone'}))['latitude'], self.HOME['latitude'])
+
+    CHECK = {'notifications': 'yes', 'location': 'inUse', 'motion': 'no', 'microphone': 'open', 'version': '13.4.1', 'system': '26.2', 'battery': 81, 'charging': False}
+
+    def test_both_see_that_a_watch_is_there_and_what_it_may_do(self):
+        self.phone(); self.assertNotIn('watch', self.seen())
+        self.assertEqual(self.watch(False, check=self.CHECK), {'sharing': True, 'check': True})
+        for watch in (self.seen()['watch'], self.live(1)['live']['mine']['watch']): self.assertEqual((watch['apart'], watch['check'], bool(watch['seen'])), (False, self.CHECK, True))
+        self.watch(); self.assertEqual(self.seen()['watch']['check'], self.CHECK)  # a report without it keeps what is known
+        self.do('UPDATE watch_state SET updated_at=?', self.ago(days=9)); self.do('UPDATE watch_check SET updated_at=?', self.ago(days=9)); self.assertNotIn('watch', self.seen())
+        self.call('/v1/auth/logout', 1, 'POST', {}); self.assertEqual(self.rows('SELECT * FROM watch_check'), [])
+
+    def test_only_known_answers_are_kept(self):
+        self.watch(False, check={'notifications': 'x', 'location': ['yes'], 'motion': 'none', 'version': '<b>', 'battery': 400, 'charging': 1, 'more': 'y'}); self.assertEqual(self.seen()['watch']['check'], {'motion': 'none'})
+        self.assertFalse(self.watch(False, check='x')['check'])
+
+    def test_a_watch_registered_for_notifications_counts_before_it_ever_reported(self):
+        self.register(1, 'de.rj.love.watchkitapp', 'c' * 64); watch = self.seen()['watch']
+        self.assertEqual((watch['apart'], watch['source'], 'check' in watch), (False, 'phone', False))
+
+    def test_a_message_says_when_it_came_from_the_wrist(self):
+        for device, expected in (('watch', 'watch'), (None, None), ('x', None)):
+            body = {'id': new(), 'text': 'Hallo', 'sent_from': 'watch'}
+            request = server.urllib.request.Request(self.base + '/v1/chat/messages', json.dumps(body).encode(), {'Authorization': 'Bearer ' + self.tokens[1], 'Content-Type': 'application/json', 'X-RJ-App-Version': '13.4.1', 'X-RJ-Protocol': '5'} | ({'X-RJ-Device': device} if device else {}))
+            server.urllib.request.urlopen(request).read()
+            self.assertEqual(self.call('/v1/chat', 0)['messages'][-1]['payload'].get('sent_from'), expected)
 
     def test_nonsense_is_refused_and_signing_out_clears_it(self):
         for body in ({}, {'apart': 1}, {'apart': True, 'latitude': 99, 'longitude': 1}, {'apart': True, 'latitude': 5}): self.assertEqual(self.error('/v1/presence/watch', 1, 'POST', body), 400)

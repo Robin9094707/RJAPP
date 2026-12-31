@@ -1,5 +1,7 @@
+import AVFAudio
 import CoreLocation
 import CoreMotion
+import UserNotifications
 import WatchConnectivity
 import WatchKit
 import WidgetKit
@@ -20,10 +22,12 @@ import WidgetKit
     /// What the server took last. A message lost on the way is repeated at the next chance.
     private var said: Bool { get { defaults.bool(forKey: "rjlove.watch.said") } set { defaults.set(newValue, forKey: "rjlove.watch.said") } }
     private var lost: Bool { get { defaults.bool(forKey: "rjlove.watch.lost") } set { defaults.set(newValue, forKey: "rjlove.watch.lost") } }
+    /// The permissions the server knows, so a change goes out at the next chance.
+    private var checked: String? { get { defaults.string(forKey: "rjlove.watch.checked") } set { defaults.set(newValue, forKey: "rjlove.watch.checked") } }
     private var told: Date { get { defaults.object(forKey: "rjlove.watch.told") as? Date ?? .distantPast } set { defaults.set(newValue, forKey: "rjlove.watch.told") } }
 
     private override init() { super.init(); places.delegate = self; places.desiredAccuracy = kCLLocationAccuracyHundredMeters; WKInterfaceDevice.current().isBatteryMonitoringEnabled = true }
-    func clear() { patience?.cancel(); apart = false; said = false; lost = false; sharing = false; pinged = nil; told = .distantPast; WCSession.default.outstandingUserInfoTransfers.filter { $0.userInfo[WatchWire.ping] != nil }.forEach { $0.cancel() } }
+    func clear() { patience?.cancel(); apart = false; said = false; lost = false; checked = nil; sharing = false; pinged = nil; told = .distantPast; WCSession.default.outstandingUserInfoTransfers.filter { $0.userInfo[WatchWire.ping] != nil }.forEach { $0.cancel() } }
 
     // MARK: Together or apart
 
@@ -71,7 +75,25 @@ import WidgetKit
         if line.activationState == .activated, line.isCompanionAppInstalled {
             if lost { apart = true }; if let pinged, open { if Date.now.timeIntervalSince(pinged) > 600 { apart = true } } else { letter() }
         }
-        if apart != said || apart && Date.now.timeIntervalSince(told) > 840 { await report() }
+        if apart != said || Date.now.timeIntervalSince(told) > (apart ? 840 : 10_800) { await report() }
+    }
+    /// Says that this watch is there and what it is allowed to do, so both can see it.
+    func tell() async {
+        guard WatchModel.shared.account != nil else { return }
+        let mark = await check().mark
+        if mark != checked || Date.now.timeIntervalSince(told) > 1800 { await report() }
+    }
+    func check() async -> PresencePayload.Watch.Check {
+        let device = WKInterfaceDevice.current(), notices = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        var value = PresencePayload.Watch.Check()
+        switch notices { case .denied: value.notifications = "no"; case .notDetermined: value.notifications = "open"; default: value.notifications = "yes" }
+        switch places.authorizationStatus { case .authorizedAlways: value.location = "yes"; case .authorizedWhenInUse: value.location = "inUse"; case .notDetermined: value.location = "open"; default: value.location = "no" }
+        if !CMPedometer.isStepCountingAvailable() { value.motion = "none" }
+        else { switch CMPedometer.authorizationStatus() { case .authorized: value.motion = "yes"; case .notDetermined: value.motion = "open"; default: value.motion = "no" } }
+        switch AVAudioApplication.shared.recordPermission { case .granted: value.microphone = "yes"; case .undetermined: value.microphone = "open"; default: value.microphone = "no" }
+        value.version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String; value.system = device.systemVersion
+        if device.batteryLevel >= 0 { value.battery = Int((device.batteryLevel * 100).rounded()); value.charging = device.batteryState == .charging || device.batteryState == .full }
+        return value
     }
     private var open: Bool { WCSession.default.outstandingUserInfoTransfers.contains { $0.userInfo[WatchWire.ping] != nil } }
     /// watchOS gave the letter back: the iPhone was not there to take it.
@@ -88,8 +110,9 @@ import WidgetKit
     private func report() async {
         guard !busy, let api = WatchModel.shared.api else { return }
         busy = true; defer { busy = false }
-        let state = apart
+        let state = apart, check = await check()
         var body: [String: Any] = ["apart": state]
+        if let data = try? JSONEncoder().encode(check), let known = try? JSONSerialization.jsonObject(with: data) { body["check"] = known }
         if state {
             let device = WKInterfaceDevice.current(), loading = device.batteryState == .charging || device.batteryState == .full
             if device.batteryLevel >= 0 { body["battery_level"] = Int((device.batteryLevel * 100).rounded()) }
@@ -100,9 +123,9 @@ import WidgetKit
                 body["horizontal_accuracy"] = place.horizontalAccuracy; body["location_timestamp"] = place.timestamp.rjISO8601
             }
         }
-        struct Answer: Decodable { let sharing: Bool }
+        struct Answer: Decodable { let sharing: Bool; let check: Bool? }
         // Servers before 13.4 do not know this. Then nothing is shown, and nothing is lost.
-        if let answer = try? await api.post("/v1/presence/watch", body, as: Answer.self) { sharing = answer.sharing; told = .now; said = state }
+        if let answer = try? await api.post("/v1/presence/watch", body, as: Answer.self) { sharing = answer.sharing; told = .now; said = state; if answer.check == true { checked = check.mark } }
         if state != apart, said == state { busy = false; await report() }
     }
     /// watchOS does not tell whether it is on a wrist. Whoever uses it or walks with it wears it.
@@ -137,6 +160,7 @@ import WidgetKit
 }
 
 extension WatchReach: CLLocationManagerDelegate {
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { Task { @MainActor in await self.tell() } }
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations places: [CLLocation]) { let last = places.last { $0.horizontalAccuracy >= 0 }; Task { @MainActor in self.found(last) } }
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { Task { @MainActor in self.found(nil) } }
 }

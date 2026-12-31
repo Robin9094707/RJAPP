@@ -113,13 +113,23 @@ private struct PartnerPlace: View {
 }
 private struct PartnerPhone: View {
     @Environment(AppState.self) private var app
+    @State private var watching = false
     private var presence: PresencePayload? { app.partner?.presence }
     private var name: String { app.partner?.displayName ?? "Schatzi" }
+    private var watchWords: String {
+        guard let watch = presence?.watch else { return "Nicht verbunden" }
+        let missing = watch.check?.rights.filter { $0.answer == "no" }.map(\.id) ?? []
+        return (watch.apart == true ? watch.words : "Verbunden") + (missing.isEmpty ? "" : " · nicht erlaubt: " + missing.joined(separator: ", "))
+    }
     var body: some View {
         LoveGroup("Gerade eben") {
             if let presence { PartnerPhoneFacts(presence: presence); Divider() }
             PartnerRow("Genaue Angaben und Vergleich", "iphone.gen3", LovePalette.cyan, .facts)
-        }
+            if app.features?.watchEnabled == true {
+                LoveRowDivider()
+                Button { watching = true } label: { PartnerLine(title: "Apple Watch", symbol: presence?.watch?.symbol ?? "applewatch", tint: LovePalette.pink, detail: watchWords) }.buttonStyle(.plain).accessibilityIdentifier("partner-watch")
+            }
+        }.sheet(isPresented: $watching) { WatchCheckSheet() }
         if let audio = presence?.audio, audio.kind != "speaker" || presence?.music != nil { AudioDeviceCard(audio: audio, music: presence?.music, name: name, updated: presence?.updatedAt?.rjDate) }
     }
 }

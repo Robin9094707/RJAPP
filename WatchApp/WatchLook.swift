@@ -3,7 +3,8 @@ import SwiftUI
 /// The round picture of the other one, or the first letter.
 struct WatchFace: View {
     var size: CGFloat = 34
-    @Environment(WatchModel.self) private var model
+    /// Not from the environment: a marker on a map does not get it, and the app would crash there.
+    private var model: WatchModel { .shared }
     var body: some View {
         ZStack {
             if let picture = AvatarStore.shared.partner { Image(uiImage: picture).resizable().scaledToFill() }

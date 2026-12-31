@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.4.0)
+# RJ Love – aktuelle Funktionen (App 13.4.1)
+
+## Stand 13.4.1
+
+- Uhr-Symbol im Chat, sobald die Uhr des anderen verbunden ist. Im Profil unter „Apple Watch“ sehen beide, was auf beiden Uhren erlaubt ist.
+- Unter Nachrichten von der Uhr steht „Per Apple Watch gesendet“.
+- Das Plus-Menü passt sich jeder Bildschirmhöhe an und lässt sich scrollen.
 
 ## Stand 13.4.0
 

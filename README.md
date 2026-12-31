@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.4.0 (Build 1340), Python-Server 13.4.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.4.1 (Build 1341), Python-Server 13.4.1, Protokoll 5.**
 
+- **[13.4.1 – Uhr verbunden?](RELEASE-13.4.1.md):** Uhr-Symbol, gegenseitige Diagnose, „Per Apple Watch gesendet“, Plus-Menü scrollt, Absturz auf der Uhr behoben. Auf dem Server nur die Python-Datei ersetzen.
 - **[13.4.0 – Apple Watch](RELEASE-13.4.0.md):** freiwillige Uhr-App mit Chat, Sprache, Notfallfurz und Zifferblatt-Anzeigen, auch ohne iPhone in der Nähe. Auf dem Server nur die Python-Datei ersetzen.
 - **[13.3.0 – Überraschungen, Planen, Still und alles live](RELEASE-13.3.0.md):** dazu Sprachnachrichten als Text auf dem iPhone, Serverspeicher und Videos im Stream. Auf dem Server nur die Python-Datei ersetzen.
 - **[13.2.1 – Notfallfurz wieder vollständig, Empfang des anderen](RELEASE-13.2.1.md):** Auf dem Server nur die Python-Datei ersetzen.

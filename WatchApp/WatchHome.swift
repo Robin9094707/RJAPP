@@ -93,6 +93,7 @@ struct WatchHome: View {
 
 struct WatchInfo: View {
     @Environment(WatchModel.self) private var model
+    @State private var check: PresencePayload.Watch.Check?
     var body: some View {
         List {
             Section {
@@ -103,6 +104,13 @@ struct WatchInfo: View {
                 if !WatchOutbox.shared.items.isEmpty { LabeledContent("Wird gesendet", value: "\(WatchOutbox.shared.items.count)") }
                 if WatchHearts.waiting > 0 { LabeledContent("Herzen warten", value: "\(WatchHearts.waiting)") }
             } footer: { Text("Die Uhr nutzt die Anmeldung deines iPhones. Meldest du dich dort ab, ist auch die Uhr abgemeldet.") }
+            if let check {
+                Section {
+                    ForEach(check.rights) { right in
+                        HStack { Image(systemName: right.symbol).foregroundStyle(right.fine ? .green : .orange).frame(width: 24); VStack(alignment: .leading) { Text(right.id); Text(right.words).font(.caption2).foregroundStyle(.secondary) } }.accessibilityElement(children: .combine)
+                    }
+                } header: { Text("Erlaubt") } footer: { Text("Ihr seht das beide. Ändern: Mitteilungen in der Watch-App auf dem iPhone, alles andere hier in den Einstellungen unter Datenschutz.") }
+            }
             Section {
                 ForEach(WatchOutbox.shared.items.filter { $0.failure != nil }) { item in
                     Button { WatchOutbox.shared.retry(item.id) } label: { WatchTile(title: item.fart ? "Furz nicht gesendet" : "Nachricht nicht gesendet", detail: (item.failure ?? "") + " Tippe zum Wiederholen.", symbol: "exclamationmark.arrow.circlepath", tint: .orange) }
@@ -110,6 +118,6 @@ struct WatchInfo: View {
                 }
                 Button("Neu verbinden", systemImage: "arrow.clockwise") { WatchLink.shared.ask(); model.stop(false); model.start() }
             }
-        }.navigationTitle("Verbindung")
+        }.navigationTitle("Verbindung").task { check = await WatchReach.shared.check(); await WatchReach.shared.tell() }
     }
 }

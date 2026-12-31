@@ -52,6 +52,9 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var transcriptSource: String?
     /// Arrives without sound, vibration or a lit display (13.3).
     var silent: Bool?
+    /// "watch" when it was sent from the Apple Watch (13.4.1). The server writes it.
+    var sentFrom: String?
+    var fromWatch: Bool { sentFrom == "watch" }
     /// Media somebody cleared from the server (13.3).
     var removed: [Removed]?
     struct Removed: Codable, Hashable, Sendable { var assetID: String; var kind: ChatAttachment.Kind?; var name: String?; var at: String?; var by: String?; enum CodingKeys: String, CodingKey { case kind, name, at, by; case assetID = "asset_id" } }
@@ -60,7 +63,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
         case text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
-        case transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
+        case sentFrom = "sent_from", transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
     var items: [ChatAttachment] {

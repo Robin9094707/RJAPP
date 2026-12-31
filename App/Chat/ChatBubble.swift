@@ -106,6 +106,7 @@ struct ChatRowView: View, Equatable {
             }
             if effect != nil, !message.deleted { Button { replay(message, effect!) } label: { Label("Mit \(effect!.title) gesendet", systemImage: "arrow.counterclockwise").font(.caption2.weight(.semibold)) }.tint(theme.tint).padding(.horizontal, 6).padding(.top, 1) }
             if message.payload.editedAt != nil, !message.deleted { Text("Bearbeitet").font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6) }
+            if message.payload.fromWatch, !message.deleted { ChatFromWatch() }
             if mine, message.payload.silent == true, !message.deleted { Image(systemName: "bell.slash.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityLabel("Still gesendet").accessibilityIdentifier("chat-silent") }
             if row.outgoing != nil { sending(message) }
             else if let status = row.status { Text(status).font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6).contentTransition(.opacity).accessibilityIdentifier("chat-status") }
@@ -638,5 +639,13 @@ struct TypingBubble: View {
                 else { if let symbol { Image(systemName: symbol).font(.footnote).foregroundStyle(LovePalette.pink) }; ForEach(0..<3, id: \.self) { i in let wave = calm ? 0.5 : max(0, sin(t * 5.2 - Double(i) * 0.75)); Circle().fill(.secondary).frame(width: 8.5, height: 8.5).opacity(0.38 + 0.62 * wave).scaleEffect(0.86 + 0.2 * wave) } }
             }.frame(height: 21).padding(.horizontal, 14).padding(.vertical, 8).background { BubbleShape(mine: false).fill(Color.chatTheirs) }
         }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .ignore).accessibilityLabel(PartnerSeenLine.words(typing: kind, activity: nil, now: .now))
+    }
+}
+
+/// Below a message that came from the wrist. Nothing stands below the ones from an iPhone.
+private struct ChatFromWatch: View {
+    var body: some View {
+        HStack(spacing: 3) { Image(systemName: "applewatch").font(.system(size: 10, weight: .semibold)); Text("Per Apple Watch gesendet") }
+            .font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6).accessibilityElement(children: .combine).accessibilityIdentifier("chat-from-watch")
     }
 }

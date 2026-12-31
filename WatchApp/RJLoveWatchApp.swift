@@ -14,7 +14,7 @@ import WatchKit
         .onChange(of: phase) { _, now in
             switch now {
             case .active:
-                model.start(); model.markRead(); WatchReach.shared.look(); Task { await WatchPush.start(); await WatchReach.shared.prepare() }
+                model.start(); model.markRead(); WatchReach.shared.look(); Task { await WatchPush.start(); await WatchReach.shared.prepare(); await WatchReach.shared.tell() }
                 #if DEBUG
                 let places: [String: WatchPlace] = ["chat": .chat, "partner": .partner, "farts": .farts, "record": .record, "status": .status, "surprise": .surprise, "info": .info]
                 if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-open=") }), let place = places[String(lab.dropFirst(11))], model.path.isEmpty { model.path = [place] }

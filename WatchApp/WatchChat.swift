@@ -118,6 +118,7 @@ struct WatchBubble: View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
             if message.deleted { Text("Nachricht gelöscht").font(.footnote.italic()).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.vertical, 6).overlay(WatchBubbleShape(mine: mine, tail: last).stroke(.white.opacity(0.18))) }
             else { content.padding(.bottom, message.reactions.isEmpty ? 0 : 11).overlay(alignment: mine ? .bottomLeading : .bottomTrailing) { reactions } }
+            if message.payload.fromWatch, !message.deleted { Label("Per Apple Watch", systemImage: "applewatch").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.secondary) }
             if let status { Text(status + (message.payload.editedAt != nil ? " · Bearbeitet" : "")).font(.system(size: 11)).foregroundStyle(.secondary).contentTransition(.opacity) }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading).padding(mine ? .leading : .trailing, 20).padding(.bottom, last ? 5 : 0)

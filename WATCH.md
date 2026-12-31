@@ -1,6 +1,6 @@
 # Apple Watch
 
-Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.0.md](RELEASE-13.4.0.md).
+Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.0.md](RELEASE-13.4.0.md), Diagnose und „Per Apple Watch gesendet“ in [RELEASE-13.4.1.md](RELEASE-13.4.1.md).
 
 - `WatchApp/`: die Uhr-App. `WatchWidgets/`: Zifferblatt und Kontrollzentrum. `WatchShared/`: was beide brauchen.
 - `App/PhoneWatchLink.swift` gibt der eigenen Uhr die Anmeldung, und nur auf ihre Frage. Die Uhr meldet sich nie selbst an, denn eine Anmeldung beendet die des iPhones.

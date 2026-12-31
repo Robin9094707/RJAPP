@@ -49,7 +49,8 @@ struct WatchPartner: View {
         guard let value = model.presence else { return [] }
         var list: [Fact] = []
         if let battery = value.batteryLevel { list.append(Fact(id: value.batteryState == "charging" ? "Lädt" : value.lowPowerMode == true ? "Stromsparen" : "Akku", value: "\(battery) %", symbol: value.batteryState == "charging" ? "battery.100percent.bolt" : battery <= 20 ? "battery.25percent" : "battery.75percent", tint: WatchBattery.tint(battery, charging: value.batteryState == "charging"))) }
-        if let net = value.wifiName ?? value.networkDetail ?? value.networkType { list.append(Fact(id: "Netz", value: net, symbol: value.wifiName != nil ? "wifi" : "antenna.radiowaves.left.and.right", tint: LovePalette.blue)) }
+        if let net = value.wifiName ?? value.networkDetail ?? value.networkType.map({ $0 == "wifi" ? "WLAN" : $0 == "cellular" ? "Mobilfunk" : $0 }) { list.append(Fact(id: "Netz", value: net, symbol: value.wifiName != nil ? "wifi" : "antenna.radiowaves.left.and.right", tint: LovePalette.blue)) }
+        if let watch = value.watch, watch.apart != true { list.append(Fact(id: "Apple Watch", value: "Verbunden", symbol: "applewatch", tint: LovePalette.pink)) }
         if let motion = value.motion, motion != "Unbekannt" { list.append(Fact(id: "Bewegung", value: MotionPresentation.title(motion), symbol: MotionPresentation.symbol(motion), tint: LovePalette.cyan)) }
         if let steps = value.steps { list.append(Fact(id: "Schritte", value: steps.formatted(.number.locale(Locale(identifier: "de_DE"))), symbol: "shoeprints.fill", tint: LovePalette.coral)) }
         if let sleep = value.sleepMinutes, sleep > 0 { list.append(Fact(id: "Schlaf", value: "\(sleep / 60) h \(sleep % 60) min", symbol: "bed.double.fill", tint: LovePalette.violet)) }

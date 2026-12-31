@@ -238,11 +238,14 @@ struct ChatPlusMenu: View {
         Item(id: "Geplant", symbol: "calendar.badge.clock", color: LovePalette.blue) { app.open(.plans) },
         Item(id: "Alles", symbol: "square.grid.2x2.fill", color: Color(chatRGB: 0x5E6472)) { app.open(.partner) }] }
     var body: some View {
-        // Decided once. Asking for the fitting size again in every frame made the menu stutter while it opened.
-        Group { if scrolls { ScrollView { content }.scrollIndicators(.hidden) } else { content.fixedSize(horizontal: false, vertical: true) } }
-            .frame(maxWidth: 420).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        // As tall as its content, but never taller than the room between header and field. What does not fit can be scrolled.
+        ScrollView { content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0; Self.known = $0 } }
+            .scrollBounceBehavior(.basedOnSize).scrollIndicatorsFlash(onAppear: true).accessibilityIdentifier("plus-menu")
+            .frame(maxWidth: 420, maxHeight: tall).clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous)).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
-    private var scrolls: Bool { typeSize >= .xxLarge || (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.height }.first ?? 0) < 780 }
+    /// The height from last time, so the menu opens in its final size without a jump.
+    private static var known: CGFloat = 690
+    @State private var tall = ChatPlusMenu.known
     private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             grid(attach); Divider()

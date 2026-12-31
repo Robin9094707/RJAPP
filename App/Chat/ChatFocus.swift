@@ -111,7 +111,7 @@ struct ChatInfoSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { line("Gesendet", message.createdAt, "paperplane"); if message.ownerID == ChatStore.shared.me { line("Zugestellt", message.deliveredAt ?? message.readAt, "checkmark"); line("Gelesen", message.readAt, "eye") }; if message.payload.editedAt != nil { line("Bearbeitet", message.payload.editedAt, "pencil") }; if message.pinnedAt != nil { line("Angeheftet", message.pinnedAt, "pin") } }
+                Section { line("Gesendet", message.createdAt, "paperplane"); if message.payload.fromWatch { LabeledContent { Text("Apple Watch") } label: { Label("Von", systemImage: "applewatch") } }; if message.ownerID == ChatStore.shared.me { line("Zugestellt", message.deliveredAt ?? message.readAt, "checkmark"); line("Gelesen", message.readAt, "eye") }; if message.payload.editedAt != nil { line("Bearbeitet", message.payload.editedAt, "pencil") }; if message.pinnedAt != nil { line("Angeheftet", message.pinnedAt, "pin") } }
                 if !message.reactions.isEmpty { Section("Reaktionen") { ForEach(message.reactions, id: \.userID) { LabeledContent($0.userID == ChatStore.shared.me ? "Du" : partner, value: $0.emoji) } } }
                 if message.ownerID == ChatStore.shared.me { Section { Text("Eigene Nachrichten lassen sich bis 1 Stunde nach dem Senden bearbeiten oder für beide löschen.").font(.footnote).foregroundStyle(.secondary) } }
             }.navigationTitle("Info").navigationBarTitleDisplayMode(.inline)

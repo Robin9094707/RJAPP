@@ -13,6 +13,10 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "watch-linked", symbol: "checkmark.applewatch", tint: LovePalette.pink, title: "Ist die Uhr verbunden?",
+                        detail: "Ein Uhr-Symbol im Chat zeigt es. Im Profil unter „Apple Watch“ seht ihr beide, was auf euren Uhren erlaubt ist."),
+        WhatsNewFeature(id: "from-watch", symbol: "message.fill", tint: LovePalette.cyan, title: "Per Apple Watch gesendet",
+                        detail: "Das steht unter Nachrichten, die vom Handgelenk kommen."),
         WhatsNewFeature(id: "watch", symbol: "applewatch", tint: LovePalette.pink, title: "RJ Love auf der Apple Watch",
                         detail: "Chat, Sprachnachrichten, Notfallfurz, Herz und Überraschungen am Handgelenk. Ganz freiwillig: In der Watch-App auf „Installieren“ tippen, mehr nicht."),
         WhatsNewFeature(id: "watch-alone", symbol: "antenna.radiowaves.left.and.right", tint: LovePalette.blue, title: "Auch ohne iPhone",
@@ -138,7 +142,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.4.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.4.1").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

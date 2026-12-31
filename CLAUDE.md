@@ -58,3 +58,6 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Im iPhone-Simulator fehlt `appconduitd`, deshalb verbindet sich die iPhone-App dort nie mit der Uhr. Zum Prüfen gibt es `--lab-wire=` und `--lab-account=`.
 - Modelle, die auch die Uhr braucht, gehören in eigene Dateien ohne UIKit und ActivityKit. Beim Bauen kein `-sdk iphoneos` angeben, sonst baut das Uhr-Ziel falsch.
 - Welcher Ort gilt (Uhr oder iPhone), entscheidet nur `add_watch` im Server; die Angaben des iPhones werden dabei nie überschrieben.
+- Marker in einer SwiftUI-`Map` bekommen auf der Uhr keine `@Environment`-Objekte, die App stürzt sonst ab. `WatchFace` nutzt deshalb `WatchModel.shared`.
+- Was ins Chatfenster gelegt wird (Plus-Menü), nie nach fester Bildschirmhöhe auslegen: `ScrollView` mit gemessener Höhe, sonst liegt es bei manchen iPhones unter der Kopfzeile.
+- „Per Apple Watch gesendet“ (`sent_from`) setzt der Server anhand von `X-RJ-Device: watch`, nie die App im Inhalt.

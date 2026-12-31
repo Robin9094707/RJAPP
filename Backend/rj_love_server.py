@@ -55,7 +55,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.4.0"
+APP_VERSION = "13.4.1"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -647,6 +647,11 @@ class Database:
                 CREATE INDEX IF NOT EXISTS devices_user ON devices(user_id);
 
                 CREATE TABLE IF NOT EXISTS watch_state (
+                    user_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS watch_check (
                     user_id TEXT PRIMARY KEY,
                     payload TEXT NOT NULL,
                     updated_at TEXT NOT NULL
@@ -1549,7 +1554,10 @@ class NotificationHub:
         status, reason = self.app.apns.deliver(user_id, watch["device_token"], watch["environment"], {k: v for k, v in payload.items() if k != "rj_image"} | {"aps": aps},
             topic=WATCH_BUNDLE_ID, push_type="alert", expiration=int(time.time()) + (300 if alarm else 86400))
         if status == "410" or reason in {"BadDeviceToken", "Unregistered"}:
-            with self.app.database.connect() as db: db.execute("DELETE FROM watch_devices WHERE device_token=?", (watch["device_token"],))
+            with self.app.database.connect() as db:
+                db.execute("DELETE FROM watch_devices WHERE device_token=?", (watch["device_token"],))
+                if reason != "BadDeviceToken":  # RJ Love was removed from the watch
+                    for table in ("watch_state", "watch_check"): db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
         return status == "200"
 
     def image_url(self, event, user_id):
@@ -2811,7 +2819,7 @@ class RJLoveApplication:
                 fingerprint = self.credential_fingerprint(user)
                 row = db.execute("SELECT fingerprint FROM credential_versions WHERE user_id=?", (user["id"],)).fetchone()
                 if row is None or row["fingerprint"] != fingerprint:
-                    for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
+                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (user["id"],))
                     db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user["id"], fingerprint))
 
@@ -2836,7 +2844,7 @@ class RJLoveApplication:
                 raise
             with self.database.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
-                for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
+                for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
                     db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
                 db.execute("INSERT INTO credential_versions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint", (user_id, self.credential_fingerprint(user)))
 
@@ -2847,7 +2855,7 @@ class RJLoveApplication:
         expires = created + dt.timedelta(days=int(self.config["server"].get("session_days", 30)))
         with self.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
+            for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
             db.execute(
                 "INSERT INTO sessions(token_hash,user_id,device_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?,?)",
@@ -3551,8 +3559,15 @@ class RJLoveApplication:
             if (parse_iso(status.get("radio_pause_until")) or utc_now()) <= utc_now(): status.pop("radio_pause_until",None);status.pop("radio_pause_message",None)
             presences.setdefault(row["user_id"],{}).update(status)
         choice = db.execute("SELECT source FROM place_choice WHERE user_id=?", (viewer,)).fetchone()
-        for row in db.execute("SELECT * FROM watch_state"):
-            RJLoveApplication.add_watch(presences.setdefault(row["user_id"], {}), json.loads(row["payload"]), parse_iso(row["updated_at"]), choice[0] if choice and row["user_id"] != viewer else "auto")
+        rows = {table: {row["user_id"]: row for row in db.execute(f"SELECT * FROM {table}")} for table in ("watch_state", "watch_check", "watch_devices")}
+        for user in {key for table in rows.values() for key in table}:
+            state, check, device = (rows[table].get(user) for table in ("watch_state", "watch_check", "watch_devices"))
+            seen = max(parse_iso(row["updated_at"]) for row in (state, check, device) if row)
+            # Registered for notifications: it is there until Apple says otherwise. Without that, a week of silence ends it.
+            if not device and utc_now() - seen > dt.timedelta(days=7): continue
+            value = presences.setdefault(user, {})
+            RJLoveApplication.add_watch(value, json.loads(state["payload"]) if state else {"apart": False}, parse_iso(state["updated_at"]) if state else None, choice[0] if choice and user != viewer else "auto")
+            value["watch"] |= {"seen": iso(seen)} | ({"check": json.loads(check["payload"])} if check else {})
         return presences
 
     WATCH_HOURS = 2  # without news for so long nobody claims anymore that watch and iPhone are apart
@@ -3569,7 +3584,6 @@ class RJLoveApplication:
     def add_watch(value: dict[str, Any], state: dict[str, Any], updated, choice: str = "auto") -> None:
         """What the watch says is kept beside the report of the iPhone, never written over it. Whoever looks may choose between the two."""
         age = utc_now() - updated if updated else dt.timedelta(days=99)
-        if age > dt.timedelta(days=7): return
         hours = lambda n: dt.timedelta(hours=n)
         apart, worn = bool(state.get("apart")) and age <= hours(RJLoveApplication.WATCH_HOURS), RJLoveApplication.watch_worn(state)
         value["watch"] = {"apart": apart, "source": "phone", "choice": choice} | ({"worn": worn, "since": state.get("since")} if apart else {}) | ({"battery": state["battery"]} if apart and "battery" in state else {})
@@ -3592,6 +3606,18 @@ class RJLoveApplication:
         with self.database.connect() as db: db.execute("INSERT INTO place_choice VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET source=excluded.source", (user_id, source))
         self.chat.wake()
         return {"source": source}
+
+    WATCH_RIGHTS = {"notifications": ("yes", "no", "open"), "location": ("yes", "inUse", "no", "open"), "motion": ("yes", "no", "open", "none"), "microphone": ("yes", "no", "open")}
+
+    @staticmethod
+    def watch_check(raw: Any) -> dict[str, Any]:
+        """What is allowed on the watch, for both to see. Only known answers are kept."""
+        if not isinstance(raw, dict): return {}
+        check = {k: raw[k] for k, allowed in RJLoveApplication.WATCH_RIGHTS.items() if isinstance(raw.get(k), str) and raw[k] in allowed}
+        check |= {k: raw[k] for k in ("version", "system") if isinstance(raw.get(k), str) and re.fullmatch(r"[0-9.]{1,16}", raw[k])}
+        if type(raw.get("battery")) is int and 0 <= raw["battery"] <= 100: check["battery"] = raw["battery"]
+        if type(raw.get("charging")) is bool: check["charging"] = raw["charging"]
+        return check
 
     def save_watch(self, user_id: str, body: dict[str, Any]) -> dict[str, Any]:
         if type(body.get("apart")) is not bool: raise APIError(400, "invalid_watch", "Angaben der Uhr ungültig.")
@@ -3622,9 +3648,11 @@ class RJLoveApplication:
                         if self.far(state["first"], spot): state["travelled"] = True
                     if "phone" not in state and number(phone.get("latitude")) and number(phone.get("longitude")): state["phone"] = {k: phone[k] for k in ("latitude", "longitude")}
             db.execute("INSERT INTO watch_state VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (user_id, json.dumps(state), iso_now()))
+            check, before = self.watch_check(body.get("check")), db.execute("SELECT payload FROM watch_check WHERE user_id=?", (user_id,)).fetchone()
+            if check: db.execute("INSERT INTO watch_check VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (user_id, json.dumps(check), iso_now()))
             db.execute("COMMIT")
-        if state != old: self.chat.wake()
-        return {"sharing": sharing}
+        if state != old or check and (not before or json.loads(before[0]) != check): self.chat.wake()
+        return {"sharing": sharing, "check": bool(check)}
 
     def add_quiet(self, presences: dict[str, Any]) -> None:
         """Both see a running quiet time, no matter whether a plan or a hand started it. The same goes for a cut connection."""
@@ -4584,6 +4612,8 @@ class ChatService:
     def send(self, handler, user_id, body):
         record_id = self.identifier(body.get("id"))
         payload = self.clean(body)
+        headers = getattr(handler, "headers", None)
+        if headers and headers.get("X-RJ-Device") == "watch": payload["sent_from"] = "watch"
         raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")); size = len(raw.encode()); now = iso_now()
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -8188,7 +8218,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         with self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
-            for table in ("devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
+            for table in ("devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
                 db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
         self.send_empty()
 
@@ -8408,11 +8438,11 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             prior_payload=json.loads(old["payload"]) if old else {}
             if old and kind=="chat" and owner_id==user_id:
                 if prior_payload.get("deleted"):raise APIError(410,"message_deleted","Diese Nachricht wurde bereits gelöscht.")
-                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","color","reply_to","reply_event","forwarded","edited_at","silent","removed","transcript","transcript_source"}):
+                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","color","reply_to","reply_event","forwarded","edited_at","silent","sent_from","removed","transcript","transcript_source"}):
                     row=db.execute("SELECT * FROM records WHERE id=?",(record_id,)).fetchone();db.execute("ROLLBACK")
                     self.send_json(200,self._record_dict(row));return  # sent twice after a lost answer
                 self.app.chat.own_recent(db,user_id,record_id,"bearbeiten")
-                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","color","reply_to","reply_event","forwarded","silent","removed","transcript","transcript_source") if k in prior_payload},**payload,"edited_at":now}
+                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","color","reply_to","reply_event","forwarded","silent","sent_from","removed","transcript","transcript_source") if k in prior_payload},**payload,"edited_at":now}
                 raw_payload=json.dumps(payload,ensure_ascii=False,separators=(",",":"));size=len(raw_payload.encode())
             if old and kind in {"moment","instant"} and "poster_base64" not in payload and prior_payload.get("poster_base64"):
                 payload["poster_base64"]=prior_payload["poster_base64"];raw_payload=json.dumps(payload,ensure_ascii=False);size=len(raw_payload.encode())
@@ -8849,6 +8879,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("DELETE FROM watch_devices WHERE user_id=? OR device_token=?", (user_id, token))
                 db.execute("INSERT INTO watch_devices VALUES(?,?,?,?)", (user_id, token, environment, iso_now()))
+            self.app.chat.wake()
             return self.send_empty()
         if bundle_id not in {APP_BUNDLE_ID, LEGACY_BUNDLE_ID, self.app.config["apns"].get("bundle_id")}:
             raise APIError(422, "push_topic_mismatch", "Die Bundle-ID dieser App ist auf dem Server nicht vorgesehen.")
@@ -9050,7 +9081,7 @@ def main() -> int:
                                 if not password.startswith("scrypt$"):
                                     old["password"] = app.encode_password(password)
                                 with app.database.connect() as db:
-                                    for table in ("sessions", "devices", "watch_devices", "watch_state", "nearby", "live_activities", "radio_members", "radio_floor"):
+                                    for table in ("sessions", "devices", "watch_devices", "watch_state", "watch_check", "nearby", "live_activities", "radio_members", "radio_floor"):
                                         db.execute(f"DELETE FROM {table} WHERE user_id=?", (old["id"],))
                         app.save_config()
                     app.synchronize_credential_versions()

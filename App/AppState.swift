@@ -279,7 +279,7 @@ final class AppState {
                 location.sharingEnabled = false
                 WidgetSharedStore.clearPendingThoughts()
                 WidgetSharedStore.saveSnapshot(WidgetSnapshot())
-                UserDefaults.standard.removeObject(forKey: "rjlove.chat-draft")
+                DraftText.shared.clear()
             }
             profile = newProfile
             Self.saveProfile(newProfile)
@@ -287,6 +287,7 @@ final class AppState {
             api.configure(baseURL: url, token: response.token)
             phase = .authenticated
             connectionMessage = "Verbunden"
+            keepLogin()
             acceptQuickCaptureRequest()
             DebugLogger.shared.log("Anmeldung erfolgreich", category: "Server")
             await syncNow(showErrors: true)
@@ -301,8 +302,14 @@ final class AppState {
         }
     }
 
+    /// While signing out nothing that is still running may put the sign-in back.
+    @ObservationIgnored private var leaving = false
     func logout() async {
+        leaving = true; defer { leaving = false }
         sessionRevision = UUID()
+        // First of all: even without a network nobody is signed in again by iCloud.
+        UserDefaults.standard.set(true, forKey: CloudLogin.outKey)
+        if let profile { CloudLogin.forget(profile.username) }
         await DocumentFileCache.shared.clear()
         await SettingsBackup.shared.sync(app:self)
         SettingsBackup.shared.reset()
@@ -329,7 +336,7 @@ final class AppState {
         showingEvening=false
         notificationDestination=nil
         thoughts = [:]
-        UserDefaults.standard.removeObject(forKey: "rjlove.chat-draft")
+        DraftText.shared.clear()
         queuedPresenceTask?.cancel()
         location.stop()
         storageUsedBytes = 0
@@ -366,12 +373,16 @@ final class AppState {
         if let value = live.duet { DuetCenter.shared.adopt(value) }
         if let value = live.effects { EffectCenter.shared.app = self; EffectCenter.shared.adopt(value) }
         if let value = live.notice { NoticeCenter.shared.app = self; NoticeCenter.shared.adopt(value) }
+        if live.presence != nil || live.mine != nil { NapCenter.shared.app = self; NapCenter.shared.look() }
         if live.people != nil || live.presence != nil { updateWidgetSnapshot() }
         // Whether these are new or only unknown yet: right after a full comparison nothing has to be loaded again.
         if first, lastSync.map({ Date.now.timeIntervalSince($0) < 3 }) ?? true { return }
         if live.farts != nil { Task { await refreshFarts() } }
         if live.rest != nil { if isSyncing { syncAgain = true } else { Task { await syncNow(showErrors: false) } } }
     }
+    #if DEBUG
+    func pretend(_ nap: PresencePayload.Nap) { if !partners.isEmpty { partners[0].presence?.nap = nap } }
+    #endif
     func lineBroke() { for id in activity.keys where activity[id]?.online != nil { activity[id]?.online = nil } }
     /// Newer states of recordings that came along with their card in the chat.
     func adopt(clips: [FartClip]) {
@@ -465,6 +476,8 @@ final class AppState {
             if case .server(let status, _) = error, status == 401 {
                 // Expiration is not an explicit logout: keep offline data and local drafts.
                 sessionRevision = UUID()
+                // What the server no longer takes must not be offered again. A newer one from another device stays.
+                if let old = KeychainStore.get(Self.tokenKey) { for kept in CloudLogin.all() where kept.token == old { CloudLogin.remove(kept.id) } }
                 KeychainStore.delete(Self.tokenKey)
                 pollTask?.cancel(); pollTask=nil
                 phase = .setup
@@ -816,7 +829,7 @@ final class AppState {
             pendingSweet = records.filter { $0.kind == .chat && $0.ownerID != me?.id && $0.payload.autoplay == true }.sorted { $0.createdAt < $1.createdAt }.first { record in !openedRecords.contains { $0.recordID == record.id && $0.userID == me?.id } && !defaults.bool(forKey:"rjlove.opened."+record.id) }
         }
         if pendingSweet == nil { pendingPhotoRequest = openPhotoWish }
-        if pendingSweet==nil,pendingPhotoRequest==nil,path.isEmpty,Date.now.timeIntervalSince(activeSince)<20,(UserDefaults.standard.string(forKey:"rjlove.chat-draft") ?? "").isEmpty,
+        if pendingSweet==nil,pendingPhotoRequest==nil,path.isEmpty,Date.now.timeIntervalSince(activeSince)<20,DraftText.shared.text.isEmpty,
            UserDefaults.standard.object(forKey:"rjlove.evening-auto") == nil || UserDefaults.standard.bool(forKey:"rjlove.evening-auto"),
            Calendar.current.component(.hour,from:.now)>=19,
            UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).flatMap(\.windows).first(where:{$0.isKeyWindow})?.rootViewController?.presentedViewController == nil,
@@ -965,7 +978,36 @@ final class AppState {
         }
     }
 
+    /// From now on this sign-in survives deleting the app.
+    private func keepLogin() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview") { return }
+        #endif
+        guard phase == .authenticated, !leaving, let profile, let token = KeychainStore.get(Self.tokenKey) else { return }
+        UserDefaults.standard.set(false, forKey: CloudLogin.outKey)
+        let kept = CloudLogin.Kept(server: profile.baseURL, username: profile.username, token: token, device: deviceID, model: UIDevice.current.model)
+        Task.detached(priority: .utility) { CloudLogin.keep(kept) }
+    }
+    /// The sign-in from the iCloud Keychain, after the app was installed anew. The server still has the last word.
+    func resume(_ kept: CloudLogin.Kept) {
+        guard phase != .authenticated, Self.normalizedServerURL(kept.server) != nil, (try? KeychainStore.set(kept.token, for: Self.tokenKey)) != nil else { return }
+        sessionRevision = UUID()
+        UserDefaults.standard.set(kept.device, forKey: Self.deviceIDKey)
+        profile = ServerProfile(baseURL: kept.server, username: kept.username); Self.saveProfile(profile!)
+        DebugLogger.shared.log("Anmeldung aus dem iCloud-Schlüsselbund", category: "Server")
+        restoreSession()
+    }
+    /// Freshly installed on a new iPhone, iCloud may need a moment until the sign-in arrives.
+    func awaitCloudLogin() async {
+        for _ in 0..<60 {
+            guard phase == .setup, !Task.isCancelled else { return }
+            if let kept = CloudLogin.automatic { resume(kept); if phase == .authenticated { await activate() }; return }
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
     private func restoreSession() {
+        if profile == nil, let kept = CloudLogin.automatic { resume(kept); return }
         guard let profile, let url = Self.normalizedServerURL(profile.baseURL) else {
             phase = .setup; connectionMessage = "Server einrichten"; return
         }
@@ -990,6 +1032,7 @@ final class AppState {
             apply(cached); ChatStore.shared.attach(self)
         }
         phase = .authenticated
+        keepLogin()
         connectionMessage = lastSync == nil ? "Gespeicherte Sitzung" : "Offline-Daten geladen · synchronisiere …"
     }
 

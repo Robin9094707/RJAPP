@@ -11,8 +11,8 @@ struct MessengerView: View {
     @State private var model = ChatDraftModel()
     // Only the composer observes each keystroke. Send, edit and drop read the current draft on demand.
     private var text: String {
-        get { UserDefaults.standard.string(forKey: ChatComposer.draftKey) ?? "" }
-        nonmutating set { UserDefaults.standard.set(newValue, forKey: ChatComposer.draftKey) }
+        get { DraftText.shared.text }
+        nonmutating set { DraftText.shared.set(newValue) }
     }
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
     @State private var focused = false
@@ -61,7 +61,7 @@ struct MessengerView: View {
             #endif
             .animation(.spring(duration: 0.3), value: model.hovering)
             .onDrop(of: ChatDrop.types, isTargeted: Binding(get: { model.hovering }, set: { model.hovering = $0 })) { providers in
-                model.take(providers) { words in text += (text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " ") + words }; return true
+                model.take(providers) { DraftText.shared.append($0) }; return true
             }
             .navigationBarTitleDisplayMode(.inline).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .toolbar {
@@ -283,6 +283,13 @@ struct MessengerView: View {
             focused = false
             try? lines.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "sendfar.txt"), atomically: true, encoding: .utf8)
         case "notice": NoticeCenter.shared.preview(theirs: true, app)
+        case "nap": NapCenter.shared.preview(app, theirs: true)
+        case "nap-rest": NapCenter.shared.preview(app, theirs: true, kind: "rest")
+        case "nap-watch": NapCenter.shared.preview(app, theirs: true, kind: "sleep")
+        case "nap-mine": NapCenter.shared.preview(app, theirs: false, minutes: 1)
+        case "nap-ask": NapCenter.shared.preview(app, theirs: false)
+        case "me": NapCenter.shared.app = app; app.open(.status)
+        case "me-nap": NapCenter.shared.preview(app, theirs: false, minutes: 1); app.open(.status)
         case "notice-chip": NoticeCenter.shared.preview(theirs: false, app)
         case "stress":
             var empty = 0, longest = 0, run = 0, checks = 0
@@ -312,13 +319,18 @@ struct MessengerView: View {
         case "top": go("c2")
         case "middle": go("c8")
         case "plus": model.menu = true
+        case "format": go("x3")
+        case "format-field":
+            let words = "Ich hab dich lieb und heute Abend gibt es etwas"; DraftText.shared.set(words); focused = true; try? await Task.sleep(for: .seconds(1.5))
+            (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap { $0.rjFirst(ChatInput.Field.self) }.first)?.selectedRange = NSRange(location: 8, length: 9)
+            try? await Task.sleep(for: .seconds(0.6)); DraftText.shared.change { $0.weight = "bold"; $0.color = "#ff2d78,#7a5cff"; $0.effect = "wave" }
         case "topic": sorting = store.messages.last
         case "drafts": if let one = ChatMedia.shared.peek("p1")?.jpegData(compressionQuality: 0.9), let two = ChatMedia.shared.peek("g1")?.jpegData(compressionQuality: 0.9) { model.drafts = [ChatDrafts.picture(one, type: .jpeg), ChatDrafts.picture(two, type: .jpeg)].compactMap { $0 } }
         case "guard-drafts": if let one = ChatMedia.shared.peek("p1")?.jpegData(compressionQuality: 0.9) { model.drafts = [ChatDrafts.picture(one, type: .jpeg)].compactMap { $0 }; model.guarding = "once" }
         case "guard": var payload = ChatPayload(); payload.guarded = ChatGuarded(mode: "once", kind: "image"); GuardCenter.shared.open = ChatMessage(id: "guard", ownerID: "partner", date: .now, payload: payload)
         case "dictate": store.pretendTyping("dictate")
         case "words": for _ in 0..<4 { try? await Task.sleep(for: .seconds(1)); go("c9") }
-        case "writing": model.dictating = true
+        case "writing": model.dictate { try? await Task.sleep(for: .seconds(20)) }
         case "record": focused = true; try? await Task.sleep(for: .seconds(1.2)); NotificationCenter.default.post(name: .init("rj-perf-mic"), object: "press")
         case "voice":
             var lines: [String] = []
@@ -423,7 +435,7 @@ struct MessengerView: View {
         case .effect: actions.reply(message); model.withEffect = true
         case .copy: UIPasteboard.general.string = message.payload.words.isEmpty ? message.payload.transcript ?? "" : message.payload.words; say("Kopiert")
         case .select: selecting = message
-        case .edit: model.reply = nil; model.editing = message; text = message.payload.words; focused = true
+        case .edit: model.reply = nil; model.editing = message; DraftText.shared.set(message.payload.words, message.payload.formats ?? []); focused = true
         case .delete:
             // Asked already, right below the lifted message. Its place stays empty until the server has answered.
             Task { _ = await store.delete(message); withAnimation(.easeInOut(duration: 0.25)) { ChatLifted.shared.id = nil }; ChatLifted.shared.leaving[message.id] = nil }
@@ -448,14 +460,13 @@ struct MessengerView: View {
         if !words.words.isEmpty || !open.isEmpty { store.send(words, drafts: open, shrink: compact) }
     }
     private func send(_ effect: ChatEffect?) {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let message = model.editing {
-            let original = text
+            let original = text, spans = DraftText.shared.spans, (words, looks) = ChatSpans.trimmed(original, spans)
             Task {
-                if words != message.payload.words {
-                    guard await store.edit(message, text: words) else { return }
+                if words != message.payload.words || store.formats && looks != message.payload.formats ?? [] {
+                    guard await store.edit(message, text: words, looks: looks) else { return }
                 }
-                guard model.editing?.id == message.id, text == original else { return }
+                guard model.editing?.id == message.id, text == original, DraftText.shared.spans == spans else { return }
                 model.editing = nil; text = ""
             }
             return
@@ -464,8 +475,10 @@ struct MessengerView: View {
         if model.time != nil || model.silent { deliver(effect) } else { model.gate(app.partner?.presence, after: effect == nil ? 0 : 0.5) { deliver(effect) } }
     }
     private func deliver(_ effect: ChatEffect?) {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.customEffect = effect == .custom ? model.custom : nil; payload.color = store.colors ? model.color : nil; payload.silent = model.silent ? true : nil; payload.notificationPriority = model.urgent && !model.silent ? "urgent" : nil
+        let (words, looks) = ChatSpans.trimmed(text, DraftText.shared.spans)
+        // An older server would pass on hidden words openly.
+        if !store.formats, looks.contains(where: { $0.look.cover != nil }) { model.note = "Versteckte Wörter brauchen das neue Server-Update 13.16.0."; return }
+        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.formats = store.formats && !looks.isEmpty ? looks : nil; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.customEffect = effect == .custom ? model.custom : nil; payload.color = store.colors ? model.color : nil; payload.silent = model.silent ? true : nil; payload.notificationPriority = model.urgent && !model.silent ? "urgent" : nil
         let time = model.time
         let drafts = model.drafts, compact = model.compact
         if let mode = model.guarding, !drafts.isEmpty { sendGuarded(mode, drafts, payload, compact); return }
@@ -499,7 +512,7 @@ private struct ChatSheets: ViewModifier {
             .sheet(item: $model.sheet) { sheet in
                 switch sheet {
                 case .photos: ChatPhotoPicker { results in model.sheet = nil; model.add(results) }.ignoresSafeArea()
-                case .camera: MomentCameraView { result in model.sheet = nil; switch result { case .success(let media): model.add(media); case .failure(let error): if !(error is CancellationError) { model.note = error.localizedDescription } } }.ignoresSafeArea()
+                case .camera: MomentCameraView(video: true) { result in model.sheet = nil; switch result { case .success(let media): model.add(media); case .failure(let error): if !(error is CancellationError) { model.note = error.localizedDescription } } }.ignoresSafeArea()
                 case .place: ChatPlacePicker { place in var payload = ChatPayload(); payload.place = place; payload.answer(model.reply); let ready = payload; model.gate(app.partner?.presence, after: 0.6) { var ready = ready; ready.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false; ChatStore.shared.send(ready) } }
                 case .stickers: ChatStickerSheet { payload, drafts in var payload = payload; payload.answer(model.reply); let ready = payload; model.gate(app.partner?.presence, after: 0.6) { var ready = ready; ready.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false; ChatStore.shared.send(ready, drafts: drafts) } }
                 case .voice: VoiceComposerView()
@@ -509,7 +522,7 @@ private struct ChatSheets: ViewModifier {
                 }
             }
             .sheet(item: $model.asking) { ChatHushSheet(ask: $0, partner: partner, urgent: $model.urgent) }
-            .sheet(item: $model.surprise) { wish in SurpriseEditor(words: wish.words, tint: wish.color, moment: wish.moment) { words in if !wish.words.isEmpty { UserDefaults.standard.set("", forKey: ChatComposer.draftKey) }; done(words) } }
+            .sheet(item: $model.surprise) { wish in SurpriseEditor(words: wish.words, tint: wish.color, moment: wish.moment) { words in if !wish.words.isEmpty { DraftText.shared.clear() }; done(words) } }
             .fullScreenCover(item: $viewing) { item in let items = pictures(); ChatViewer(items: items.contains(item) ? items : [item], selection: item.id) }
             .sheet(item: $document) { ChatDocumentView(url: $0.url).ignoresSafeArea() }
             .sheet(item: $info) { ChatInfoSheet(message: $0, partner: partner) }
@@ -517,3 +530,7 @@ private struct ChatSheets: ViewModifier {
             .sheet(item: $forwarding) { ChatForwardSheet(message: $0, done: done) }
     }
 }
+
+#if DEBUG
+extension UIView { func rjFirst<T: UIView>(_ kind: T.Type) -> T? { if let me = self as? T { return me }; for view in subviews { if let found = view.rjFirst(kind) { return found } }; return nil } }
+#endif

@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.15.0)
+# RJ Love – aktuelle Funktionen (App 13.16.0)
+
+## Stand 13.16.0
+
+- Text im Chat markieren und formatieren: dick, dünn, kursiv, Größe, Schrift, Farben, Verläufe, Effekte. Wörter verstecken, zum Antippen oder Freiwischen.
+- „So geht’s mir“: Info, Nickerchen, Notiz und Ruhe an einer Stelle. Nickerchen oder Ausruhen bis vier Stunden, auch von der Apple Watch, mit Nachfrage beim Benutzen und freiwilliger Schlaf-Erkennung der Uhr.
+- Diktat fügt immer an der Schreibmarke ein. Kamera im Plus-Menü mit Video. Anmeldung im iCloud-Schlüsselbund. Linkvorschauen zeigen das ganze Bild.
 
 ## Stand 13.15.0
 

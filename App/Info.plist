@@ -104,7 +104,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RJ Love zeigt deinen Standort ausschließlich deinem verbundenen Partner: auf der privaten Karte, in der Kopfzeile eures Chats und wenn du einen Ort sendest.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RJ Love nimmt auf, solange du sprichst: für Duftpost, Sprachnachrichten im Chat, Anrufe und den Funk. Beim Funken und Telefonieren hört dein Gegenüber dich live.</string>
+	<string>RJ Love nimmt auf, solange du sprichst: für Duftpost, Sprachnachrichten und Videos im Chat, Anrufe und den Funk. Beim Funken und Telefonieren hört dein Gegenüber dich live.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Bewegung &amp; Fitness erkennt energiesparend, ob du läufst, Fahrrad oder Auto fährst, und zeigt diesen freiwillig geteilten Status deinem Partner.</string>
 	<key>NSNearbyInteractionUsageDescription</key>

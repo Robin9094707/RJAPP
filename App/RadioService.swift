@@ -51,7 +51,10 @@ extension APIClient {
     nonisolated private static let queue = DispatchQueue(label: "rjlove.audio-session", qos: .userInitiated)
     private static var turn = 0
     /// Somebody is recording. Nobody else may switch the session off or change it until that is over.
+    /// The camera of the chat is open and may be filming.
+    static var filming = false
     static var recording: Bool {
+        filming ||
         CallCenter.shared.usesSound || AudioStudioService.shared.hasRecording || VoiceNoteService.shared.starting || VoiceNoteService.shared.recording
             || WalkieService.shared.recording || RadioTones.shared.recording != nil || LiveTranscriber.listening
     }

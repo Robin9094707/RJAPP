@@ -83,6 +83,8 @@ struct ChatPayload: Codable, Hashable, Sendable {
     /// Then the text only stands there for older apps.
     var guarded: ChatGuarded?
     var text: String?
+    /// How parts of the text look (13.16). Older apps show the plain words.
+    var formats: [TextSpan]?
     var attachments: [ChatAttachment]?
     var place: ChatPlace?
     var effect: String?
@@ -122,7 +124,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var assetIDs: [String]?
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
-        case guarded, text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
+        case guarded, text, formats, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
         case customEffect = "custom_effect", sentFrom = "sent_from", sentVia = "sent_via", transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
@@ -138,10 +140,12 @@ struct ChatPayload: Codable, Hashable, Sendable {
         if removed?.isEmpty == false, text?.hasPrefix("🗑️ ") == true, items.isEmpty { return "" }
         return (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
+    /// The words without what is hidden, for every place where nobody asked to see it.
+    var shownWords: String { ChatSpans.covered(words, formats) }
     /// One line that says what this message is, for quotes, search and older screens.
     var summary: String {
         if let guarded { return guarded.title }
-        if !words.isEmpty { return words }
+        if !words.isEmpty { return shownWords }
         if let place { return "📍 " + (place.name?.isEmpty == false ? place.name! : "Standort") }
         let list = items
         if list.isEmpty, let removed, !removed.isEmpty { return Self.gone(removed) }

@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`, `ChatSpansSmoke`, `NapSenseSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -104,3 +104,9 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - SQLite wählt bei großen Beständen manchmal den falschen Weg. Wo `CROSS JOIN` steht, legt es die Reihenfolge fest und muss bleiben.
 - Links: `LinkVideo` (ohne UIKit, Test `LinkVideoSmoke`) erkennt den Dienst, `LinkDoor` öffnet alles in der App. Nur offizielle Player, immer im Rahmen (`iframe`): TikTok zeigt direkt geladen nur Werbung für die eigene App. Nur geprüfte Zeichen dürfen in eine Player-Adresse.
 - Ein Fotowunsch läuft nach 12 Stunden ab; `expire_photo_requests` nimmt auch die Karte aus dem Chat. Je Person ist nur einer offen, `wishPhoto` ersetzt den alten.
+- Entwurf: `DraftText` ist die einzige Stelle für Text und Formate. Das Diktat der App fügt nur an der Schreibmarke ein. In Closures kein `@AppStorage` lesen, das liefert alten Text.
+- Formate (`formats`, `ChatSpans`) zählen in UTF-16. Was nicht in der geöffneten Blase steht (Mitteilung, Suche, Antwort, Widget), nimmt `shownWords` (App) oder `rj_shown` (Server), sonst verrät es Verstecktes.
+- `CloudLogin` hält die Anmeldung im iCloud-Schlüsselbund, zusätzlich zum alten Eintrag. Nur `logout` und eine vom Server abgelehnte Sitzung löschen sie.
+- Nickerchen: `NapService` (Server), `NapCenter` (App). `quiet` umschließt `plain_quiet` und zählt es als Ruhe, damit ältere Apps es auch sehen. Schlaf der Uhr (`sense`) schaltet nie stumm.
+- Schlaf aus Health liest nur die Uhr (`WatchSleep`): Ein gesperrtes iPhone gibt keine Health-Daten heraus. `NapSense` urteilt (Test `NapSenseSmoke`).
+- Linkkarten: `ChatLinkStack` macht Karte und Text gleich breit, Bilder laufen immer durch `whole`, nie beschneiden.

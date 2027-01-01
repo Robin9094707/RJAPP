@@ -211,6 +211,19 @@ struct NoticeRow: View {
 struct NoticeSheet: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView { NoticeForm { dismiss() }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28) }
+                .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).background(LoveBackground()).navigationTitle("Notiz für \(app.partner?.displayName ?? "Schatzi")").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen", systemImage: "xmark") { dismiss() } } }
+        }.presentationDetents([.fraction(0.8), .large]).presentationDragIndicator(.visible)
+    }
+}
+
+/// Write the note, look at it, show it. Used on its own and inside "So geht’s mir".
+struct NoticeForm: View {
+    let done: () -> Void
+    @Environment(AppState.self) private var app
     @State private var center = NoticeCenter.shared
     @AppStorage("rjlove.notice-repeats") private var repeats = true
     @AppStorage("rjlove.notice-hold") private var hold = 3
@@ -237,29 +250,22 @@ struct NoticeSheet: View {
         return list + [("30 Min", .hours(0.5)), ("1 Std", .hours(1)), ("2 Std", .hours(2)), ("4 Std", .hours(4)), ("8 Std", .hours(8)), ("1 Tag", .hours(24))]
     }
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let note = center.mine { active(note) }
-                    words
-                    choice("Wie lange") {
-                        ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(lengths, id: \.1) { title, value in pill(title, length == value) { length = value } } }.padding(.horizontal, 18) }.scrollIndicators(.hidden).padding(.horizontal, -18)
-                    }
-                    choice("Wie oft") { Picker("Wie oft", selection: $repeats) { Text("Bei jedem Öffnen").tag(true); Text("Nur einmal").tag(false) }.pickerStyle(.segmented).accessibilityIdentifier("notice-repeats") }
-                    choice("Schließen geht") { Picker("Schließen geht", selection: $hold) { Text("Sofort").tag(0); Text("Nach 3 Sek.").tag(3); Text("Nach 5 Sek.").tag(5) }.pickerStyle(.segmented).accessibilityIdentifier("notice-hold") }
-                    if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
-                    if !center.enabled, !Self.pretending { Label("Dafür braucht euer Server das Update auf 13.13.0.", systemImage: "server.rack").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
-                    else if early { Label("\(name) sieht die Notiz, sobald dort die App 13.13.0 installiert ist.", systemImage: "arrow.down.app").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
-                    Button { send() } label: { Text(center.mine == nil ? "Notiz zeigen" : "Änderung übernehmen").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }.buttonStyle(.glassProminent).tint(LovePalette.pink).disabled(clean.isEmpty || busy || !(center.enabled || Self.pretending)).accessibilityIdentifier("notice-send")
-                }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28)
+        VStack(alignment: .leading, spacing: 18) {
+            if let note = center.mine { active(note) }
+            words
+            choice("Wie lange") {
+                ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(lengths, id: \.1) { title, value in pill(title, length == value) { length = value } } }.padding(.horizontal, 18) }.scrollIndicators(.hidden).padding(.horizontal, -18)
             }
-            .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).background(LoveBackground()).navigationTitle("Notiz für \(name)").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Schließen", systemImage: "xmark") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("Ansehen", systemImage: "eye") { typing = false; looking = true }.disabled(clean.isEmpty).accessibilityIdentifier("notice-look") }
+            choice("Wie oft") { Picker("Wie oft", selection: $repeats) { Text("Bei jedem Öffnen").tag(true); Text("Nur einmal").tag(false) }.pickerStyle(.segmented).accessibilityIdentifier("notice-repeats") }
+            choice("Schließen geht") { Picker("Schließen geht", selection: $hold) { Text("Sofort").tag(0); Text("Nach 3 Sek.").tag(3); Text("Nach 5 Sek.").tag(5) }.pickerStyle(.segmented).accessibilityIdentifier("notice-hold") }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+            if !center.enabled, !Self.pretending { Label("Dafür braucht euer Server das Update auf 13.13.0.", systemImage: "server.rack").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
+            else if early { Label("\(name) sieht die Notiz, sobald dort die App 13.13.0 installiert ist.", systemImage: "arrow.down.app").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
+            HStack(spacing: 10) {
+                Button { typing = false; looking = true } label: { Image(systemName: "eye").font(.headline).frame(width: 30).padding(.vertical, 6) }.buttonStyle(.glass).disabled(clean.isEmpty).accessibilityLabel("Ansehen").accessibilityIdentifier("notice-look")
+                Button { send() } label: { Text(center.mine == nil ? "Notiz zeigen" : "Änderung übernehmen").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }.buttonStyle(.glassProminent).tint(LovePalette.pink).disabled(clean.isEmpty || busy || !(center.enabled || Self.pretending)).accessibilityIdentifier("notice-send")
             }
         }
-        .presentationDetents([.fraction(0.8), .large]).presentationDragIndicator(.visible)
         .fullScreenCover(isPresented: $looking) { NoticeCard(note: draft, name: app.me?.displayName ?? "Du", mine: true) { looking = false }.padding(.horizontal, 28).frame(maxWidth: .infinity, maxHeight: .infinity).presentationBackground(.ultraThinMaterial) }
         .onAppear {
             if let note = center.mine { text = note.text; repeats = note.repeats; hold = note.hold; length = note.withQuiet ? .quiet : note.until == nil ? .open : .keep }
@@ -308,6 +314,6 @@ struct NoticeSheet: View {
     private func end() { act { try await center.clear() } }
     private func act(_ work: @escaping () async throws -> Void) {
         busy = true; problem = nil
-        Task { do { try await work(); Haptics.success(); dismiss() } catch { problem = error.localizedDescription; Haptics.warning() }; busy = false }
+        Task { do { try await work(); Haptics.success(); done() } catch { problem = error.localizedDescription; Haptics.warning() }; busy = false }
     }
 }

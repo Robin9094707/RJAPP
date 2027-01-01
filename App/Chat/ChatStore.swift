@@ -105,6 +105,8 @@ final class ChatRow: Identifiable, Equatable {
     var guards: Bool { !legacy && (scope == "preview" || app?.features?.guardedEnabled == true) }
     var supers: Bool { !legacy && (scope == "preview" || app?.features?.superReactionsEnabled == true) }
     var features: ServerFeatures? { app?.features }
+    /// Looks for single words (13.16).
+    var formats: Bool { !legacy && (scope == "preview" || app?.features?.formatsEnabled == true) }
     var colors: Bool { !legacy && (scope == "preview" || app?.features?.messageColorEnabled == true) }
     var error: String?
 
@@ -583,7 +585,14 @@ final class ChatRow: Identifiable, Equatable {
         do { let answer = try await call(); withAnimation(.spring(duration: 0.4, bounce: 0.25)) { merge([answer.message], live: false); rebuild() }; save(); return true }
         catch { self.error = error.localizedDescription; Haptics.warning(); return false }
     }
-    func edit(_ message: ChatMessage, text: String) async -> Bool { guard let app else { return false }; return await change { try await app.api.chatPost("/messages/\(message.id)/edit", ["text": text], as: ChatAnswer.self) } }
+    func edit(_ message: ChatMessage, text: String, looks: [TextSpan] = []) async -> Bool {
+        guard let app else { return false }
+        return await change {
+            var body: [String: Any] = ["text": text]
+            if formats { body["formats"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(looks)) }
+            return try await app.api.chatPost("/messages/\(message.id)/edit", body, as: ChatAnswer.self)
+        }
+    }
     func delete(_ message: ChatMessage) async -> Bool {
         guard let app else { return false }
         if legacy { return await app.deleteRecord(SharedRecord(id: message.id, kind: .chat, ownerID: message.ownerID, payload: RecordPayload(), createdAt: message.createdAt, updatedAt: message.updatedAt)) }
@@ -709,7 +718,7 @@ final class ChatRow: Identifiable, Equatable {
     /// Nothing lies above the conversation or the start page.
     var uncovered: Bool {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return window?.rootViewController?.presentedViewController == nil && NoticeCenter.shared.showing == nil
+        return window?.rootViewController?.presentedViewController == nil && NoticeCenter.shared.showing == nil && !NapCenter.shared.asking
     }
     var playing: Bool { burst != nil || effect != nil }
     func burstEnded() { burst = nil; Task { try? await Task.sleep(for: .milliseconds(250)); playSupers() } }
@@ -750,8 +759,7 @@ final class ChatRow: Identifiable, Equatable {
         if let saved { shownAs[saved.id] = id; adoptLegacy() }
         else {
             rebuild()
-            let words = UserDefaults.standard.string(forKey: "rjlove.chat-draft") ?? ""
-            UserDefaults.standard.set([payload.text ?? "", words].filter { !$0.isEmpty }.joined(separator: "\n"), forKey: "rjlove.chat-draft")
+            DraftText.shared.set([payload.text ?? "", DraftText.shared.text].filter { !$0.isEmpty }.joined(separator: "\n"))
         }
     }
 

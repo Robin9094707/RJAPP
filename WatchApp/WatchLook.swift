@@ -9,7 +9,15 @@ struct WatchFace: View {
         ZStack {
             if let picture = AvatarStore.shared.partner { Image(uiImage: picture).resizable().scaledToFill() }
             else { LovePalette.heart; Text(String(model.name.prefix(1)).uppercased()).font(.system(size: size * 0.46, weight: .bold, design: .rounded)).foregroundStyle(.white) }
-        }.frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
+        }.frame(width: size, height: size).clipShape(Circle())
+            .overlay {
+                if let nap = model.presence?.napping {
+                    ZStack {
+                        Circle().fill(LinearGradient(colors: [Color(red: 0.16, green: 0.17, blue: 0.42), Color(red: 0.42, green: 0.30, blue: 0.68)], startPoint: .top, endPoint: .bottom)).opacity(0.72)
+                        Image(systemName: nap.kind == "rest" && nap.asleep != true ? "cup.and.saucer.fill" : "moon.zzz.fill").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+                    }.transition(.opacity)
+                }
+            }.accessibilityHidden(true)
     }
 }
 

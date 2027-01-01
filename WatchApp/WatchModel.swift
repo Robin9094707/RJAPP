@@ -208,7 +208,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         marks.merge(fresh) { $1 }
         if let people = live.people { me = people.me; if let other = people.partners.first { partner = other } }
         if let value = live.presence { presence = value }
-        if let value = live.mine { mine = value; WatchReach.shared.sharing = value.locationSharing == true }
+        if let value = live.mine { mine = value; WatchSleep.shared.adopt(value.napAuto == true); WatchReach.shared.sharing = value.locationSharing == true }
         if let activity = live.activity, let id = partner?.id { active = activity.activity[id]?.recentlyActive(at: .now) == true }
         if let value = live.care { if care != value { withAnimation(.smooth(duration: 0.35)) { care = value } }; celebrate() }
         if let surprises = live.surprises { withAnimation { waiting = surprises.waiting }; prepared = surprises.mine }
@@ -419,6 +419,20 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
     func choosePlace(_ source: String) { Task { await act { try await $0.post("/v1/presence/source", ["source": source]) } } }
     func rest(until: Date?) async {
         if await act({ try await $0.post("/v1/quiet", ["until": until?.rjISO8601 ?? ""]) }) { WKInterfaceDevice.current().play(.success); try? await compare() }
+    }
+    /// Lie down or wake up. What the server answers is shown at once.
+    func nap(_ what: String, minutes: Int = 0) async {
+        struct Answer: Decodable { let mine: PresencePayload.Nap? }
+        let body: [String: Any] = what == "start" ? ["kind": "nap", "quiet": true, "until": Date.now.addingTimeInterval(Double(minutes) * 60).rjISO8601] : [:]
+        if await act({ let answer = try await $0.post("/v1/chat/nap/" + what, body, as: Answer.self); withAnimation(.smooth(duration: 0.35)) { var value = self.mine ?? PresencePayload(); value.nap = answer.mine; self.mine = value } }) { asked = .now; WKInterfaceDevice.current().play(.success); try? await compare() }
+    }
+    /// Somebody uses RJ Love on the watch during a nap: then it asks once whether it is over.
+    var waking = false
+    @ObservationIgnored private var asked: Date?
+    func wonder() async {
+        try? await Task.sleep(for: .seconds(4))
+        guard !Task.isCancelled, watching, WatchCall.shared.phase == .idle, show == nil, let nap = mine?.napping, Date.now.timeIntervalSince(nap.start) > 150, asked.map({ Date.now.timeIntervalSince($0) > 600 }) ?? true else { return }
+        asked = .now; waking = true
     }
     func seen(_ surprise: ChatSurprise.Waiting) { withAnimation { waiting.removeAll { $0.id == surprise.id } }; Task { await act { try await $0.post("/v1/chat/surprises/\(surprise.id)/seen", [:]) } } }
     func surprise(_ effect: SurpriseEffect, _ words: String, id: String) async -> Bool { await act { try await $0.post("/v1/chat/surprises", ["id": id, "effect": effect.rawValue, "text": words]) } }

@@ -39,7 +39,7 @@ import WatchKit
 
 final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching() {
-        WatchLink.shared.start(); SiriMessageHandler.post = { await WatchPush.siri($0) }
+        WatchLink.shared.start(); WatchSleep.shared.begin(); SiriMessageHandler.post = { await WatchPush.siri($0) }
         let center = UNUserNotificationCenter.current(); center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")
         let heart = UNNotificationAction(identifier: "RJ_HEART", title: "❤️", options: [])
@@ -56,7 +56,7 @@ final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCe
     func didReceiveRemoteNotification(_ info: [AnyHashable: Any], fetchCompletionHandler done: @escaping (WKBackgroundFetchResult) -> Void) { Task { done(await WatchPush.arrived(info)) } }
     func handle(_ tasks: Set<WKRefreshBackgroundTask>) {
         for task in tasks { if let link = task as? WKWatchConnectivityRefreshBackgroundTask { WatchLink.shared.hold(link) }
-            else if let refresh = task as? WKApplicationRefreshBackgroundTask { WatchLink.shared.start(); Task { await WatchReach.shared.tick(); WatchReach.shared.plan(); refresh.setTaskCompletedWithSnapshot(false) } }
+            else if let refresh = task as? WKApplicationRefreshBackgroundTask { WatchLink.shared.start(); Task { await WatchReach.shared.tick(); await WatchSleep.shared.look(); WatchReach.shared.plan(); refresh.setTaskCompletedWithSnapshot(false) } }
             else { task.setTaskCompletedWithSnapshot(false) } }
     }
     /// A tapped notification opens what it is about. Nothing is ever sent or confirmed by that.
@@ -114,6 +114,8 @@ struct WatchRoot: View {
             .overlay { if WatchCall.shared.phase != .idle { WatchCallScreen().transition(.opacity) } }.animation(.smooth(duration: 0.3), value: WatchCall.shared.phase == .idle)
             .toolbarVisibility(WatchCall.shared.phase == .idle ? .automatic : .hidden, for: .navigationBar)
             .confirmationDialog(WatchCall.shared.quiet ?? "", isPresented: Binding { WatchCall.shared.quiet != nil } set: { if !$0 { WatchCall.shared.quiet = nil } }, titleVisibility: .visible) { Button("Trotzdem anrufen") { WatchCall.shared.call(force: true) } }
+            .task(id: model.mine?.napping?.since) { await model.wonder() }
+            .confirmationDialog("Bist du wieder wach?", isPresented: $model.waking, titleVisibility: .visible) { Button("Ja, ich bin wach") { Task { await model.nap("end") } }; Button("Nein, noch nicht", role: .cancel) {} }
             .alert("RJ Love", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }) { Button("OK") {} } message: { Text(model.notice ?? "") }
         }
     }

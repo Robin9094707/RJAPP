@@ -21,7 +21,7 @@ struct SettingsView: View {
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(LoveBackground())
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Einstellungen und Funktionen")
         .chatReturn().sheet(isPresented: $picturing) { AvatarSheet() }.navigationTitle("Mein Profil").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Wirklich abmelden?", isPresented: $logout, titleVisibility: .visible) { Button("Abmelden", role: .destructive) { Task { await app.logout() } }; Button("Bleiben", role: .cancel) {} } message: { Text("Du kannst dich mit deinem bestehenden Zugang jederzeit wieder anmelden.") }
+        .confirmationDialog("Wirklich abmelden?", isPresented: $logout, titleVisibility: .visible) { Button("Abmelden", role: .destructive) { Task { await app.logout() } }; Button("Bleiben", role: .cancel) {} } message: { Text("Deine Anmeldung wird auch aus deinem iCloud-Schlüsselbund gelöscht. Mit deinem Benutzernamen und Passwort kannst du dich jederzeit wieder anmelden.") }
     }
     @ViewBuilder private var everything: some View {
         Section {
@@ -31,8 +31,9 @@ struct SettingsView: View {
                 HStack(spacing: 15) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(app.me?.displayName ?? "Dein Profil").font(.title2.weight(.semibold)).foregroundStyle(Color.primary)
-                        Text(app.myStatus?.visibleStatus ?? "Status und Ruhe").font(.subheadline).foregroundStyle(Color.secondary).lineLimit(2).multilineTextAlignment(.leading)
-                        if let rest = app.myStatus?.rest { Label("Ruhe bis " + CalmText.clock(rest.until), systemImage: "moon.fill").font(.caption.weight(.semibold)).foregroundStyle(LovePalette.violet) }
+                        Text(app.myStatus?.visibleStatus ?? "Info, Nickerchen, Notiz und Ruhe").font(.subheadline).foregroundStyle(Color.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                        if let nap = app.myStatus?.napping { Label(nap.byWatch ? "Schläft laut Uhr" : (nap.kind == "rest" ? "Ruhepause" : "Nickerchen") + " bis " + CalmText.clock(nap.end), systemImage: "moon.zzz.fill").font(.caption.weight(.semibold)).foregroundStyle(LovePalette.violet) }
+                        else if let rest = app.myStatus?.rest { Label("Ruhe bis " + CalmText.clock(rest.until), systemImage: "moon.fill").font(.caption.weight(.semibold)).foregroundStyle(LovePalette.violet) }
                         WatchApartLine(watch: app.myStatus?.watch).font(.caption)
                     }
                     Spacer(minLength: 0); Text("Ändern").font(.subheadline).foregroundStyle(LovePalette.pink)
@@ -50,7 +51,7 @@ struct SettingsView: View {
         Section("Mein Alltag") { action(.health); action(.homeKit); action(.documents); action(.airplay) }
         Section("Konto & Server") { page(.account); page(.storage); page(.connection); page(.policy) }
         Section("App") { line(.action(.updates), "App aktualisieren", "arrow.down.app.fill", LovePalette.violet, RJVersion.app); page(.news); page(.capabilities); page(.setup) }
-        Section { Button("Von diesem iPhone abmelden", role: .destructive) { logout = true }.frame(maxWidth: .infinity) } footer: { Text("RJ Love \(RJVersion.app) · Ein sicherer kleiner Platz für euch zwei.").frame(maxWidth: .infinity).padding(.top, 6) }
+        Section { Button("Von diesem iPhone abmelden", role: .destructive) { logout = true }.frame(maxWidth: .infinity).accessibilityIdentifier("settings-logout") } footer: { Text("RJ Love \(RJVersion.app) · Ein sicherer kleiner Platz für euch zwei.").frame(maxWidth: .infinity).padding(.top, 6) }
     }
     private func page(_ page: SettingsPage) -> some View { line(.setting(page), page.title, page.symbol, page.tint) }
     private func action(_ action: HomeQuickAction) -> some View { line(.action(action), action.full, action.symbol, action.tint) }

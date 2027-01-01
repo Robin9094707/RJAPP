@@ -202,6 +202,7 @@ struct MainView: View {
         .overlay { CelebrationOverlay() }
         .overlay { DuetOverlay() }
         .overlay { NoticeOverlay() }
+        .overlay { NapQuestion() }
         .sheet(isPresented: Bindable(CelebrationStage.shared).askingBirthday, onDismiss: { appState.offerForegroundMoments() }) { BirthdaySheet(theirs: false, first: true) }
         .task { CelebrationStage.shared.appeared() }
         .overlay(alignment: .top) { TVConnectionBanner() }
@@ -221,7 +222,7 @@ struct MainView: View {
             dismissKeyboard()
             if old.contains(.action(.timeline)), !new.contains(.action(.timeline)) { appState.openedTrip = nil }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now; appState.hurryPhotoWish(); CelebrationStage.shared.appeared(); DuetCenter.shared.look() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appState.activeSince = .now; appState.hurryPhotoWish(); CelebrationStage.shared.appeared(); DuetCenter.shared.look(); NapCenter.shared.look() }
         .modifier(CallLayer())
         .modifier(MainSheets())
         .modifier(MainCovers())

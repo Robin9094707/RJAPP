@@ -149,10 +149,11 @@ struct WatchBubble: View {
     }
     private var words: some View {
         let hidden = message.payload.effect == "ink" && !mine && !revealed
-        return Button { if hidden { withAnimation(.easeOut(duration: 0.5)) { revealed = true } } else { choose(message) } } label: {
+        return Button { if hidden { withAnimation(.easeOut(duration: 0.5)) { revealed = true } } else if let covers = message.payload.formats, RichOpen.shared.closed(covers, message.id) { RichOpen.shared.openAll(covers, message.id) } else { choose(message) } } label: {
             if big { Text(message.payload.words).font(.system(size: 40)) }
+            else if let formats = message.payload.formats, !formats.isEmpty { bubble(RichWords(text: message.payload.words, spans: formats, key: message.id, ink: ink, ground: look?.tint ?? Color(white: 0.17), moving: !hidden, touch: false).font(.body).multilineTextAlignment(.leading).modifier(WatchInk(hides: message.payload.effect == "ink" && !mine, hidden: hidden))) }
             else { bubble(Text(message.payload.words.isEmpty ? message.payload.summary : message.payload.words).font(.body).multilineTextAlignment(.leading).modifier(WatchInk(hides: message.payload.effect == "ink" && !mine, hidden: hidden))) }
-        }.buttonStyle(.plain).privacySensitive().accessibilityLabel(hidden ? "Geheimtinte, tippe zum Lesen" : message.payload.words)
+        }.buttonStyle(.plain).privacySensitive().accessibilityLabel(hidden ? "Geheimtinte, tippe zum Lesen" : message.payload.formats.map { RichOpen.shared.closed($0, message.id) ? message.payload.shownWords : message.payload.words } ?? message.payload.words)
     }
     private func bubble(_ inside: some View) -> some View {
         inside.foregroundStyle(ink).padding(.horizontal, 11).padding(.vertical, 7).background(look.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(Color.white.opacity(0.17)), in: WatchBubbleShape(mine: mine, tail: last))

@@ -5,16 +5,18 @@ struct ChatHush: Equatable {
     var until: Date?
     /// Only an iOS Focus, no quiet time of RJ Love.
     var focus = false
+    /// Lies down for a while: then it says that instead of only "quiet time".
+    var nap: String?
     /// "Dringend" really gets through there. Switched off by the other one it stays quiet too.
     var urgentRings = true
 
     static func of(_ presence: PresencePayload?) -> ChatHush? {
-        if let rest = presence?.rest { return ChatHush(until: rest.until, urgentRings: presence?.hush?.urgent ?? true) }
+        if let rest = presence?.rest { return ChatHush(until: rest.until, nap: presence?.napping.map { $0.line.prefix(1).uppercased() + $0.line.dropFirst() }, urgentRings: presence?.hush?.urgent ?? true) }
         // Who lets every message through a Focus is not disturbed by this question. Older servers do not say so.
         if presence?.focused == true, presence?.hush?.by == "focus" { return ChatHush(focus: true) }
         return nil
     }
-    var title: String { focus ? "Fokus ist an" : "Ruhezeit" + (until.map { " bis \(CalmText.clock($0))" } ?? "") }
+    var title: String { nap ?? (focus ? "Fokus ist an" : "Ruhezeit" + (until.map { " bis \(CalmText.clock($0))" } ?? "")) }
 
     /// Whoever sent once can go on writing in peace for five minutes. Then it is asked again.
     private static let key = "rjlove.hush-pause"
@@ -68,14 +70,14 @@ struct ChatHushSheet: View {
     @State private var answered = false
     private var hush: ChatHush { ask.hush }
     private var why: String {
-        (hush.focus ? "\(partner) hat gerade einen Fokus an." : "\(partner) hat gerade Ruhezeit" + (hush.until.map { ", noch bis \(CalmText.clock($0)) Uhr." } ?? "."))
+        (hush.focus ? "\(partner) hat gerade einen Fokus an." : hush.nap.map { "\(partner) \($0.prefix(1).lowercased() + $0.dropFirst()) Uhr." } ?? "\(partner) hat gerade Ruhezeit" + (hush.until.map { ", noch bis \(CalmText.clock($0)) Uhr." } ?? "."))
             + (loud && hush.urgentRings ? " Deine Nachricht kommt trotzdem mit Ton durch." : " Deine Nachricht kommt still an: ohne Ton, sie wartet einfach im Chat.")
     }
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
                 ZStack(alignment: .bottomTrailing) {
-                    PartnerAvatar(name: partner, size: 68)
+                    PartnerAvatar(name: partner, size: 68, napSigns: false)
                     Image(systemName: loud ? "exclamationmark" : "moon.zzz.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(.white).contentTransition(.symbolEffect(.replace)).frame(width: 28, height: 28).background(loud ? Color.orange : LovePalette.violet, in: Circle()).offset(x: 5, y: 3)
                 }
                 VStack(spacing: 6) {

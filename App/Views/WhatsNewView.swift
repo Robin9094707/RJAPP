@@ -14,16 +14,18 @@ struct WhatsNewView: View {
 
     /// Only what is really new in this version. The older things are in the release notes.
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "chat15", symbol: "text.bubble.fill", tint: LovePalette.blue, title: "Der Chat, neu gebaut",
-                        detail: "Nichts hüpft mehr, auch nicht bei hunderttausend Nachrichten. Nach dem Senden bist du immer ganz unten, und die Tastatur verdeckt nichts mehr."),
-        WhatsNewFeature(id: "videos15", symbol: "play.rectangle.fill", tint: LovePalette.pink, title: "Videos gleich hier",
-                        detail: "TikTok, YouTube, Instagram, Facebook und viele mehr spielen direkt in RJ Love. Auch andere Links öffnen sich jetzt in der App."),
-        WhatsNewFeature(id: "wish15", symbol: "camera.fill", tint: LovePalette.violet, title: "Fotowunsch mit einem Tipp",
-                        detail: "Über das Plus: Text anpassen, wünschen, fertig. Nichts bleibt mehr ewig offen. Im Chat gedrückt halten löscht den Wunsch für beide."),
-        WhatsNewFeature(id: "cards15", symbol: "rectangle.stack.fill", tint: LovePalette.coral, title: "Schönere Karten",
-                        detail: "Fürze, Gemaltes und Momente sehen aus wie richtige Nachrichten. Gedrückt halten öffnet das neue Menü."),
-        WhatsNewFeature(id: "light15", symbol: "bolt.fill", tint: LovePalette.cyan, title: "Immer nur, was du siehst",
-                        detail: "Galerie, Furzstudio und Verlauf laden Stück für Stück. So bleibt alles schnell, egal wie viel ihr sammelt.")
+        WhatsNewFeature(id: "format16", symbol: "textformat", tint: LovePalette.pink, title: "Worte mit Gefühl",
+                        detail: "Text markieren und Wörter dick, dünn, groß, farbig oder bewegt machen. Oder verstecken, bis der andere tippt oder wischt."),
+        WhatsNewFeature(id: "nap16", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Nickerchen",
+                        detail: "Bis zu vier Stunden schlafen oder ausruhen, und der andere sieht es sofort. Info, Nickerchen, Notiz und Ruhe liegen jetzt zusammen. Wer möchte, lässt die Apple Watch den Schlaf erkennen."),
+        WhatsNewFeature(id: "dictate16", symbol: "mic.fill", tint: LovePalette.blue, title: "Diktieren, das nur ergänzt",
+                        detail: "Gesprochenes kommt immer dort dazu, wo du gerade schreibst. Nichts Altes, nichts doppelt."),
+        WhatsNewFeature(id: "camera16", symbol: "video.fill", tint: LovePalette.coral, title: "Videos mit der Kamera",
+                        detail: "Über das Plus nimmst du jetzt auch Videos auf. In deine Mediathek kommen sie nur, wenn du das möchtest."),
+        WhatsNewFeature(id: "login16", symbol: "key.fill", tint: LovePalette.cyan, title: "Immer wieder zu Hause",
+                        detail: "Deine Anmeldung liegt in deinem iCloud-Schlüsselbund. Nach einer Neuinstallation bist du gleich wieder da. Abmelden geht in den Einstellungen."),
+        WhatsNewFeature(id: "links16", symbol: "link", tint: LovePalette.blue, title: "Links ganz zu sehen",
+                        detail: "Vorschauen zeigen das ganze Bild und sind nirgends mehr abgeschnitten.")
     ]
 
     var body: some View {
@@ -81,7 +83,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.15.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.16.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

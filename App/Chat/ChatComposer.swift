@@ -24,7 +24,14 @@ import UniformTypeIdentifiers
     var time: ChatPlanTime?
     var surprise: SurpriseWish?
     struct SurpriseWish: Identifiable { let id = UUID(); var words = ""; var color: String?; var moment: Date? }
-    var dictating = false
+    private(set) var dictating = false
+    @ObservationIgnored private var dictation: Task<Void, Never>?
+    /// One dictation at a time. Only the newest may still write something.
+    func dictate(_ work: @escaping () async -> Void) {
+        dictation?.cancel(); dictating = true
+        dictation = Task { await work(); if !Task.isCancelled { dictating = false; dictation = nil } }
+    }
+    func stopDictating() { dictation?.cancel(); dictation = nil; dictating = false }
     /// Smaller pictures and videos are the rule. The button beside them sends the original for once.
     var compact = ChatShrink.on
     /// The pictures of this message are protected: "once" or "always".
@@ -50,13 +57,8 @@ import UniformTypeIdentifiers
 
 struct ChatComposer: View {
     @Bindable var model: ChatDraftModel
-    static let draftKey: String = {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--preview") { return "rjlove.preview-chat-draft" }
-        #endif
-        return "rjlove.chat-draft"
-    }()
-    @AppStorage(ChatComposer.draftKey) private var text = ""
+    private var written: DraftText { .shared }
+    private var text: String { written.text }
     @Binding var focused: Bool
     let theme: ChatTheme
     let partner: String
@@ -67,9 +69,11 @@ struct ChatComposer: View {
     @Environment(AppState.self) private var app
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
     private var recording: Bool { voice.active }
+    /// Words are selected: only then there is more to see than a simple field.
+    private var choosing: Bool { focused && !recording && !written.selection.isEmpty && ChatStore.shared.formats }
     private var hush: ChatHush? { ChatHush.of(app.partner?.presence) }
-    private func add(_ words: String) { text += (text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " ") + words }
-    private var ready: Bool { model.preparing == 0 && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.drafts.isEmpty) && text.count <= 4000 }
+    private func add(_ words: String) { written.append(words) }
+    private var ready: Bool { model.preparing == 0 && !model.dictating && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.drafts.isEmpty) && text.count <= 4000 }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -83,7 +87,7 @@ struct ChatComposer: View {
                 }
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).scaleEffect(voice.discarding ? 1.25 : 1).accessibilityLabel(recording ? "Aufnahme verwerfen" : model.menu ? "Auswahl schließen" : "Nachricht hinzufügen").accessibilityIdentifier("chat-plus").disabled(!recording && model.editing != nil).zIndex(1)
                 VStack(spacing: 0) {
-                    if let message = model.editing { banner("Nachricht bearbeiten", message.payload.summary, "pencil") { model.editing = nil; text = "" } }
+                    if let message = model.editing { banner("Nachricht bearbeiten", message.payload.summary, "pencil") { model.editing = nil; written.clear() } }
                     else if let message = model.reply { banner((model.withEffect ? "Effekt für " : "Antwort an ") + (message.ownerID == ChatStore.shared.me ? "dich selbst" : partner), message.payload.summary, model.withEffect ? "sparkles" : "arrowshape.turn.up.left.fill") { model.reply = nil; model.withEffect = false } }
                     if let hush, model.editing == nil { ChatHushBanner(hush: hush, partner: partner, urgent: $model.urgent) }
                     else if model.urgent { banner("Wichtig", "Kommt auch bei Fokus und Ruhe an", "exclamationmark.bubble.fill", .orange) { model.urgent = false } }
@@ -92,6 +96,7 @@ struct ChatComposer: View {
                     // Covered instead of switched off: a field that takes no touches closes the keyboard.
                     // One group: text, cursor, buttons and glass follow the keyboard as a single piece.
                     field.geometryGroup().opacity(recording ? 0.015 : 1).accessibilityHidden(recording).overlay { if recording { Color.clear.contentShape(Rectangle()).onTapGesture {} } }.overlay(alignment: .bottom) { if recording { ChatVoiceBar(model: voice, theme: theme).transition(.opacity) } }
+                    if choosing { FormatBar(theme: theme).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 }.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
                     .overlay(alignment: .bottomTrailing) {
                         // Always there and only hidden: a button that is just being put back misses the next finger.
@@ -100,7 +105,7 @@ struct ChatComposer: View {
             }
         }
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
-        .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.35, bounce: 0.1), value: hush).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
+        .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.3, bounce: 0.1), value: choosing).animation(.spring(duration: 0.35, bounce: 0.1), value: hush).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
         .fileImporter(isPresented: $model.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let files) = $0 { model.add(files: files) } }
         .fullScreenCover(isPresented: $effects) { picker }
         #if DEBUG
@@ -136,10 +141,13 @@ struct ChatComposer: View {
     private func togglePlus() { withAnimation(.spring(duration: 0.38, bounce: 0.22)) { model.menu.toggle() }; if model.menu { focused = false }; Haptics.impact(.light) }
     private var field: some View {
         HStack(alignment: .bottom, spacing: 2) {
-            ChatInput(text: $text, focused: $focused, placeholder: model.dictating ? "Wird zu Text …" : model.drafts.isEmpty ? (hush != nil && !model.urgent && model.editing == nil ? "Stille Nachricht" : "Nachricht") : "Etwas dazu schreiben", tint: theme.tint, received: { model.drafts.append($0) }, dropped: { model.take($0, words: add) }, hovering: { model.hovering = $0 }).transaction { $0.animation = nil }.padding(.leading, 9)
+            ChatInput(text: text, spans: written.spans, focused: $focused, placeholder: model.dictating ? "Wird zu Text …" : model.drafts.isEmpty ? (hush != nil && !model.urgent && model.editing == nil ? "Stille Nachricht" : "Nachricht") : "Etwas dazu schreiben", tint: theme.tint, received: { model.drafts.append($0) }, dropped: { model.take($0, words: add) }, hovering: { model.hovering = $0 }).transaction { $0.animation = nil }.padding(.leading, 9)
             if focused, text.isEmpty { Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width: 34, height: 40) }.buttonStyle(.plain).accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").transition(.opacity) }
-            if model.dictating { ProgressView().frame(width: 36, height: 40).accessibilityLabel("Wird in Text umgewandelt") }
-            else if app.features?.speechReady == true || SpeechEngine.chosen == .device && LocalSpeech.shared.state == .ready, text.isEmpty, model.editing == nil { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }
+            if model.dictating {
+                // Words that are still on their way belong to this message, so sending waits for them. A touch gives up on them.
+                Button { model.stopDictating() } label: { ProgressView().frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Wird in Text umgewandelt. Tippen zum Abbrechen").accessibilityIdentifier("chat-dictating")
+            }
+            else if app.features?.speechReady == true || SpeechEngine.chosen == .device && LocalSpeech.shared.state == .ready { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }
             if ready || model.editing != nil {
                 Image(systemName: model.editing != nil ? "checkmark" : model.withEffect ? "sparkles" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).frame(width: 32, height: 32).background(theme.gradient, in: Circle()).opacity(ready ? 1 : 0.4)
                     .padding(4).contentShape(Circle())
@@ -214,17 +222,19 @@ struct ChatComposer: View {
     private var micVisible: Bool { voice.phase == .holding || (voice.phase == .idle && !ready && model.editing == nil && model.preparing == 0) }
     /// Dictated words are added to what is already there and can be changed before sending.
     private func write(_ clip: ChatVoiceModel.Clip) {
-        model.dictating = true
-        let edited = model.editing?.id
-        Task {
-            defer { model.dictating = false; try? FileManager.default.removeItem(at: clip.file) }
+        let edited = model.editing?.id, model = model, app = app
+        model.dictate {
+            defer { try? FileManager.default.removeItem(at: clip.file) }
             do {
                 let words = SpeechEngine.chosen == .device ? try await LocalSpeech.shared.words(of: clip.file) : try await app.api.dictate(clip.file)
+                guard !Task.isCancelled else { return }
                 guard !words.isEmpty else { model.note = "Es wurden keine Worte erkannt."; return }
                 // An edit that was begun meanwhile keeps its own words.
                 guard model.editing?.id == edited else { model.note = "Das Diktat ist fertig, aber du bearbeitest gerade etwas anderes:\n„" + words + "“"; return }
-                text = String([text.trimmingCharacters(in: .whitespacesAndNewlines), words].filter { !$0.isEmpty }.joined(separator: " ").prefix(4000)); focused = true
-            } catch { model.note = error.localizedDescription }
+                // Always behind what stands there now, never instead of it and never with something older.
+                if !DraftText.shared.append(words) { model.note = "Mehr als 4000 Zeichen passen nicht in eine Nachricht. Das Ende des Diktats fehlt." }
+                focused = true
+            } catch { if !Task.isCancelled { model.note = error.localizedDescription } }
         }
     }
     /// The send button was held: the recording lies above the field and the choice opens.

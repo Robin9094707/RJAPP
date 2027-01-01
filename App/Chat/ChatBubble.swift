@@ -322,13 +322,13 @@ struct ChatBubbleContent: View {
         }
     }
     @ViewBuilder private func text(_ words: String) -> some View {
-        if payload.effect != "ink", paint == nil, let count = ChatText.onlyEmoji(words) {
+        if payload.effect != "ink", paint == nil, payload.formats == nil, let count = ChatText.onlyEmoji(words) {
             Text(words).font(.system(size: count == 1 ? 62 : count == 2 ? 52 : 44)).padding(.vertical, 1).onTapGesture(count: 2) { heart() }
         } else {
-            let link = payload.effect == "ink" ? nil : ChatLinks.first(in: words)
-            VStack(alignment: .leading, spacing: 0) {
+            let link = payload.effect == "ink" ? nil : ChatLinks.first(in: payload.shownWords)
+            ChatLinkStack {
                 if let link { ChatLinkCard(url: link, mine: mine, ink: ink, alone: words == link.absoluteString) }
-                if link == nil || words != link?.absoluteString { Text(ChatText.linked(words, ink: ink)).font(.body).foregroundStyle(ink).tint(ink).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 13).padding(.vertical, 8) }
+                if link == nil || words != link?.absoluteString { ChatWords(words: words, formats: payload.formats, id: message.id, ink: ink, ground: mine || paint != nil ? look.tint : .chatTheirs, still: payload.effect == "ink").font(.body).foregroundStyle(ink).tint(ink).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 13).padding(.vertical, 8) }
             }
             .modifier(ChatInk(active: payload.effect == "ink", dust: ink))
             .background { BubbleFill(mine: mine, theme: look, tail: row.last, painted: paint != nil) }
@@ -339,7 +339,30 @@ struct ChatBubbleContent: View {
     private func heart() { guard row.outgoing == nil else { return }; ChatStore.shared.react(message, message.reactions.contains { $0.userID == ChatStore.shared.me && $0.emoji == "❤️" } ? nil : "❤️") }
 }
 
+/// The words of a bubble. Most are plain; only formatted ones pay for letters that move or hide.
+private struct ChatWords: View {
+    let words: String
+    let formats: [TextSpan]?
+    let id: String
+    let ink: Color
+    let ground: Color
+    let still: Bool
+    @Environment(\.chatRowBox) private var box
+    @Environment(\.resting) private var resting
+    var body: some View {
+        if let formats, !formats.isEmpty { RichWords(text: words, spans: formats, key: id, ink: ink, ground: ground, links: ChatText.links(in: words), moving: !still && !resting && box?.seen != false, touch: !still) }
+        else { Text(ChatText.linked(words, ink: ink)) }
+    }
+}
+
 enum ChatText {
+    static func links(in text: String) -> [(NSRange, URL)] {
+        var found: [(NSRange, URL)] = []
+        detector?.enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) { match, _, _ in
+            if let match, let url = match.url ?? match.phoneNumber.flatMap({ URL(string: "tel:" + $0.filter { $0.isNumber || $0 == "+" }) }) { found.append((match.range, url)) }
+        }
+        return found
+    }
     private final class Prepared {
         let value: AttributedString
         init(_ value: NSAttributedString) { self.value = AttributedString(value) }
@@ -545,6 +568,23 @@ private struct ChatPlaceCard: View {
     }
 }
 
+/// Card and words share one width: the card grows with a long text instead of ending somewhere in the middle of the bubble.
+private struct ChatLinkStack: Layout {
+    private func widths(_ proposal: ProposedViewSize, _ views: Subviews) -> CGFloat? {
+        guard views.count > 1 else { return proposal.width }
+        let room = proposal.width ?? .infinity
+        return min(room, max(ChatLinkCard.width, views[1].sizeThatFits(.init(width: room, height: nil)).width))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = widths(proposal, subviews), sizes = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)) }
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).reduce(0, +))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for view in subviews { let size = ProposedViewSize(width: bounds.width, height: nil); view.place(at: CGPoint(x: bounds.minX, y: y), proposal: size); y += view.sizeThatFits(size).height }
+    }
+}
+
 private struct ChatLinkCard: View {
     static let width: CGFloat = 252
     let url: URL
@@ -560,17 +600,23 @@ private struct ChatLinkCard: View {
         // Known already: right from the start in its final size, also in the lifted copy.
         _card = State(initialValue: ChatLinks.shared.peek(url))
     }
-    /// The whole picture, not a strip of it. Only very tall ones are cut, evenly above and below.
-    private func height(_ image: UIImage) -> CGFloat { min(Self.width * 1.25, Self.width * image.size.height / max(1, image.size.width)) }
+    /// Always the whole picture. Where its shape does not fit, it lies on a soft, blurred copy of itself and nothing is cut off.
+    private func whole(_ image: UIImage, _ ratio: CGFloat, fill: Bool = false) -> some View {
+        let own = image.size.width / max(1, image.size.height), same = fill || abs(own / ratio - 1) < 0.02
+        return Color.clear.aspectRatio(ratio, contentMode: .fit)
+            .overlay { Image(uiImage: image).resizable().scaledToFill().blur(radius: same ? 0 : 18, opaque: true).overlay { if !same { Color.black.opacity(0.18) } } }.clipped()
+            .overlay { if !same { Image(uiImage: image).resizable().scaledToFit() } }
+    }
     private var under: String { [video?.service, card?.author == video?.service ? nil : card?.author].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? card?.host ?? url.host() ?? "" }
     /// Its size is known from the address alone, so nothing moves when the picture arrives.
     private func stage(_ video: LinkVideo) -> some View {
-        let tall: CGFloat = video.shape == .tall ? 330 : video.shape == .sound ? 196 : Self.width * 9 / 16
+        let ratio = video.shape == .tall ? 3.0 / 4 : video.shape == .sound ? 9.0 / 7 : 16.0 / 9
         return ZStack {
             LinearGradient(colors: [LovePalette.violet.opacity(0.85), LovePalette.pink.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let image = card?.image { Image(uiImage: image).resizable().scaledToFill().frame(width: Self.width, height: tall).clipped().transition(.opacity) }
+            // Wide films come with black bars above and below, exactly these fall away.
+            if let image = card?.image { whole(image, ratio, fill: video.shape != .tall && video.shape != .sound).transition(.opacity) }
             Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).offset(x: 2).frame(width: 60, height: 60).background(.ultraThinMaterial, in: Circle()).environment(\.colorScheme, .dark).shadow(color: .black.opacity(0.2), radius: 8)
-        }.frame(width: Self.width, height: tall).clipped()
+        }.aspectRatio(ratio, contentMode: .fit).clipped()
             .overlay(alignment: .topLeading) { Label(video.service, systemImage: video.symbol).font(.caption.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.45), in: Capsule()).padding(10) }
     }
     /// Small signs of a page stay small. Stretched over the whole width they were blurred and cut off.
@@ -586,13 +632,15 @@ private struct ChatLinkCard: View {
         Button { openURL(url) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 if let video, video.shape != .page { stage(video) }
-                else if let image = wide { Image(uiImage: image).resizable().scaledToFill().frame(width: Self.width, height: height(image)).clipped() }
+                else if let image = wide { whole(image, max(0.8, image.size.width / max(1, image.size.height))) }
                 HStack(spacing: 10) {
                     if video == nil || video?.shape == .page { sign }
                     VStack(alignment: .leading, spacing: 2) { Text(card?.title ?? url.host() ?? url.absoluteString).font(.subheadline.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Text(under).font(.caption).opacity(0.7).lineLimit(1) }
                     Spacer(minLength: 0)
                 }.foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 10).background(ink.opacity(0.10))
-            }.frame(width: Self.width).clipShape(UnevenRoundedRectangle(topLeadingRadius: 18.5, bottomLeadingRadius: alone ? 18.5 : 0, bottomTrailingRadius: alone ? 18.5 : 0, topTrailingRadius: 18.5, style: .continuous))
+            }.frame(minWidth: Self.width, maxWidth: alone ? 285 : .infinity).clipShape(UnevenRoundedRectangle(topLeadingRadius: 18.5, bottomLeadingRadius: alone ? 18.5 : 0, bottomTrailingRadius: alone ? 18.5 : 0, topTrailingRadius: 18.5, style: .continuous))
+                // A white picture on a white page would have no edge otherwise.
+                .overlay { UnevenRoundedRectangle(topLeadingRadius: 18.5, bottomLeadingRadius: alone ? 18.5 : 0, bottomTrailingRadius: alone ? 18.5 : 0, topTrailingRadius: 18.5, style: .continuous).strokeBorder(Color.primary.opacity(0.09), lineWidth: 1) }
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(.isLink).task(id: url) { card = ChatLinks.shared.peek(url); if card == nil { let loaded = await ChatLinks.shared.card(url); guard !Task.isCancelled else { return }; withAnimation(.easeOut(duration: 0.2)) { card = loaded } } }
     }

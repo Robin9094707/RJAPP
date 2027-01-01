@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 
 /// The text field of the chat. A UITextView, because only that one takes stickers, Memoji and GIFs from the keyboard and the clipboard.
 struct ChatInput: UIViewRepresentable {
-    @Binding var text: String
+    /// Only so that a change is noticed. What counts is always read from `DraftText`.
+    let text: String
+    let spans: [TextSpan]
     @Binding var focused: Bool
     let placeholder: String
     let tint: Color
@@ -20,7 +22,8 @@ struct ChatInput: UIViewRepresentable {
         private var filesOnBoard: Bool { let board = UIPasteboard.general; return !board.hasStrings && !board.hasURLs && (board.numberOfItems > 1 || !board.hasImages) && ChatDrop.hasFiles(board.itemProviders) }
         let hint = UILabel()
         /// Heights by width for the words and the size of type they were measured with.
-        fileprivate var measured: (words: String, type: CGFloat, heights: [CGFloat: CGFloat]) = ("", 0, [:])
+        fileprivate var measured: (words: String, looks: [TextSpan], type: CGFloat, heights: [CGFloat: CGFloat]) = ("", [], 0, [:])
+        fileprivate var dressed: [TextSpan] = [], busy = false
         fileprivate var echo = DraftEcho(), shown = "", pasting = false
         #if DEBUG
         var emoji = false
@@ -46,11 +49,18 @@ struct ChatInput: UIViewRepresentable {
                 field.shown = field.text
             }
             (view as? Field)?.hint.isHidden = !view.text.isEmpty
-            if parent.text != view.text { parent.text = view.text }
-            view.invalidateIntrinsicContentSize(); ChatInput.settle(view)
+            DraftText.shared.typed(view.text, caret: view.selectedRange.length == 0 ? view.selectedRange.location : nil)
+            if let field = view as? Field { ChatInput.dress(field) }
+            tell(view); view.invalidateIntrinsicContentSize(); ChatInput.settle(view)
+        }
+        func textViewDidChangeSelection(_ view: UITextView) { if (view as? Field)?.busy != true { tell(view) } }
+        func tell(_ view: UITextView) {
+            let range = view.selectedRange, length = DraftText.shared.text.utf16.count
+            let next = range.location == NSNotFound || !view.isFirstResponder ? 0..<0 : min(length, range.location)..<min(length, range.location + range.length)
+            if DraftText.shared.selection != next { DraftText.shared.selection = next }
         }
         func textViewDidBeginEditing(_ view: UITextView) { if !parent.focused { parent.focused = true } }
-        func textViewDidEndEditing(_ view: UITextView) { if parent.focused { parent.focused = false } }
+        func textViewDidEndEditing(_ view: UITextView) { DraftText.shared.selection = 0..<0; if parent.focused { parent.focused = false } }
         // Words dropped here go where the finger is, as always. Pictures and files become attachments.
         func textDroppableView(_ view: UIView & UITextDroppable, proposalForDrop drop: UITextDropRequest) -> UITextDropProposal {
             guard ChatDrop.hasFiles(drop.dropSession.items.map(\.itemProvider)) else { return drop.suggestedProposal }
@@ -86,7 +96,16 @@ struct ChatInput: UIViewRepresentable {
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
         view.received = received; view.dropped = dropped; view.tintColor = UIColor(tint); if view.hint.text != placeholder { view.hint.text = placeholder; view.setNeedsLayout() }; view.accessibilityLabel = placeholder
-        if view.text != text { view.text = text; view.shown = text; Self.style(view); view.invalidateIntrinsicContentSize(); Self.settle(view) }
+        // Read now: this pass may have been ordered before the last letter was typed.
+        let text = DraftText.shared.text
+        if view.text != text {
+            view.busy = true
+            if view.markedTextRange != nil { view.unmarkText() }
+            view.text = text; view.shown = text; Self.style(view); view.dressed = []; Self.dress(view)
+            view.selectedRange = NSRange(location: text.utf16.count, length: 0); view.busy = false
+            view.invalidateIntrinsicContentSize(); Self.settle(view); if view.isScrollEnabled { view.scrollRangeToVisible(view.selectedRange) }
+            let keeper = context.coordinator; DispatchQueue.main.async { keeper.tell(view) }
+        } else if view.dressed != DraftText.shared.spans { Self.dress(view); view.invalidateIntrinsicContentSize(); Self.settle(view) }
         view.hint.isHidden = !text.isEmpty
         if focused, !view.isFirstResponder { DispatchQueue.main.async { if self.focused { view.becomeFirstResponder() } } }
         else if !focused, view.isFirstResponder { DispatchQueue.main.async { if !self.focused { view.resignFirstResponder() } } }
@@ -94,7 +113,7 @@ struct ChatInput: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Field, context: Context) -> CGSize? {
         // Asked for several widths in every picture that moves. Only new words or another size of type change the answers.
         let width = proposal.width ?? 200, words = uiView.text ?? "", type = uiView.font?.lineHeight ?? 0
-        if uiView.measured.type != type || uiView.measured.words != words { uiView.measured = (words, type, [:]) }
+        if uiView.measured.type != type || uiView.measured.words != words || uiView.measured.looks != uiView.dressed { uiView.measured = (words, uiView.dressed, type, [:]) }
         if let known = uiView.measured.heights[width] { return CGSize(width: width, height: known) }
         let height = min(uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height, Self.tallest)
         if uiView.measured.heights.count > 24 { uiView.measured.heights = [:] }
@@ -102,13 +121,22 @@ struct ChatInput: UIViewRepresentable {
         return CGSize(width: width, height: height)
     }
     private static func style(_ view: UITextView) { view.typingAttributes = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]; view.textColor = .label }
+    /// The looks inside the field. They never touch the words, the cursor or the selection.
+    fileprivate static func dress(_ view: Field) {
+        let spans = DraftText.shared.spans
+        guard view.markedTextRange == nil, !spans.isEmpty || !view.dressed.isEmpty else { return }
+        let all = NSRange(location: 0, length: view.textStorage.length), plain: [NSAttributedString.Key: Any] = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]
+        view.textStorage.beginEditing(); view.textStorage.setAttributes(plain, range: all)
+        RichStyle.paint(view.textStorage, ChatSpans.tidy(spans, length: all.length), tint: view.tintColor, on: UIColor.systemBackground.resolvedColor(with: view.traitCollection))
+        view.textStorage.endEditing(); view.dressed = spans; view.typingAttributes = plain
+    }
     private static weak var field: Field?
     /// Empties the field in the moment of sending. Waiting for the next pass of the view would leave a gap in which the keyboard puts the old words back.
     static func sent() {
         guard let view = field, !view.text.isEmpty else { return }
         view.echo.went(view.text, at: CACurrentMediaTime())
         if view.markedTextRange != nil { view.unmarkText() }
-        view.text = ""; view.shown = ""; style(view); view.hint.isHidden = false; view.invalidateIntrinsicContentSize(); settle(view)
+        view.busy = true; view.text = ""; view.shown = ""; view.dressed = []; style(view); view.busy = false; view.hint.isHidden = false; view.invalidateIntrinsicContentSize(); settle(view)
     }
     private static let tallest: CGFloat = 148
     /// While everything fits there is nothing to scroll. Otherwise the first line slips away for a moment whenever a new one begins.

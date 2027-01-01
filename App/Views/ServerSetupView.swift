@@ -6,6 +6,7 @@ struct ServerSetupView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var isWorking = false
+    @State private var kept: [CloudLogin.Kept] = []
 
     var body: some View {
         ScrollView {
@@ -21,6 +22,16 @@ struct ServerSetupView: View {
                         .font(.headline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                }
+
+                // More than one sign-in, or signed out on purpose elsewhere: then it is asked, never guessed.
+                if !kept.isEmpty {
+                    VStack(spacing: 12) {
+                        Label("In deiner iCloud gefunden", systemImage: "icloud.fill").font(.headline)
+                        ForEach(kept) { login in
+                            Button { appState.resume(login); Task { await appState.activate() } } label: { Label("Als \(login.username) anmelden", systemImage: "person.crop.circle.fill").frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).controlSize(.large)
+                        }
+                    }.loveCard()
                 }
 
                 VStack(spacing: 16) {
@@ -65,7 +76,7 @@ struct ServerSetupView: View {
                 }
                 .loveCard()
 
-                Label("Passwort und Sitzungstoken bleiben im iOS-Schlüsselbund. Eure Inhalte liegen ausschließlich auf deinem eigenen Server.", systemImage: "hand.raised.fill")
+                Label("Deine Anmeldung liegt verschlüsselt in deinem iCloud-Schlüsselbund, dein Passwort wird nicht gespeichert. Eure Inhalte liegen ausschließlich auf deinem eigenen Server.", systemImage: "hand.raised.fill")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -74,6 +85,8 @@ struct ServerSetupView: View {
             .padding(22)
         }
         .scrollDismissesKeyboard(.interactively)
+        .task { await appState.awaitCloudLogin() }
+        .task { while !Task.isCancelled { kept = CloudLogin.all(); try? await Task.sleep(for: .seconds(3)) } }
         .onAppear {
             server = appState.profile?.baseURL ?? ""
             username = appState.profile?.username ?? ""

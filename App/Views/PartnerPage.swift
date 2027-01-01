@@ -281,6 +281,7 @@ struct PartnerSeenLine: View {
         if presence?.watch?.online == true { return Look(words: "online auf der Uhr", symbol: "applewatch", tint: .green) }
         if presence?.watchOnly == true { return Look(words: "nur über die Uhr erreichbar", symbol: "applewatch", tint: LovePalette.cyan) }
         if let offline = presence?.offline { return Look(words: OfflineText.words(offline, now: now), symbol: OfflineText.symbol, tint: .red) }
+        if let nap = presence?.napping { return Look(words: nap.line, symbol: nap.kind == "rest" ? "cup.and.saucer.fill" : "moon.zzz.fill", tint: LovePalette.violet) }
         if let ride = presence?.onTheRoad { return Look(words: ride.words, tint: LovePalette.blue, ride: ride) }
         if let run = presence?.run { return Look(words: run.words, symbol: "figure.run", tint: LovePalette.coral) }
         return Look(words: words)

@@ -179,12 +179,12 @@ struct SearchView: View {
         return FoundPage(results: list, counts: nil, hasMore: more)
     }
     private func inside(_ date: Date?) -> Bool { let (start, end) = range; guard start != nil || end != nil else { return true }; guard let date else { return false }; return date >= start ?? .distantPast && date < end ?? .distantFuture }
-    private static func item(_ message: ChatMessage) -> FoundItem { FoundItem(id: message.id, kind: "chat", group: "message", ownerID: message.ownerID, date: message.createdAt, title: "Nachricht", text: message.payload.effect == "ink" ? "Geheimtinte" : message.payload.words.isEmpty ? message.payload.transcript ?? message.payload.summary : message.payload.words) }
+    private static func item(_ message: ChatMessage) -> FoundItem { FoundItem(id: message.id, kind: "chat", group: "message", ownerID: message.ownerID, date: message.createdAt, title: "Nachricht", text: message.payload.effect == "ink" ? "Geheimtinte" : message.payload.words.isEmpty ? message.payload.transcript ?? message.payload.summary : message.payload.shownWords) }
     private func local() -> [FoundItem] {
         let wanted = FuzzyWords.words(words)
         func fits(_ text: String) -> Bool { wanted.isEmpty || FuzzyWords.score(wanted, in: FuzzyWords.words(text)) > 0 }
         var list: [FoundItem] = []
-        for message in ChatStore.shared.messages.reversed() where !message.deleted && message.payload.effect != "ink" && fits(message.payload.words + " " + (message.payload.transcript ?? "") + " " + message.payload.items.compactMap(\.name).joined(separator: " ")) {
+        for message in ChatStore.shared.messages.reversed() where !message.deleted && message.payload.effect != "ink" && fits(message.payload.shownWords + " " + (message.payload.transcript ?? "") + " " + message.payload.items.compactMap(\.name).joined(separator: " ")) {
             var item = Self.item(message); if let first = message.payload.items.first { item = FoundItem(id: item.id, kind: "chat", group: first.kind == .audio ? "voice" : first.kind == .video ? "video" : first.kind == .file ? "file" : first.visual ? "photo" : "message", ownerID: item.ownerID, date: item.date, title: message.payload.summary, text: item.text) }
             list.append(item)
         }

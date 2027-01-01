@@ -48,6 +48,10 @@ jobs:
           python3 Scripts/validate_project.py
           python3 -m unittest -q Tests/test_widget_profiles.py
           python3 -m unittest -q Tests/test_cinema42.py Tests/test_dashboard43.py Tests/test_documents431.py Tests/test_server60.py Tests/test_server70.py Tests/test_server80.py Tests/test_server90.py Tests/test_server100.py Tests/test_server110.py Tests/test_server120.py Tests/test_server121.py Tests/test_server130.py Tests/test_server131.py Tests/test_server132.py Tests/test_server133.py Tests/test_server134.py Tests/test_server135.py Tests/test_server136.py Tests/test_server137.py Tests/test_server138.py Tests/test_server139.py Tests/test_server1310.py Tests/test_server13101.py Tests/test_server1311.py Tests/test_server1313.py Tests/test_server1314.py Tests/test_server1315.py
+          swiftc -parse-as-library ChatKit/ChatSpans.swift App/Chat/DraftText.swift Tests/ChatSpansSmoke.swift -o /tmp/rj-chat-spans-smoke
+          /tmp/rj-chat-spans-smoke
+          swiftc -parse-as-library WatchShared/NapSense.swift Tests/NapSenseSmoke.swift -o /tmp/rj-nap-sense-smoke
+          /tmp/rj-nap-sense-smoke
           swiftc -parse-as-library App/Chat/DraftEcho.swift Tests/DraftEchoSmoke.swift -o /tmp/rj-draft-echo-smoke
           /tmp/rj-draft-echo-smoke
           swiftc -parse-as-library App/Chat/ChatScroll.swift Tests/ChatScrollSmoke.swift -o /tmp/rj-chat-scroll-smoke
@@ -123,26 +127,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s RJ-Love-13.15.0-Komplettpaket.zip
-          unzip -t RJ-Love-13.15.0-Komplettpaket.zip
+          test -s RJ-Love-13.16.0-Komplettpaket.zip
+          unzip -t RJ-Love-13.16.0-Komplettpaket.zip
           python3 - <<'PY'
           import json, zipfile
-          archive = zipfile.ZipFile('RJ-Love-13.15.0-Komplettpaket.zip')
+          archive = zipfile.ZipFile('RJ-Love-13.16.0-Komplettpaket.zip')
           names = set(archive.namelist())
-          prefix = 'RJ-Love-13.15.0/'
+          prefix = 'RJ-Love-13.16.0/'
           required = {prefix + 'RJ-Love-unsigned.ipa', prefix + 'Backend/rj_love_server.py', prefix + 'manifest.json'}
           assert required <= names, 'Missing complete-package contents: ' + str(required - names)
           manifest = json.loads(archive.read(prefix + 'manifest.json'))
-          assert manifest['version'] == '13.15.0' and manifest['build'] == 1450
+          assert manifest['version'] == '13.16.0' and manifest['build'] == 1460
           PY
 
       - name: Upload complete package
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: RJ-Love-13.15.0-Komplettpaket
+          name: RJ-Love-13.16.0-Komplettpaket
           path: |
-            RJ-Love-13.15.0-Komplettpaket.zip
+            RJ-Love-13.16.0-Komplettpaket.zip
             Backend/rj_love_server.py
           if-no-files-found: error
           retention-days: 30

@@ -235,8 +235,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
     /// Begun by voice, finished by hand: the words wait in the input field. What already stood there stays.
     static func draft(_ words: String) {
-        let key = "rjlove.chat-draft", old = UserDefaults.standard.string(forKey: key) ?? ""
-        if !words.isEmpty { UserDefaults.standard.set([old, words].filter { !$0.isEmpty }.joined(separator: "\n"), forKey: key) }
+        DraftText.shared.append(words, by: "\n")
         AppDelegate.openedURL = URL(string: "rjlove://open?target=chat"); NotificationCenter.default.post(name: .rjNotificationOpened, object: nil)
     }
     static func send(_ words: String) async {

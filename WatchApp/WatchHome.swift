@@ -27,7 +27,7 @@ struct WatchHome: View {
         .fullScreenCover(item: $opened) { WatchSurpriseStage(effect: SurpriseEffect(rawValue: $0.effect) ?? .lanterns, text: $0.text, color: $0.color) }
     }
     private var fresh: Int { model.features?.fartStatusEnabled == true ? model.clips.filter { $0.ownerID != model.account?.userID && $0.tracked == true && $0.heardAt == nil }.count : 0 }
-    private var mine: String { model.mine?.rest.map { "Ruhe bis " + $0.until.formatted(date: .omitted, time: .shortened) } ?? model.mine?.ownWords ?? "Schreib, was du gerade machst" }
+    private var mine: String { model.mine?.napping.map { $0.line.prefix(1).uppercased() + $0.line.dropFirst() } ?? model.mine?.rest.map { "Ruhe bis " + $0.until.formatted(date: .omitted, time: .shortened) } ?? model.mine?.ownWords ?? "Schreib, was du gerade machst" }
 
     private var hero: some View {
         Button { model.path.append(.partner) } label: {
@@ -41,7 +41,7 @@ struct WatchHome: View {
                     }
                     Spacer(minLength: 0)
                 }
-                if let words = model.presence?.ownWords ?? model.glance.words {
+                if let words = model.presence?.napping?.bubble ?? model.presence?.ownWords ?? model.glance.words {
                     Text(words).font(.footnote).multilineTextAlignment(.leading).lineLimit(2).padding(.horizontal, 11).padding(.vertical, 6).background(.white.opacity(0.13), in: UnevenRoundedRectangle(topLeadingRadius: 5, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14, style: .continuous)).privacySensitive()
                 }
             }.padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

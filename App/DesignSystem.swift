@@ -320,6 +320,7 @@ struct PartnerAvatar: View {
     var size: CGFloat = 68
     /// The own picture instead of the one of the other person.
     var mine = false
+    var napSigns = true
 
     var body: some View {
         Group {
@@ -328,7 +329,8 @@ struct PartnerAvatar: View {
                     .overlay { Circle().strokeBorder(.white.opacity(0.35), lineWidth: max(0.5, size * 0.015)) }.transition(.opacity)
             } else { letters }
         }
-        .accessibilityElement().accessibilityLabel("Profilbild von \(name)")
+        .overlay { if let nap = mine ? NapCenter.shared.mine : NapCenter.shared.theirs { NapVeil(size: size, nap: nap, signs: napSigns) } }
+        .accessibilityElement().accessibilityLabel("Profilbild von \(name)" + ((mine ? NapCenter.shared.mine : NapCenter.shared.theirs).map { ", " + $0.title } ?? ""))
     }
     private var letters: some View {
         ZStack {

@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.15.0"
+APP_VERSION = "13.16.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -671,6 +671,8 @@ class Database:
                 CREATE INDEX IF NOT EXISTS chat_effects_owner ON chat_effects(user_id, created_at);
                 CREATE TABLE IF NOT EXISTS chat_effect_favorites (user_id TEXT NOT NULL, effect TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, effect));
                 CREATE TABLE IF NOT EXISTS chat_notices (user_id TEXT PRIMARY KEY, id TEXT NOT NULL, words TEXT NOT NULL, repeats INTEGER NOT NULL, hold INTEGER NOT NULL, until TEXT, with_quiet INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, seen_at TEXT, seen_count INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS naps (user_id TEXT PRIMARY KEY, kind TEXT NOT NULL, since TEXT NOT NULL, until TEXT NOT NULL, quiet INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL DEFAULT 'hand', asleep INTEGER NOT NULL DEFAULT 0, note_id TEXT, ended_at TEXT);
+                CREATE TABLE IF NOT EXISTS nap_choice (user_id TEXT PRIMARY KEY, auto INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS duets (user_id TEXT PRIMARY KEY, words TEXT NOT NULL, sealed_at TEXT NOT NULL, seen_at TEXT);
                 CREATE TABLE IF NOT EXISTS care_told (key TEXT PRIMARY KEY, at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS birthdays (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, by_id TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -1298,7 +1300,14 @@ class NotificationHub:
         return value
 
     def quiet(self, user_id, now=None):
+        """A nap is quiet time as well. Whatever ends later counts."""
         now = now or utc_now()
+        state, nap = self.plain_quiet(user_id, now), self.app.naps.one(user_id, now)
+        if nap and nap["quiet"] and (not state["active"] or parse_iso(nap["until"]) > parse_iso(state["until"])):
+            return {"active": True, "label": self.app.naps.WORDS[nap["kind"]], "until": nap["until"]}
+        return state
+
+    def plain_quiet(self, user_id, now):
         with self.app.database.connect() as db:
             row = db.execute("SELECT payload FROM user_status WHERE user_id=?", (user_id,)).fetchone()
         if row:
@@ -1334,6 +1343,12 @@ class NotificationHub:
         now = utc_now()
         if until is not None and not now < until <= now + dt.timedelta(hours=24, seconds=30):
             raise APIError(400, "invalid_quiet_until", "Eine Ruhezeit dauert höchstens 24 Stunden.")
+        # Switching the quiet time off ends a nap, too. Another end only takes its quiet over.
+        nap = self.app.naps.one(user_id, now)
+        if nap and nap["quiet"]:
+            if until is None: self.app.naps.end(user_id)
+            else:
+                with self.app.database.connect() as db: db.execute("UPDATE naps SET quiet=0 WHERE user_id=?", (user_id,))
         with self.lock:
             label = self.quiet(user_id, now)["label"] if self.quiet(user_id, now)["active"] else ""
             with self.app.database.connect() as db:
@@ -1537,7 +1552,7 @@ class NotificationHub:
             target, identifier = "record", payload["record_id"]
         elif kind in {"thought", "location_nudge"}:
             target = "home"
-        elif kind in {"drive_started", "drive_ended", "trip_check", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted", "place_alert", "offline_alert", "companion", "birthday"}:
+        elif kind in {"drive_started", "drive_ended", "trip_check", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted", "place_alert", "offline_alert", "companion", "birthday", "nap"}:
             target = "partner"
         elif kind == "duet":
             target = "chat"
@@ -2883,6 +2898,7 @@ class RJLoveApplication:
         self.life = LifeSigns(self)
         threading.Thread(target=self._life_loop, daemon=True).start()
         self.surroundings = Surroundings(self)
+        self.naps = NapService(self)
         self.notification_hub = NotificationHub(self)
         self.cinema = CinemaService(self)
         self.transit = TransitService(self)
@@ -3193,7 +3209,7 @@ class RJLoveApplication:
 
     NICKNAME_LENGTH = 24
     # Texts the server wrote itself. Words of the two are never changed.
-    OWN_WORDS = ("battery_", "charging_", "drive_", "geofence_", "place_alert", "offline_alert", "companion", "birthday", "duet", "app_update", "photo_request_nudge", "status", "radio_pause", "avatar_")
+    OWN_WORDS = ("battery_", "charging_", "drive_", "geofence_", "place_alert", "offline_alert", "companion", "birthday", "duet", "app_update", "photo_request_nudge", "status", "radio_pause", "avatar_", "nap")
     THEIR_WORDS = {"record_chat", "chat_reaction", "love_note", "wake_request", "wake", "love_alarm"}
 
     def nickname(self, viewer, target, db=None):
@@ -4521,6 +4537,9 @@ class RJLoveApplication:
             running = self.running(user["id"], presences.get(user["id"]) or {})
             if user["id"] in presences: presences[user["id"]].pop("run", None)
             if running and not ride: presences.setdefault(user["id"], {})["run"] = running
+            nap = self.naps.one(user["id"])
+            if nap: presences.setdefault(user["id"], {})["nap"] = nap
+            if self.naps.auto(user["id"]): presences.setdefault(user["id"], {})["nap_auto"] = True
             quiet = self.notification_hub.quiet(user["id"])
             if quiet["active"]: presences.setdefault(user["id"], {})["quiet"] = {"label": quiet["label"], "until": quiet["until"]}
             # Said before somebody writes: does a message make a sound over there, and does an urgent one?
@@ -4694,7 +4713,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4947,6 +4966,118 @@ class NoticeService:
             if quiet["active"]: changed = db.execute("UPDATE chat_notices SET until=? WHERE user_id=? AND with_quiet=1", (iso(parse_iso(quiet["until"])), user_id)).rowcount
             else: changed = db.execute("DELETE FROM chat_notices WHERE user_id=? AND with_quiet=1", (user_id,)).rowcount
         if changed: self.app.chat.wake()
+
+
+class NapService:
+    """Somebody lies down for a while: the other one sees it at once on the picture, and messages arrive without a sound.
+
+    Started by hand it lasts four hours at most. What an Apple Watch noticed by itself only shows, it never silences
+    anything and sends no notification; it also ends soon by itself if the watch says nothing more.
+    """
+    WORDS = {"nap": "Macht ein Nickerchen", "rest": "Ruht sich aus", "sleep": "Schläft gerade"}
+    LONGEST, TRUST, AGAIN = dt.timedelta(hours=4), dt.timedelta(minutes=75), dt.timedelta(minutes=30)
+
+    def __init__(self, app): self.app = app
+
+    def row(self, user_id):
+        with self.app.database.connect() as db: return db.execute("SELECT * FROM naps WHERE user_id=?", (user_id,)).fetchone()
+
+    def one(self, user_id, now=None):
+        row, now = self.row(user_id), now or utc_now()
+        if not row or row["ended_at"] or parse_iso(row["until"]) <= now: return None
+        return {"kind": row["kind"], "since": row["since"], "until": row["until"], "quiet": bool(row["quiet"]), "source": row["source"], "asleep": bool(row["asleep"])}
+
+    def auto(self, user_id):
+        with self.app.database.connect() as db: row = db.execute("SELECT auto FROM nap_choice WHERE user_id=?", (user_id,)).fetchone()
+        return bool(row and row[0])
+
+    def answer(self, user_id):
+        return {"mine": self.one(user_id), "theirs": self.one(next(iter(self.app.partner_ids(user_id)), None)), "auto": self.auto(user_id)}
+
+    def post(self, user_id, what, body):
+        if what == "start": self.start(user_id, body)
+        elif what == "move": self.move(user_id, body)
+        elif what == "end": self.end(user_id)
+        elif what == "auto":
+            if type(body.get("on")) is not bool: raise APIError(400, "invalid_nap", "Bitte an oder aus wählen.")
+            with self.app.database.connect() as db: db.execute("INSERT OR REPLACE INTO nap_choice VALUES(?,?)", (user_id, int(body["on"])))
+            running = self.one(user_id)
+            if not body["on"] and running and running["source"] == "watch": self.end(user_id, tell=False)
+        elif what == "sense": self.sense(user_id, body)
+        else: raise APIError(404, "not_found", "Route nicht gefunden.")
+        self.changed()
+        return self.answer(user_id)
+
+    def changed(self):
+        self.app.chat.wake()
+        with self.app.presence_condition: self.app.presence_condition.notify_all()
+        self.app.push_live_updates()
+
+    def deadline(self, raw, since=None):
+        until, now = parse_iso(raw) if isinstance(raw, str) else None, utc_now()
+        if until is None or not now < until <= (since or now) + self.LONGEST + dt.timedelta(seconds=30): raise APIError(400, "invalid_nap", "Ein Nickerchen dauert höchstens vier Stunden.")
+        return until
+
+    def start(self, user_id, body):
+        kind, quiet = body.get("kind", "nap"), body.get("quiet", True)
+        if kind not in {"nap", "rest"} or type(quiet) is not bool: raise APIError(400, "invalid_nap", "Diese Auswahl ist ungültig.")
+        until, old, note = self.deadline(body.get("until")), self.one(user_id), None
+        words = safe_text(body.get("note") or "", 1000).strip()
+        if words:
+            # The note goes with the nap. One that stands there for another reason is not touched.
+            with self.app.database.connect() as db: standing = self.app.notice.one(db, user_id)
+            if not standing:
+                self.app.notice.set(user_id, {"text": words, "repeats": True, "hold": 0, "until": iso(until)})
+                with self.app.database.connect() as db: note = self.app.notice.one(db, user_id)["id"]
+        with self.app.database.connect() as db:
+            before = db.execute("SELECT note_id FROM naps WHERE user_id=?", (user_id,)).fetchone()
+            db.execute("INSERT OR REPLACE INTO naps(user_id,kind,since,until,quiet,source,asleep,note_id,ended_at) VALUES(?,?,?,?,?,'hand',0,?,NULL)", (user_id, kind, iso_now(), iso(until), int(quiet), note or (before["note_id"] if before and old else None)))
+        if not old or old["source"] == "watch":
+            name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+            clock = until.astimezone(self.app.timezone).strftime("%H:%M")
+            self.app.broadcast_event(user_id, "nap", f"😴 {name} macht ein Nickerchen" if kind == "nap" else f"🛋️ {name} ruht sich aus", f"Bis {clock} Uhr." + (" Deine Nachrichten kommen so lange leise an." if quiet else ""), {})
+
+    def move(self, user_id, body):
+        nap = self.one(user_id)
+        if not nap: raise APIError(409, "no_nap", "Gerade läuft kein Nickerchen.")
+        # Four hours from now on, not four hours in total: somebody who is still tired may lie down again anyway.
+        until = iso(self.deadline(body.get("until")))
+        with self.app.database.connect() as db:
+            db.execute("UPDATE naps SET until=?,source='hand' WHERE user_id=?", (until, user_id))
+            db.execute("UPDATE chat_notices SET until=? WHERE user_id=? AND id=(SELECT note_id FROM naps WHERE user_id=?)", (until, user_id, user_id))
+
+    def end(self, user_id, tell=True):
+        nap = self.one(user_id)
+        if not nap: return
+        with self.app.database.connect() as db:
+            # Two devices may say it at the same moment: only the first one counts.
+            if not db.execute("UPDATE naps SET ended_at=? WHERE user_id=? AND ended_at IS NULL", (iso_now(), user_id)).rowcount: return
+            db.execute("DELETE FROM chat_notices WHERE user_id=? AND id=(SELECT note_id FROM naps WHERE user_id=?)", (user_id, user_id))
+        self.app.notice.follow_quiet(user_id)
+        if not tell or nap["source"] == "watch": return
+        minutes = int((utc_now() - parse_iso(nap["since"])).total_seconds() // 60)
+        if minutes < 2: return  # only tried out
+        name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
+        long = f"{minutes} Min." if minutes < 60 else f"{minutes // 60} Std." + (f" {minutes % 60} Min." if minutes % 60 else "")
+        self.app.broadcast_event(user_id, "nap", f"☀️ {name} ist wieder wach" if nap["kind"] == "nap" else f"☀️ {name} ist wieder da", f"Nach {long} Pause 💗", {})
+
+    def sense(self, user_id, body):
+        """The watch found sleep or steps after it. It only speaks for whoever switched this on."""
+        at = parse_iso(body.get("at")) if isinstance(body.get("at"), str) else None
+        if type(body.get("asleep")) is not bool or at is None: raise APIError(400, "invalid_nap", "Diese Angabe der Uhr ist ungültig.")
+        now = utc_now()
+        if not self.auto(user_id) or at > now + dt.timedelta(minutes=2) or at < now - dt.timedelta(hours=24): return
+        row, nap = self.row(user_id), self.one(user_id)
+        if not body["asleep"]:
+            if nap and at > parse_iso(nap["since"]) + dt.timedelta(minutes=3): self.end(user_id)
+            return
+        until = iso(now + self.TRUST)
+        with self.app.database.connect() as db:
+            if nap and nap["source"] == "hand": db.execute("UPDATE naps SET asleep=1 WHERE user_id=?", (user_id,))
+            elif nap: db.execute("UPDATE naps SET until=? WHERE user_id=?", (until, user_id))
+            # Whoever just said "I am awake" is not put to sleep again by older values.
+            elif not row or not row["ended_at"] or at > parse_iso(row["ended_at"]) and now > parse_iso(row["ended_at"]) + self.AGAIN:
+                db.execute("INSERT OR REPLACE INTO naps(user_id,kind,since,until,quiet,source,asleep,note_id,ended_at) VALUES(?,'sleep',?,?,0,'watch',1,NULL,NULL)", (user_id, iso(at), until))
 
 
 class EffectService:
@@ -6185,7 +6316,7 @@ class ChatService:
         def put(name, value, seen=None): parts[name] = (self.mark(value if seen is None else seen), value)
         put("people", app.people(user_id, db))
         put("presence", presences.get(partner), calm(presences.get(partner)))
-        own = {k: v for k, v in presences.get(user_id, {}).items() if k in {"status_message", "status_expires_at", "dnd_until", "quiet", "radio_pause_until", "radio_pause_message", "focused", "watch", "place"}}
+        own = {k: v for k, v in presences.get(user_id, {}).items() if k in {"status_message", "status_expires_at", "dnd_until", "quiet", "radio_pause_until", "radio_pause_message", "focused", "watch", "place", "nap", "nap_auto"}}
         put("mine", presences.get(user_id), own)
         activity = app.activity(db)
         opened = {r["user_id"]: r["opened_at"] for r in db.execute("SELECT * FROM app_openings")}
@@ -6286,7 +6417,9 @@ class ChatService:
         offset = RJLoveRequestHandler._page_number(query, "offset", 0, 1000000)
         with self.app.database.connect() as db:
             db.create_function("rj_fold", 1, lambda v: (v or "").casefold(), deterministic=True)
-            rows = db.execute("SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND (instr(rj_fold(json_extract(payload,'$.text')),?)>0 OR instr(rj_fold(json_extract(payload,'$.transcript')),?)>0 OR instr(rj_fold(json_extract(payload,'$.attachments')),?)>0 AND EXISTS(SELECT 1 FROM json_each(json_extract(payload,'$.attachments')) a WHERE instr(rj_fold(json_extract(a.value,'$.name')),?)>0)) ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?", (text, text, text, text, offset)).fetchall()
+            db.create_function("rj_shown", 1, lambda v: self.shown(json.loads(v)), deterministic=True)
+            # What is hidden in a message must not be found either: a hit would tell it.
+            rows = db.execute("SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND (instr(rj_fold(CASE WHEN json_type(payload,'$.formats') IS NULL THEN json_extract(payload,'$.text') ELSE rj_shown(payload) END),?)>0 OR instr(rj_fold(json_extract(payload,'$.transcript')),?)>0 OR instr(rj_fold(json_extract(payload,'$.attachments')),?)>0 AND EXISTS(SELECT 1 FROM json_each(json_extract(payload,'$.attachments')) a WHERE instr(rj_fold(json_extract(a.value,'$.name')),?)>0)) ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?", (text, text, text, text, offset)).fetchall()
             return {"messages": self.wire(db, rows[:50]), "has_more": len(rows) > 50}
 
     def shared(self, query):
@@ -6403,6 +6536,8 @@ class ChatService:
         if body.get("color") is not None:
             if not isinstance(body["color"], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?", body["color"]): raise APIError(400, "invalid_color", "Diese Farbe kennt der Server nicht.")
             extra["color"] = body["color"].lower()
+        looks = self.formats(body.get("formats"), str(old.get("text") or ""))
+        if looks: extra["formats"] = looks
         if body.get("reply_to"): extra["reply_to"] = safe_text(body["reply_to"], 64)
         if body.get("reply_event"): extra["reply_event"] = safe_text(body["reply_event"], 64)
         if body.get("forwarded") is True: extra["forwarded"] = True
@@ -6413,7 +6548,44 @@ class ChatService:
             clean = self.app.validate_record_payload("chat", old | {"text": "·"}); clean["text"] = ""
         else: clean = self.app.validate_record_payload("chat", old)
         if attachments: clean["asset_ids"] = ids
+        # The places count the letters of exactly this text.
+        if extra.get("formats") and clean.get("text") != old.get("text"): extra.pop("formats")
         return clean | extra
+
+    LOOKS = {"weight": {"thin", "bold", "heavy"}, "size": {"small", "big", "huge"}, "font": {"round", "serif", "mono"}, "cover": {"tap", "wipe"},
+             "effect": {"shake", "wave", "bounce", "pulse", "dance", "glow", "sparkle", "rainbow"}}
+
+    @classmethod
+    def formats(cls, value, text):
+        """How parts of a text look. Places are counted in UTF-16, as the apps do. What cannot be used is left out, the words always arrive.
+        Hidden words are the exception: if it is not clear what should stay hidden, the message is refused instead of being shown openly."""
+        if value is None: return []
+        if not isinstance(value, list) or len(value) > 200: raise APIError(400, "invalid_formats", "Diese Formatierung kennt der Server nicht.")
+        length, place, result = len(text.encode("utf-16-le", "surrogatepass")) // 2, 0, []
+        for item in value:
+            at, count = (item.get("at"), item.get("count")) if isinstance(item, dict) else (None, None)
+            if type(at) is not int or type(count) is not int or at < place or count < 1 or at + count > length:
+                raise APIError(400, "invalid_formats", "Diese Formatierung passt nicht zum Text.")
+            look = {k: item[k] for k, known in cls.LOOKS.items() if isinstance(item.get(k), str) and item[k] in known}
+            if item.get("cover") is not None and "cover" not in look: look["cover"] = "tap"
+            look |= {k: True for k in ("italic", "underline", "strike") if item.get(k) is True}
+            color = item.get("color")
+            if isinstance(color, str) and (color == "rainbow" or re.fullmatch(r"#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?", color)): look["color"] = color.lower()
+            if look: result.append({"at": at, "count": count, **look})
+            place = at + count
+        return result
+
+    @staticmethod
+    def shown(payload):
+        """The words without what is hidden in them, for everything that is not the open message itself."""
+        text = payload.get("text") or ""
+        hidden = [f for f in payload.get("formats") or [] if f.get("cover")]
+        if not hidden: return text
+        units, parts, place = text.encode("utf-16-le", "surrogatepass"), [], 0
+        for index, item in enumerate(hidden):
+            if item["at"] > place or not index: parts.append(units[place * 2:item["at"] * 2].decode("utf-16-le", "replace") + "▒▒▒")
+            place = item["at"] + item["count"]
+        return "".join(parts) + units[place * 2:].decode("utf-16-le", "replace")
 
     def send(self, handler, user_id, body):
         record_id = self.identifier(body.get("id"))
@@ -6467,7 +6639,7 @@ class ChatService:
     @staticmethod
     def summary(payload):
         """What a notification and an older app say about a message without words."""
-        text = (payload.get("text") or "").strip()
+        text = ChatService.shown(payload).strip()
         if payload.get("effect") == "ink": return "Nachricht mit Geheimtinte 🤫"
         if payload.get("guarded"): return GuardService.title(payload["guarded"])
         songs = [i for i in payload.get("attachments") or [] if ChatService.song(i)]
@@ -6530,7 +6702,11 @@ class ChatService:
             payload = json.loads(row["payload"])
             if payload.get("guarded"): raise APIError(400, "guarded_message", "Geschützte Nachrichten lassen sich nicht bearbeiten.")
             if not text and not payload.get("asset_ids") and not payload.get("place") and not payload.get("reference_id"): raise APIError(400, "empty_message", "Die Nachricht ist leer.")
-            if text != (payload.get("text") or ""):
+            # Apps before 13.16 send only words. New words without places lose the old looks, unchanged ones keep them.
+            looks = self.formats(body["formats"], text) if "formats" in body else payload.get("formats") or [] if text == (payload.get("text") or "") else []
+            if text != (payload.get("text") or "") or looks != (payload.get("formats") or []):
+                payload.pop("formats", None)
+                if looks: payload["formats"] = looks
                 now = iso_now(); payload["text"] = text; payload["edited_at"] = now
                 raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                 self.app.enforce_quota(user_id, len(raw.encode()), row["size_bytes"], db)
@@ -6785,6 +6961,7 @@ class ChatService:
         if parts == ["v1", "chat", "search"]: return self.search(query)
         if parts == ["v1", "chat", "shared"]: return self.shared(query)
         if parts == ["v1", "chat", "tags"]: return self.tags(query)
+        if parts == ["v1", "chat", "nap"]: return self.app.naps.answer(user_id)
         if parts == ["v1", "chat", "notice"]: return self.app.notice.answer(user_id)
         if parts == ["v1", "chat", "effects"]: return self.app.effects.answer(user_id)
         if parts == ["v1", "chat", "stickers"]: return self.stickers(user_id)
@@ -6804,6 +6981,7 @@ class ChatService:
         if parts == ["v1", "chat", "stickers"]: return self.mark_stickers(user_id, body)
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
         if len(parts) == 4 and parts[2] == "effects": return self.app.effects.post(user_id, parts[3], body)
+        if len(parts) == 4 and parts[2] == "nap": return self.app.naps.post(user_id, parts[3], body)
         if len(parts) == 4 and parts[2] == "notice": return self.app.notice.post(user_id, parts[3], body)
         if parts == ["v1", "chat", "tags", "rename"]: return self.rename_tag(body)
         if parts == ["v1", "chat", "tags", "delete"]: return self.delete_tag(body)
@@ -8090,7 +8268,7 @@ class SearchService:
         text, items = payload.get("text") or "", payload.get("attachments") or []
         if not items and payload.get("media_kind") and payload.get("asset_ids"): items = [{"kind": payload["media_kind"], "asset_id": payload["asset_ids"][0]}]
         secret = payload.get("effect") == "ink"  # invisible ink is not given away in a list
-        shown = {"title": "", "text": "Nachricht mit Geheimtinte" if secret else text, "words": text if secret else ""}
+        shown = {"title": "", "text": "Nachricht mit Geheimtinte" if secret else ChatService.shown(payload), "words": text if secret else ""}
         kinds = {"image": "photo", "live": "photo", "gif": "photo", "video": "video", "audio": "voice", "file": "file"}
         groups: dict[str, dict] = {}
         for item in items:
@@ -8102,8 +8280,8 @@ class SearchService:
             if group == "file" and not entry["title"]: entry["title"] = item.get("name") or "Datei"
         if "voice" in groups and payload.get("transcript"): groups["voice"]["text"] = " ".join(filter(None, [groups["voice"]["text"], payload["transcript"]]))
         if payload.get("place"):
-            place = payload["place"]; groups["place"] = {"group": "place", "title": place.get("name") or "Standort", "text": place.get("address") or text, "words": "standort ort", "place": {"latitude": place["latitude"], "longitude": place["longitude"]}}
-        if not secret and re.search(r"https?://", text): groups["link"] = {"group": "link", **shown, "words": "link"}
+            place = payload["place"]; groups["place"] = {"group": "place", "title": place.get("name") or "Standort", "text": place.get("address") or shown["text"], "words": "standort ort", "place": {"latitude": place["latitude"], "longitude": place["longitude"]}}
+        if not secret and re.search(r"https?://", shown["text"]): groups["link"] = {"group": "link", **shown, "words": "link"}
         if not groups and (text or payload.get("reference_id")): groups["message"] = {"group": "message", **shown}
         for entry in groups.values(): yield base | entry
 
@@ -10823,7 +11001,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             prior_payload=json.loads(old["payload"]) if old else {}
             if old and kind=="chat" and owner_id==user_id:
                 if prior_payload.get("deleted"):raise APIError(410,"message_deleted","Diese Nachricht wurde bereits gelöscht.")
-                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","custom_effect","color","reply_to","reply_event","forwarded","edited_at","silent","sent_from","sent_via","removed","transcript","transcript_source"}):
+                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"formats","attachments","place","effect","custom_effect","color","reply_to","reply_event","forwarded","edited_at","silent","sent_from","sent_via","removed","transcript","transcript_source"}):
                     row=db.execute("SELECT * FROM records WHERE id=?",(record_id,)).fetchone();db.execute("ROLLBACK")
                     self.send_json(200,self._record_dict(row));return  # sent twice after a lost answer
                 self.app.chat.own_recent(db,user_id,record_id,"bearbeiten")

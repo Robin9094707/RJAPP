@@ -253,6 +253,7 @@ struct PlanEditor: View {
     private func save() async {
         saving = true; defer { saving = false }
         var fresh = payload; let words = text.trimmingCharacters(in: .whitespacesAndNewlines); fresh.text = words.isEmpty ? nil : words
+        if let looks = payload.formats { let next = ChatSpans.follow(looks, from: plan.message.words, to: words); fresh.formats = next.isEmpty ? nil : next }
         if fresh.attachments?.isEmpty == true { fresh.attachments = nil }
         var body: [String: Any] = ["revision": plan.revision]
         do {

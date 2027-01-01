@@ -73,6 +73,24 @@ struct PresencePayload: Codable, Hashable, Sendable {
     /// A running quiet time, also one from a plan. Sent from server 13.0.3 on.
     var quiet: Quiet?
     struct Quiet: Codable, Hashable, Sendable { var label: String?; var until: String? }
+    /// Somebody lies down for a while, or the Apple Watch noticed that they sleep. Sent from server 13.16.0 on.
+    var nap: Nap?
+    /// The own watch may say by itself when somebody falls asleep and wakes up.
+    var napAuto: Bool?
+    struct Nap: Codable, Hashable, Sendable {
+        /// nap, rest, or sleep when only the watch says so.
+        var kind: String; var since: String; var until: String; var quiet: Bool?; var source: String?; var asleep: Bool?
+        var start: Date { since.rjDate ?? .now }
+        var end: Date { until.rjDate ?? .distantPast }
+        var byWatch: Bool { source == "watch" }
+        var emoji: String { kind == "rest" && asleep != true ? "🛋️" : "😴" }
+        private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        /// For the small line under the name.
+        var line: String { byWatch ? "schläft seit " + clock(start) : kind == "rest" && asleep != true ? "ruht sich aus bis " + clock(end) : "schläft bis " + clock(end) }
+        var title: String { byWatch || asleep == true ? "schläft gerade" : kind == "rest" ? "ruht sich aus" : "macht ein Nickerchen" }
+        /// For the bubble beside the picture.
+        var bubble: String { emoji + " " + (byWatch ? "Schläft seit " + clock(start) : (kind == "rest" && asleep != true ? "Ruht" : "Schläft") + " bis " + clock(end)) }
+    }
     /// Messages arrive without a sound right now: because of a quiet time or a Focus, and whether an urgent one rings. Sent from server 13.10.1 on.
     var hush: Hush?
     struct Hush: Codable, Hashable, Sendable { var by: String?; var urgent: Bool? }
@@ -194,7 +212,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, hush, offline, watch, driving, ride, run
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, nap, napAuto = "nap_auto", hush, offline, watch, driving, ride, run
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version", iosVersion = "ios_version", thermal, linkQuality = "link_quality"
@@ -495,14 +513,14 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     /// From 13.9.0: which song the other one is playing, and the collection of stickers.
     var hearingEnabled: Bool? = nil, stickersEnabled: Bool? = nil
     /// From 13.10.0: voice calls, protected pictures, and dictating shown as such.
-    var callsEnabled: Bool? = nil, guardedEnabled: Bool? = nil, dictatingEnabled: Bool? = nil
+    var callsEnabled: Bool? = nil, guardedEnabled: Bool? = nil, dictatingEnabled: Bool? = nil, formatsEnabled: Bool? = nil, napEnabled: Bool? = nil
     /// From 13.13.0: notes that open over the chat, topics that can be renamed and deleted, the album page by page.
     var noticeEnabled: Bool? = nil, topicsEditable: Bool? = nil, loveNotesPaged: Bool? = nil, effectsEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", nicknameEnabled = "nickname_enabled"
+        case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", formatsEnabled = "formats_enabled", napEnabled = "nap_enabled", nicknameEnabled = "nickname_enabled"
         case liveEnabled = "live_enabled", silentEnabled = "silent_enabled", scheduledEnabled = "scheduled_enabled", surprisesEnabled = "surprises_enabled"
         case fartStatusEnabled = "fart_status_enabled", storageEnabled = "storage_enabled", localTranscriptEnabled = "local_transcript_enabled"
         case quietEnabled = "quiet_enabled", surroundingsEnabled = "surroundings_enabled"
@@ -624,6 +642,8 @@ extension PresencePayload {
     /// Something somebody really wrote, not the greeting every new account starts with.
     var ownWords: String? { visibleStatus.flatMap { $0 == "Bin für dich da 💗" ? nil : $0 } }
     struct Rest: Equatable { let label: String?; let until: Date }
+    /// A nap that still goes on.
+    var napping: Nap? { nap.flatMap { $0.end > .now ? $0 : nil } }
     /// Quiet time of any kind, for showing it.
     var rest: Rest? {
         if let until = quiet?.until?.rjDate, until > .now { return Rest(label: quiet?.label, until: until) }

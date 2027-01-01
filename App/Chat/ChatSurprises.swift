@@ -45,7 +45,7 @@ private struct SurpriseAnswer: Decodable { let item: ChatSurprise }
         return !busy
     }
     /// An emergency recording always comes first; other recordings, the radio and films are not disturbed either.
-    private var busy: Bool { guard let app else { return true }; if FocusService.shared.asking { return true }; return AudioSessionGate.recording || app.showingFartRecorder || app.pendingQuickCapture != nil || app.setupJourney.presented || app.studio.playingID != nil || RadioService.shared.audioActive || VoiceNoteService.shared.playing || ChatAudio.shared.playing != nil }
+    var busy: Bool { guard let app else { return true }; if FocusService.shared.asking { return true }; return AudioSessionGate.recording || app.showingFartRecorder || app.pendingQuickCapture != nil || app.setupJourney.presented || app.studio.playingID != nil || RadioService.shared.audioActive || VoiceNoteService.shared.playing || ChatAudio.shared.playing != nil }
     private func play(_ item: ChatSurprise.Waiting) async {
         guard let effect = SurpriseEffect(rawValue: item.effect) else { return }
         withAnimation(.easeInOut(duration: 0.6)) { playing = Playing(id: item.id, effect: effect, text: item.text, color: item.color) }

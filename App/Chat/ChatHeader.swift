@@ -58,9 +58,9 @@ struct ChatHeader: View {
     var body: some View {
         Button(action: open) {
             VStack(spacing: 5) {
-                PartnerAvatar(name: name, size: nameInFront ? 54 : 48).modifier(GrowSource(place: .profile, radius: 27)).zIndex(nameInFront ? 0 : 1)
+                PartnerAvatar(name: name, size: nameInFront ? 54 : 48, napSigns: false).modifier(GrowSource(place: .profile, radius: 27)).overlay { if let nap = NapCenter.shared.theirs { NapSigns(size: nameInFront ? 54 : 48, nap: nap) } }.zIndex(nameInFront ? 0 : 1)
                     .overlay(alignment: .bottomTrailing) { if online { OfflineBadge.of(presence).offset(x: 3, y: 2) } }
-                    .overlay(alignment: .topTrailing) { ChatStatusBubble(words: presence?.ownWords) }
+                    .overlay(alignment: .topTrailing) { ChatStatusBubble(words: presence?.napping?.bubble ?? presence?.ownWords) }
                 VStack(spacing: 0) {
                     HStack(spacing: 4) { Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("rj-messenger-title"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary) }
                     PartnerSeenLine(typing: typing).font(.caption.weight(.medium))
@@ -70,7 +70,7 @@ struct ChatHeader: View {
                 else { Label("Keine Verbindung", systemImage: OfflineText.symbol).font(.caption2.weight(.semibold)).foregroundStyle(.red).padding(.vertical, 2).transition(.opacity) }
             }
             .contentShape(Rectangle())
-            .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil).offset(y: nameInFront ? -21 : -24) }
+            .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil || presence?.napping != nil).offset(y: nameInFront ? -21 : -24) }
         }.buttonStyle(.plain)
         .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0),\(presence?.place?.name ?? "")") { await ChatWhereabouts.shared.update(presence) }
         .animation(.easeOut(duration: 0.25), value: online).animation(.smooth(duration: 0.4), value: presence?.ride == nil)

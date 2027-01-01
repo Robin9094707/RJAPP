@@ -29,6 +29,7 @@ struct WatchPartner: View {
         if model.presence?.watch?.online == true, !model.active { return "Gerade auf der Uhr online" }
         if model.presence?.watchOnly == true { return "Nur über die Uhr erreichbar" }
         if let offline = model.presence?.offline { return offline.empty ? "Akku leer" + since(offline.since) : "Offline" + since(offline.since) }
+        if let nap = model.presence?.napping { return nap.line.prefix(1).uppercased() + nap.line.dropFirst() }
         if let rest = model.presence?.rest { return "Hat Ruhe bis " + rest.until.formatted(date: .omitted, time: .shortened) }
         if model.presence?.focused == true { return "Hat den Fokus an" }
         if let ride = model.presence?.onTheRoad { let words = ride.words; return words.prefix(1).uppercased() + words.dropFirst() + (ride.way.map { "\n" + $0 } ?? "") + (ride.facts.isEmpty || ride.distance == nil ? "" : "\n" + ride.facts) }
@@ -89,6 +90,7 @@ struct WatchStatus: View {
             if let words = model.mine?.ownWords {
                 Section("Gerade") { Text(words).font(.headline); Button("Status entfernen", systemImage: "xmark", role: .destructive) { share("") } }
             }
+            if model.features?.napEnabled == true { WatchNap() }
             Section {
                 TextFieldLink(prompt: Text("Was machst du gerade?")) { Label("Schreiben oder sprechen", systemImage: "mic.fill") } onSubmit: { share($0) }
                 Picker("Bleibt", selection: $hours) { Text("1 Stunde").tag(1); Text("4 Stunden").tag(4); Text("8 Stunden").tag(8); Text("Bis ich ihn ändere").tag(0) }

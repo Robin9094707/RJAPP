@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.1"
     TARGETED_DEVICE_FAMILY: "1,2"
-    MARKETING_VERSION: "13.15.0"
-    CURRENT_PROJECT_VERSION: "1450"
+    MARKETING_VERSION: "13.16.0"
+    CURRENT_PROJECT_VERSION: "1460"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -157,6 +157,8 @@ targets:
           - Info.plist
           - RJLoveChatPreview.entitlements
       - path: ChatKit/ChatModels.swift
+      - path: ChatKit/ChatSpans.swift
+      - path: ChatKit/RichWords.swift
       - path: ChatKit/ChatTransport.swift
       - path: App/Chat/ChatThemeModel.swift
     settings:
@@ -191,6 +193,8 @@ targets:
       - path: CallShared
       - path: App/ObjC
       - path: ChatKit/ChatModels.swift
+      - path: ChatKit/ChatSpans.swift
+      - path: ChatKit/RichWords.swift
       - path: ChatKit/ChatTransport.swift
       - path: ChatKit/SiriMessages.swift
       - path: Shared/RJModels.swift
@@ -234,6 +238,7 @@ targets:
           - RJLoveWatchWidgets.entitlements
       - path: WatchShared
       - path: ChatKit/ChatModels.swift
+      - path: ChatKit/ChatSpans.swift
       - path: ChatKit/ChatTransport.swift
       - path: Shared/RJModels.swift
       - path: Shared/FartModels.swift

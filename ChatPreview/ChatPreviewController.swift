@@ -146,8 +146,9 @@ private struct PreviewWords: View {
     let text: String
     let mine: Bool
     let theme: ChatTheme
+    var formats: [TextSpan]? = nil
     var body: some View {
-        Text(text).font(.body).foregroundStyle(mine ? theme.ink : .primary).lineLimit(12)
+        Group { if let formats, !formats.isEmpty { RichWords(text: text, spans: formats, key: "", ink: mine ? theme.ink : .primary, ground: mine ? theme.tint : .chatTheirs, moving: false, touch: false) } else { Text(text) } }.font(.body).foregroundStyle(mine ? theme.ink : .primary).lineLimit(12)
             .padding(.horizontal, 13).padding(.vertical, 8)
             .background(mine ? AnyShapeStyle(theme.gradient) : AnyShapeStyle(Color.chatTheirs), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
@@ -166,7 +167,7 @@ private struct PreviewRow: View {
             else {
                 ForEach(Array(message.payload.items.enumerated()), id: \.offset) { _, item in attachment(item) }
                 if let place = message.payload.place { PreviewWords(text: "📍 " + (place.name ?? place.address ?? "Standort"), mine: mine, theme: look) }
-                if !message.payload.words.isEmpty { PreviewWords(text: message.payload.words, mine: mine || message.payload.color != nil, theme: look) }
+                if !message.payload.words.isEmpty { PreviewWords(text: message.payload.words, mine: mine || message.payload.color != nil, theme: look, formats: message.payload.formats) }
             }
             if let faces = faces { Text(faces).font(.callout) }
         }

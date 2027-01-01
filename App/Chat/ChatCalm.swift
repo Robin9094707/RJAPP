@@ -66,15 +66,18 @@ struct ChatCalmLine: View {
     @ViewBuilder private func noted(_ note: ChatNotice?) -> some View { if let note { NoticeChip(note: note) { noting = true } } }
     private var calm: some View {
         Group {
-            let theirs = app.partner?.presence, mine = app.myStatus?.rest, focus = theirs?.focused == true, both = mine != nil && (theirs?.rest != nil || focus)
+            let theirs = app.partner?.presence, mine = app.myStatus?.rest, focus = theirs?.focused == true, both = (mine != nil || app.myStatus?.napping != nil) && (theirs?.rest != nil || focus)
+            let asleep = theirs?.napping, lying = app.myStatus?.napping
             HStack(spacing: 7) {
+                // The bubble beside the picture already tells it; the chip stays for what it means for messages.
                 if theirs?.rest != nil || focus {
                     chip(name: app.partner?.displayName ?? "Schatzi", own: false, symbol: theirs?.rest != nil ? "moon.zzz.fill" : "moon.fill",
-                         text: theirs?.rest.map { (both ? "Ruhe" : "Hat Ruhe") + " bis " + CalmText.clock($0.until) + (focus ? " · Fokus" : "") } ?? (both ? "Fokus" : "Hat den Fokus an"), id: "calm-partner")
+                         text: asleep != nil && theirs?.rest != nil ? (both ? "Leise" : "Nachrichten kommen leise an") : theirs?.rest.map { (both ? "Ruhe" : "Hat Ruhe") + " bis " + CalmText.clock($0.until) + (focus ? " · Fokus" : "") } ?? (both ? "Fokus" : "Hat den Fokus an"), id: "calm-partner")
                 }
-                if let mine { chip(name: app.me?.displayName ?? "Du", own: true, symbol: "moon.zzz.fill", text: (both ? "Ruhe" : "Deine Ruhe") + " bis " + CalmText.clock(mine.until), id: "calm-mine") }
+                if let lying { AwakeChip(nap: lying, short: theirs?.rest != nil || focus) { showing = true } }
+                else if let mine { chip(name: app.me?.displayName ?? "Du", own: true, symbol: "moon.zzz.fill", text: (both ? "Ruhe" : "Deine Ruhe") + " bis " + CalmText.clock(mine.until), id: "calm-mine") }
             }
-            .animation(.spring(duration: 0.45, bounce: 0.2), value: [theirs?.rest?.until, mine?.until]).animation(.spring(duration: 0.45, bounce: 0.2), value: focus)
+            .animation(.spring(duration: 0.45, bounce: 0.2), value: [theirs?.rest?.until, mine?.until]).animation(.spring(duration: 0.45, bounce: 0.2), value: focus).animation(.spring(duration: 0.45, bounce: 0.2), value: lying)
         }
     }
     private func chip(name: String, own: Bool, symbol: String, text: String, id: String) -> some View {
@@ -91,6 +94,30 @@ struct ChatCalmLine: View {
     }
 }
 
+/// The own nap under the name. Waking up is one touch.
+private struct AwakeChip: View {
+    let nap: PresencePayload.Nap
+    let short: Bool
+    let open: () -> Void
+    @Environment(AppState.self) private var app
+    @State private var busy = false
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { Haptics.impact(.soft); open() } label: {
+                HStack(spacing: 6) {
+                    PartnerAvatar(name: app.me?.displayName ?? "Du", size: 20, mine: true)
+                    Text((nap.byWatch ? "Schlaf erkannt" : nap.kind == "rest" ? "Pause bis " + CalmText.clock(nap.end) : (short ? "Bis " : "Nickerchen bis ") + CalmText.clock(nap.end))).font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("nap-mine")
+            Button { busy = true; Task { do { try await NapCenter.shared.awake(); Haptics.success() } catch { app.alert = AppAlert(title: "Nicht beendet", message: error.localizedDescription) }; busy = false } } label: {
+                Label("Aufgewacht", systemImage: "sun.max.fill").font(.caption.weight(.bold)).lineLimit(1).fixedSize().foregroundStyle(.white).padding(.horizontal, 10).frame(height: 24).background(Color.orange.gradient, in: Capsule()).contentShape(Capsule().inset(by: -6))
+            }.buttonStyle(.plain).disabled(busy).accessibilityIdentifier("nap-mine-awake")
+        }
+        .padding(.leading, 5).padding(.trailing, 4).padding(.vertical, 4).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .glassEffect(.regular.tint(LovePalette.violet.opacity(0.10)), in: Capsule()).transition(.scale(scale: 0.7).combined(with: .opacity))
+    }
+}
+
 /// Everything about quiet time and Focus of both, on one calm page.
 struct CalmSheet: View {
     let write: () -> Void
@@ -99,7 +126,7 @@ struct CalmSheet: View {
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         NavigationStack {
-            ScrollView { VStack(spacing: 14) { theirs; CalmMineCard { dismiss() }; NoticeRow(); CalmFocusCard(); CalmReachCard() }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 24) }
+            ScrollView { VStack(spacing: 14) { theirs; if app.myStatus?.napping != nil { NapPanel() }; CalmMineCard { dismiss() }; NoticeRow(); CalmFocusCard(); CalmReachCard() }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 24) }
                 .scrollIndicators(.hidden).background(LoveBackground()).navigationTitle("Ruhe & Fokus").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }.presentationDetents([.fraction(0.72), .large]).presentationDragIndicator(.visible)
@@ -110,13 +137,13 @@ struct CalmSheet: View {
             HStack(spacing: 13) {
                 PartnerAvatar(name: name, size: 46)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(rest != nil ? "\(name) hat gerade Ruhe" : focus ? "\(name) hat den Fokus an" : "\(name) ist erreichbar").font(.headline)
+                    Text(presence?.napping.map { "\(name) \($0.title)" } ?? (rest != nil ? "\(name) hat gerade Ruhe" : focus ? "\(name) hat den Fokus an" : "\(name) ist erreichbar")).font(.headline)
                     if let rest { Text("Bis \(CalmText.clock(rest.until)) Uhr · \(CalmText.left(rest.until))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
                     else { Text(focus ? "Direkt am iPhone eingeschaltet" : "Keine Ruhezeit, kein Fokus gemeldet").font(.subheadline).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 0)
             }
-            if let label = rest?.label, !label.isEmpty, label != "Ruhezeit", label != presence?.visibleStatus { Text("„\(label)“").font(.subheadline) }
+            if let label = rest?.label, !label.isEmpty, label != "Ruhezeit", presence?.napping == nil, label != presence?.visibleStatus { Text("„\(label)“").font(.subheadline) }
             if rest != nil, focus { Label("Auch der iPhone-Fokus ist an", systemImage: "moon.fill").font(.subheadline.weight(.medium)).foregroundStyle(LovePalette.violet) }
             if rest != nil || focus {
                 Text(rest != nil ? "Deine Nachrichten warten leise im Chat. Ist es dringend, schreib sie als „Wichtig“." : "Welcher Fokus es ist, verrät iOS nicht. Ist es dringend, schreib als „Wichtig“.").font(.footnote).foregroundStyle(.secondary)
@@ -246,19 +273,128 @@ struct ChatStatusButton: View {
     var body: some View {
         Button { Haptics.impact(.soft); open() } label: {
             Group {
-                if let emoji { Text(emoji).font(.system(size: 18)) }
+                if let nap = app.myStatus?.napping { Text(nap.emoji).font(.system(size: 18)) }
+                else if let emoji { Text(emoji).font(.system(size: 18)) }
                 else { Image(systemName: words == nil ? "plus.bubble" : "text.bubble.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(words == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(LovePalette.pink)) }
             }.frame(width: 36, height: 36).contentShape(Circle().inset(by: -6))
         }
         .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).animation(.spring(duration: 0.35, bounce: 0.3), value: words)
-        .accessibilityLabel(words.map { "Dein Status: \($0)" } ?? "Status setzen").accessibilityIdentifier("chat-my-status")
+        .accessibilityLabel(words.map { "Dein Status: \($0)" } ?? "Info, Nickerchen, Notiz und Ruhe").accessibilityIdentifier("chat-my-status")
     }
 }
 
-/// Set the status in one touch: pick a line, done. Own words, duration and quiet time are right there as well.
+/// Everything somebody can say about themselves, in one place: info, nap, note and quiet time. Above it is how the other one sees it.
 struct QuickStatusSheet: View {
+    enum Part: String, CaseIterable {
+        case info, nap, note, quiet
+        var title: String { switch self { case .info: "Info"; case .nap: "Nickerchen"; case .note: "Notiz"; case .quiet: "Ruhe" } }
+        var symbol: String { switch self { case .info: "text.bubble.fill"; case .nap: "moon.zzz.fill"; case .note: "heart.text.square.fill"; case .quiet: "bell.slash.fill" } }
+        var tint: Color { switch self { case .info: LovePalette.pink; case .nap: LovePalette.violet; case .note: LovePalette.coral; case .quiet: LovePalette.blue } }
+    }
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var part = Part.info
+    @State private var notices = NoticeCenter.shared
+    private var name: String { app.partner?.displayName ?? "Schatzi" }
+    private func on(_ part: Part) -> Bool {
+        switch part {
+        case .info: app.myStatus?.ownWords != nil
+        case .nap: app.myStatus?.napping != nil
+        case .note: notices.mine.map { !$0.done } ?? false
+        case .quiet: app.myStatus?.rest != nil && app.myStatus?.napping?.quiet != true
+        }
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    MeCard()
+                    HStack(spacing: 9) { ForEach(Part.allCases, id: \.self) { tile($0) } }
+                    Group {
+                        switch part {
+                        case .info: InfoPanel { dismiss() }
+                        case .nap: NapPanel()
+                        case .note: NoticeForm { dismiss() }
+                        case .quiet:
+                            VStack(spacing: 14) {
+                                CalmMineCard { dismiss() }; CalmFocusCard(); CalmReachCard()
+                                NavigationLink { StatusEditorView() } label: { HStack(spacing: 13) { LoveIcon(symbol: "antenna.radiowaves.left.and.right.slash", tint: LovePalette.coral, size: 34); Text("Funkpause und mehr").font(.subheadline); Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()).loveCard() }.buttonStyle(.plain)
+                            }
+                        }
+                    }.transition(.opacity).id(part)
+                }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28)
+            }
+            .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).background(LoveBackground()).navigationTitle("So geht’s mir").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen", systemImage: "xmark") { dismiss() } } }
+        }
+        .presentationDetents([.fraction(0.82), .large]).presentationDragIndicator(.visible)
+        .onAppear {
+            if on(.nap) { part = .nap }
+            #if DEBUG
+            if let given = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--me-part=") }), let wanted = Part(rawValue: String(given.dropFirst(10))) { part = wanted }
+            #endif
+        }
+    }
+    private func tile(_ value: Part) -> some View {
+        let chosen = part == value, active = on(value)
+        return Button { Haptics.selection(); withAnimation(.smooth(duration: 0.25)) { part = value } } label: {
+            VStack(spacing: 6) {
+                Image(systemName: value.symbol).font(.system(size: 19, weight: .semibold)).frame(height: 24).foregroundStyle(chosen ? .white : value.tint)
+                Text(value.title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(chosen ? .white : .primary)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 12).padding(.horizontal, 3)
+            .background(chosen ? AnyShapeStyle(value.tint.gradient) : AnyShapeStyle(LoveSurface.card), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(alignment: .topTrailing) { if active { Circle().fill(.green).frame(width: 9, height: 9).overlay { Circle().stroke(.white, lineWidth: 1.5) }.padding(8).transition(.scale) } }
+        }.buttonStyle(.lovePress).accessibilityLabel(value.title + (active ? ", an" : "")).accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("me-" + value.rawValue)
+    }
+}
+
+/// The own picture with everything that is switched on, exactly as the other one sees it.
+private struct MeCard: View {
+    @Environment(AppState.self) private var app
+    @State private var notices = NoticeCenter.shared
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            let mine = app.myStatus, nap = mine?.napping, words = mine?.ownWords
+            VStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    PartnerAvatar(name: app.me?.displayName ?? "Du", size: 74, mine: true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let nap { bubble(nap.bubble) }
+                        if let words { bubble(words) }
+                        if nap == nil, words == nil { Text("Gerade nichts Besonderes").font(.subheadline.weight(.medium)); Text("Sag \(app.partner?.displayName ?? "Schatzi"), wie es dir geht.").font(.footnote).foregroundStyle(.secondary) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                let signs: [(String, String)] = [mine?.rest.map { ("bell.slash.fill", "Leise bis " + CalmText.clock($0.until)) }, notices.mine.flatMap { $0.done ? nil : ("heart.text.square.fill", "Notiz ist an") }, mine?.radioPause.map { ("antenna.radiowaves.left.and.right.slash", "Funkpause bis " + CalmText.clock($0)) }].compactMap { $0 }
+                if !signs.isEmpty {
+                    ScrollView(.horizontal) { HStack(spacing: 7) { ForEach(signs, id: \.1) { symbol, text in Label(text, systemImage: symbol).font(.caption.weight(.semibold)).monospacedDigit().padding(.horizontal, 10).padding(.vertical, 6).background(.quaternary.opacity(0.6), in: Capsule()) } } }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                }
+            }
+            .foregroundStyle(nap == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.white)).environment(\.colorScheme, nap == nil ? scheme : .dark)
+            .padding(18).background { if nap == nil { RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous).fill(LoveSurface.card) } else { RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous).fill(NapLook.night).overlay { NapStars().clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous)) } } }
+            .animation(.smooth(duration: 0.45), value: nap).accessibilityElement(children: .contain).accessibilityIdentifier("me-card")
+        }
+    }
+    @Environment(\.colorScheme) private var scheme
+    private func bubble(_ words: String) -> some View {
+        Text(words).font(.subheadline.weight(.semibold)).lineLimit(3).padding(.horizontal, 13).padding(.vertical, 8).background(.quaternary.opacity(0.7), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+    }
+}
+private struct NapStars: View {
+    var body: some View {
+        Canvas { c, size in
+            for index in 0..<26 {
+                let x = Double((index * 73 + 19) % 101) / 101 * size.width, y = Double((index * 47 + 11) % 97) / 97 * size.height, d = 1 + Double(index % 3) * 0.7
+                c.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(.white.opacity(0.25 + Double(index % 4) * 0.13)))
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+/// The words beside the own picture: pick a line, done. Own words and how long are right there as well.
+private struct InfoPanel: View {
+    let done: () -> Void
+    @Environment(AppState.self) private var app
     @AppStorage("rjlove.status-hours") private var hours = 8
     @State private var text = ""
     @State private var sending: String?
@@ -268,33 +404,21 @@ struct QuickStatusSheet: View {
     private var lines: [String] { let own = recent.filter { !Self.ideas.contains($0) }.prefix(4); return Array(own) + Self.ideas }
     private var clean: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment: .bottom, spacing: 10) {
-                        PartnerAvatar(name: app.me?.displayName ?? "Du", size: 44, mine: true)
-                        HStack(alignment: .bottom, spacing: 4) {
-                            TextField("Was ist gerade los?", text: $text, axis: .vertical).lineLimit(1...3).focused($typing).submitLabel(.done).padding(.leading, 15).padding(.vertical, 11).accessibilityIdentifier("quick-status-text")
-                                .onChange(of: text) { _, new in if new.contains("\n") { text = new.replacingOccurrences(of: "\n", with: ""); share(clean) } else if new.count > 120 { text = String(new.prefix(120)) } }
-                            Button { share(clean) } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(.white).frame(width: 34, height: 34).background(LovePalette.pink.gradient, in: Circle()).padding(5) }
-                                .buttonStyle(.plain).opacity(clean.isEmpty || clean == app.myStatus?.ownWords ? 0.35 : 1).disabled(clean.isEmpty || clean == app.myStatus?.ownWords).accessibilityLabel("Status teilen").accessibilityIdentifier("quick-status-share")
-                        }.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    }
-                    Picker("Wie lange", selection: $hours) { ForEach(app.features?.avatarEnabled == true ? [1, 4, 8, 24, 0] : [1, 4, 8, 0], id: \.self) { Text($0 == 0 ? "Offen" : "\($0) Std").tag($0) } }.pickerStyle(.segmented)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Ein Tipp genügt").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 4)
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) { ForEach(lines, id: \.self) { line($0) } }
-                    }
-                    if app.myStatus?.ownWords != nil { Button("Status entfernen", role: .destructive) { share("") }.font(.subheadline).frame(maxWidth: .infinity).accessibilityIdentifier("quick-status-clear") }
-                    NoticeRow()
-                    CalmMineCard { dismiss() }
-                    NavigationLink { StatusEditorView() } label: { HStack { Text("Mit Funkpause und mehr").font(.subheadline); Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()).loveCard() }.buttonStyle(.plain)
-                }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField("Was ist gerade los?", text: $text, axis: .vertical).lineLimit(1...3).focused($typing).submitLabel(.done).padding(.leading, 15).padding(.vertical, 11).accessibilityIdentifier("quick-status-text")
+                    .onChange(of: text) { _, new in if new.contains("\n") { text = new.replacingOccurrences(of: "\n", with: ""); share(clean) } else if new.count > 120 { text = String(new.prefix(120)) } }
+                Button { share(clean) } label: { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(.white).frame(width: 34, height: 34).background(LovePalette.pink.gradient, in: Circle()).padding(5) }
+                    .buttonStyle(.plain).opacity(clean.isEmpty || clean == app.myStatus?.ownWords ? 0.35 : 1).disabled(clean.isEmpty || clean == app.myStatus?.ownWords).accessibilityLabel("Status teilen").accessibilityIdentifier("quick-status-share")
+            }.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) { ForEach(lines, id: \.self) { line($0) } }
+            VStack(alignment: .leading, spacing: 9) {
+                Text("Wie lange").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 4)
+                Picker("Wie lange", selection: $hours) { ForEach(app.features?.avatarEnabled == true ? [1, 4, 8, 24, 0] : [1, 4, 8, 0], id: \.self) { Text($0 == 0 ? "Offen" : "\($0) Std").tag($0) } }.pickerStyle(.segmented)
             }
-            .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).background(LoveBackground()).navigationTitle("Mein Status").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen", systemImage: "xmark") { dismiss() } } }
+            if app.myStatus?.ownWords != nil { Button("Info entfernen", role: .destructive) { share("") }.font(.subheadline).frame(maxWidth: .infinity).accessibilityIdentifier("quick-status-clear") }
         }
-        .presentationDetents([.fraction(0.72), .large]).presentationDragIndicator(.visible).disabled(sending != nil)
+        .disabled(sending != nil)
         .onAppear { text = app.myStatus?.ownWords ?? ""; if app.features?.avatarEnabled != true, hours == 24 { hours = 8 } }
     }
     private func line(_ words: String) -> some View {
@@ -310,7 +434,7 @@ struct QuickStatusSheet: View {
         Task {
             if await app.shareWords(words, hours: hours) {
                 if !words.isEmpty { UserDefaults.standard.set(Array(([words] + recent.filter { $0 != words }).prefix(8)), forKey: "rjlove.status-recent") }
-                dismiss()
+                done()
             }
             sending = nil
         }

@@ -115,7 +115,7 @@ import WidgetKit
     private func letter() { if !open { pinged = .now; WCSession.default.transferUserInfo([WatchWire.ping: Date.now.timeIntervalSince1970]) } else if pinged == nil { pinged = .now } }
     func plan() {
         guard WatchModel.shared.account != nil else { return }
-        let soon: Double = apart ? 30 : pinged == nil ? 45 : 15
+        let soon: Double = WatchSleep.shared.soon ? 15 : apart ? 30 : pinged == nil ? 45 : 15
         WKApplication.shared().scheduleBackgroundRefresh(withPreferredDate: .now.addingTimeInterval(soon * 60), userInfo: nil) { _ in }
     }
 

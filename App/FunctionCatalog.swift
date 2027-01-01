@@ -55,7 +55,8 @@ struct FunctionEntry: Identifiable {
         HomeQuickAction.allCases.filter { $0 != .home }.map { FunctionEntry(id: $0.rawValue, title: $0.full, symbol: $0.symbol, tint: $0.tint, words: $0.words + " " + $0.title, place: .action($0)) }
         + SettingsPage.allCases.map { FunctionEntry(id: "s-" + $0.rawValue, title: $0.title, symbol: $0.symbol, tint: $0.tint, words: $0.words, place: .setting($0)) }
         + ChatDetailsView.Tab.allCases.map { FunctionEntry(id: "t-" + $0.key, title: "Geteilt: " + $0.rawValue, symbol: $0.symbol, tint: LovePalette.blue, words: "geteilt chat " + $0.rawValue + ($0 == .tags ? " thema tag ordnen schlagwort" : $0 == .media ? " zeitleiste timeline datum" : ""), place: .shared($0)) }
-        + [FunctionEntry(id: "calls", title: "Anrufe", symbol: "phone.fill", tint: .green, words: "anrufen telefonieren telefon anruf anrufliste sprachanruf klingeln verpasst", place: .calls),
+        + [FunctionEntry(id: "sleep", title: "Schlaf", symbol: "moon.zzz.fill", tint: LovePalette.violet, words: "schlafen schlafindex schlafscore nacht nächte rem tiefschlaf wach aufgewacht nickerchen", place: .sleep),
+            FunctionEntry(id: "calls", title: "Anrufe", symbol: "phone.fill", tint: .green, words: "anrufen telefonieren telefon anruf anrufliste sprachanruf klingeln verpasst", place: .calls),
            FunctionEntry(id: "hearts", title: "Herzen & Monate", symbol: "heart.fill", tint: LovePalette.pink, words: "herz herzgedanken herzchronik beziehung monate jahrestag zähler übersicht", place: .hearts),
            FunctionEntry(id: "shortcuts", title: "Schnellzugriffe anpassen", symbol: "square.grid.2x2.fill", tint: LovePalette.coral, words: "schnellaktionen buttons knöpfe übersicht karten", place: .action(.partner)),
            FunctionEntry(id: "vibration", title: "Vibration", symbol: "iphone.radiowaves.left.and.right", tint: LovePalette.coral, words: "vibrieren haptik rütteln", place: .action(.profile)),

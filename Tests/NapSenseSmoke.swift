@@ -3,25 +3,35 @@ import Foundation
 @main struct NapSenseSmoke {
     static func main() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        func piece(_ from: Double, _ to: Double, _ asleep: Bool = true) -> NapSense.Piece { .init(start: now.addingTimeInterval(-from * 60), end: now.addingTimeInterval(-to * 60), asleep: asleep) }
         func at(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
-        // Nothing known, nothing said.
-        precondition(NapSense.judge([], steps: 0, now: now) == nil)
-        precondition(NapSense.judge([piece(40, 2, false)], steps: 0, now: now) == nil)
-        // Asleep, in several phases with a short gap between them.
-        precondition(NapSense.judge([piece(40, 20), piece(20, 3)], steps: 0, now: now) == .asleep(since: at(40)))
-        precondition(NapSense.judge([piece(50, 30), piece(25, 3)], steps: 0, now: now) == .asleep(since: at(50)))
-        // Another sleep hours before does not count.
-        precondition(NapSense.judge([piece(600, 200), piece(25, 3)], steps: 0, now: now) == .asleep(since: at(25)))
-        // Too short, or too long ago.
-        precondition(NapSense.judge([piece(6, 3)], steps: 0, now: now) == nil)
-        precondition(NapSense.judge([piece(90, 30)], steps: 0, now: now) == nil)
-        precondition(NapSense.judge([piece(900, 400)], steps: 300, now: now) == nil)
-        // Walking about means awake. Turning over once does not.
-        precondition(NapSense.judge([piece(60, 10)], steps: 40, now: now) == .awake(at: now))
-        precondition(NapSense.judge([piece(60, 10)], steps: 6, now: now) == .asleep(since: at(60)))
-        precondition(NapSense.judge([piece(60, 20), piece(20, 5, false)], steps: 0, now: now) == .awake(at: at(5)))
-        precondition(NapSense.judge([piece(60, 8), piece(8, 5, false)], steps: 0, now: now) == .asleep(since: at(60)))
+        func beats(_ from: Int, _ to: Int, _ bpm: Double) -> [NapSense.Beat] { stride(from: from, through: to, by: -6).map { .init(at: at(Double($0)), bpm: bpm + Double($0 % 4)) } }
+        func signs(_ change: (inout NapSense.Signs) -> Void) -> NapSense.Word? { var signs = NapSense.Signs(); signs.rest = 60; change(&signs); return NapSense.judge(signs, now: now) }
+        // Nothing known, nothing said. Without a resting pulse nobody can judge.
+        precondition(signs { _ in } == nil)
+        precondition(signs { $0.night = true; $0.beats = beats(50, 2, 54); $0.rest = nil } == nil)
+        // A quiet pulse at night.
+        precondition(signs { $0.night = true; $0.beats = beats(50, 2, 54) } == .asleep(since: at(50)))
+        precondition(signs { $0.night = true; $0.beats = beats(170, 62, 80) + beats(50, 2, 54) } == .asleep(since: at(50)))
+        // Watching television: still, but not calm enough. In the afternoon it has to be lower than at rest.
+        precondition(signs { $0.night = true; $0.beats = beats(50, 2, 72) } == nil)
+        precondition(signs { $0.beats = beats(50, 2, 60) } == nil)
+        precondition(signs { $0.beats = beats(50, 2, 52) } == .asleep(since: at(50)))
+        // Too short, too old, or up a moment ago.
+        precondition(signs { $0.night = true; $0.beats = beats(14, 2, 54) } == nil)
+        precondition(signs { $0.night = true; $0.beats = beats(90, 30, 54) } == nil)
+        precondition(signs { $0.night = true; $0.beats = beats(50, 2, 54); $0.hour = 120 } == nil)
+        // One restless moment does not end a night, turning over neither.
+        precondition(signs { $0.night = true; $0.saying = true; $0.beats = beats(56, 8, 54) + [.init(at: at(2), bpm: 88)]; $0.steps = 4; $0.hour = 4 } == .asleep(since: at(56)) || signs { $0.night = true; $0.saying = true; $0.beats = beats(56, 8, 54) + [.init(at: at(2), bpm: 88)]; $0.steps = 4; $0.hour = 4 } == .asleep(since: at(2)))
+        // Steps mean awake, but only if somebody was thought to be asleep.
+        precondition(signs { $0.saying = true; $0.steps = 40; $0.hour = 40 } == .awake(at: now))
+        precondition(signs { $0.steps = 40 } == nil)
+        precondition(signs { $0.saying = true; $0.charging = true } == .awake(at: now))
+        // Apple hands the phases on after getting up: that is never "asleep" any more.
+        let phases = [NapSense.Piece(start: at(460), end: at(200), asleep: true), .init(start: at(200), end: at(190), asleep: false), .init(start: at(190), end: at(9), asleep: true)]
+        precondition(signs { $0.saying = true; $0.night = true; $0.pieces = phases; $0.beats = beats(60, 12, 54) } == .awake(at: at(9)))
+        precondition(signs { $0.night = true; $0.pieces = phases; $0.beats = beats(60, 12, 54) } == nil)
+        // Lying down again after that is a new sleep.
+        precondition(signs { $0.night = true; $0.pieces = [.init(start: at(400), end: at(70), asleep: true)]; $0.beats = beats(50, 2, 54) } == .asleep(since: at(50)))
         print("NapSenseSmoke: ok")
     }
 }

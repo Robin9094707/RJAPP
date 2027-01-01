@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`, `ChatSpansSmoke`, `NapSenseSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`, `ChatSpansSmoke`, `NapSenseSmoke`, `SleepScoreSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -108,5 +108,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Formate (`formats`, `ChatSpans`) zählen in UTF-16. Was nicht in der geöffneten Blase steht (Mitteilung, Suche, Antwort, Widget), nimmt `shownWords` (App) oder `rj_shown` (Server), sonst verrät es Verstecktes.
 - `CloudLogin` hält die Anmeldung im iCloud-Schlüsselbund, zusätzlich zum alten Eintrag. Nur `logout` und eine vom Server abgelehnte Sitzung löschen sie.
 - Nickerchen: `NapService` (Server), `NapCenter` (App). `quiet` umschließt `plain_quiet` und zählt es als Ruhe, damit ältere Apps es auch sehen. Schlaf der Uhr (`sense`) schaltet nie stumm.
-- Schlaf aus Health liest nur die Uhr (`WatchSleep`): Ein gesperrtes iPhone gibt keine Health-Daten heraus. `NapSense` urteilt (Test `NapSenseSmoke`).
+- Schlaf: `SleepService` (Server, Live-Teil `sleep`), `SleepCenter` und `SleepPage` (App), `WatchSleep` (Uhr). Apple schreibt Phasen erst nach dem Aufstehen: Sie heißen für `NapSense` immer „wieder wach“, live zählen nur Puls und Schritte. Ein gesperrtes iPhone gibt keine Health-Daten heraus.
+- Apples Schlafindex hat keine API. `SleepScore` (App) und `length_points`/`bedtime_points` (Server) rechnen gleich; Änderungen immer an beiden Stellen (Test `SleepScoreSmoke`). Gemessene Nächte ersetzen geschätzte, nie umgekehrt.
+- Ohne Uhr fragt der Server das iPhone nachts leise (`SleepService.look`, `SleepSigns`). Ein iPhone beendet nur seine eigene Vermutung, nie ein Nickerchen von Hand oder den Schlaf der Uhr.
+- Was sich in Blasen bewegt (`formats`), läuft erst, wenn `watchCards` in `ChatList` die Zeile als sichtbar meldet. Neue bewegte Inhalte dort eintragen.
 - Linkkarten: `ChatLinkStack` macht Karte und Text gleich breit, Bilder laufen immer durch `whole`, nie beschneiden.

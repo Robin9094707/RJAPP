@@ -80,16 +80,18 @@ struct PresencePayload: Codable, Hashable, Sendable {
     struct Nap: Codable, Hashable, Sendable {
         /// nap, rest, or sleep when only the watch says so.
         var kind: String; var since: String; var until: String; var quiet: Bool?; var source: String?; var asleep: Bool?
+        /// "phone" when only an iPhone that lies still says so. That is a guess.
+        var by: String? = nil
         var start: Date { since.rjDate ?? .now }
         var end: Date { until.rjDate ?? .distantPast }
         var byWatch: Bool { source == "watch" }
         var emoji: String { kind == "rest" && asleep != true ? "🛋️" : "😴" }
         private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
         /// For the small line under the name.
-        var line: String { byWatch ? "schläft seit " + clock(start) : kind == "rest" && asleep != true ? "ruht sich aus bis " + clock(end) : "schläft bis " + clock(end) }
+        var line: String { byWatch ? (by == "phone" ? "schläft wohl seit " : "schläft seit ") + clock(start) : kind == "rest" && asleep != true ? "ruht sich aus bis " + clock(end) : "schläft bis " + clock(end) }
         var title: String { byWatch || asleep == true ? "schläft gerade" : kind == "rest" ? "ruht sich aus" : "macht ein Nickerchen" }
         /// For the bubble beside the picture.
-        var bubble: String { emoji + " " + (byWatch ? "Schläft seit " + clock(start) : (kind == "rest" && asleep != true ? "Ruht" : "Schläft") + " bis " + clock(end)) }
+        var bubble: String { emoji + " " + (byWatch ? (by == "phone" ? "Schläft wohl seit " : "Schläft seit ") + clock(start) : (kind == "rest" && asleep != true ? "Ruht" : "Schläft") + " bis " + clock(end)) }
     }
     /// Messages arrive without a sound right now: because of a quiet time or a Focus, and whether an urgent one rings. Sent from server 13.10.1 on.
     var hush: Hush?
@@ -513,14 +515,14 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     /// From 13.9.0: which song the other one is playing, and the collection of stickers.
     var hearingEnabled: Bool? = nil, stickersEnabled: Bool? = nil
     /// From 13.10.0: voice calls, protected pictures, and dictating shown as such.
-    var callsEnabled: Bool? = nil, guardedEnabled: Bool? = nil, dictatingEnabled: Bool? = nil, formatsEnabled: Bool? = nil, napEnabled: Bool? = nil
+    var callsEnabled: Bool? = nil, guardedEnabled: Bool? = nil, dictatingEnabled: Bool? = nil, formatsEnabled: Bool? = nil, napEnabled: Bool? = nil, sleepEnabled: Bool? = nil
     /// From 13.13.0: notes that open over the chat, topics that can be renamed and deleted, the album page by page.
     var noticeEnabled: Bool? = nil, topicsEditable: Bool? = nil, loveNotesPaged: Bool? = nil, effectsEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", formatsEnabled = "formats_enabled", napEnabled = "nap_enabled", nicknameEnabled = "nickname_enabled"
+        case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", formatsEnabled = "formats_enabled", napEnabled = "nap_enabled", sleepEnabled = "sleep_enabled", nicknameEnabled = "nickname_enabled"
         case liveEnabled = "live_enabled", silentEnabled = "silent_enabled", scheduledEnabled = "scheduled_enabled", surprisesEnabled = "surprises_enabled"
         case fartStatusEnabled = "fart_status_enabled", storageEnabled = "storage_enabled", localTranscriptEnabled = "local_transcript_enabled"
         case quietEnabled = "quiet_enabled", surroundingsEnabled = "surroundings_enabled"

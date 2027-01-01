@@ -11,11 +11,12 @@ struct ChatEvent: Codable, Hashable, Identifiable {
     struct Details: Codable, Hashable {
         var pictures: [Picture]?
         var clip: FartClip?
+        var night: SleepBrief?
         var title, text, message, caption, emoji, startAt, dueAt, mediaKind, recurrence, entryType, day, noteKind, reason: String?
         var seconds: Int?
         var rating: Double?
         var completed, picture, answered, both: Bool?
-        enum CodingKeys: String, CodingKey { case pictures, clip, title, text, message, caption, emoji, recurrence, day, reason, seconds, rating, completed, picture, answered, both; case startAt = "start_at", dueAt = "due_at", mediaKind = "media_kind", entryType = "entry_type", noteKind = "note_kind" }
+        enum CodingKeys: String, CodingKey { case pictures, clip, night, title, text, message, caption, emoji, recurrence, day, reason, seconds, rating, completed, picture, answered, both; case startAt = "start_at", dueAt = "due_at", mediaKind = "media_kind", entryType = "entry_type", noteKind = "note_kind" }
         init() {}
         /// One unexpected value must not hide the whole card.
         init(from decoder: Decoder) throws {
@@ -23,6 +24,7 @@ struct ChatEvent: Codable, Hashable, Identifiable {
             func words(_ key: CodingKeys) -> String? { try? box.decodeIfPresent(String.self, forKey: key) }
             func flag(_ key: CodingKeys) -> Bool? { try? box.decodeIfPresent(Bool.self, forKey: key) }
             clip = try? box.decodeIfPresent(FartClip.self, forKey: .clip)
+            night = try? box.decodeIfPresent(SleepBrief.self, forKey: .night)
             pictures = try? box.decodeIfPresent([Picture].self, forKey: .pictures)
             title = words(.title); text = words(.text); message = words(.message); caption = words(.caption); emoji = words(.emoji); startAt = words(.startAt); dueAt = words(.dueAt); mediaKind = words(.mediaKind); recurrence = words(.recurrence); entryType = words(.entryType); day = words(.day); noteKind = words(.noteKind)
             reason = words(.reason); seconds = try? box.decodeIfPresent(Int.self, forKey: .seconds)
@@ -76,6 +78,7 @@ struct ChatEvent: Codable, Hashable, Identifiable {
         case "lovenote": return details.noteKind == "drawing" ? both("dir etwas gemalt".replacingOccurrences(of: "dir ", with: mine ? "" : "dir ")) : details.noteKind == "photo" ? both("ein Bild aufs Widget geschickt") : both("ein kleines Zeichen geschickt")
         case "question": return details.both == true ? "Ihr habt beide geantwortet" : mine ? "Du hast die Frage des Tages beantwortet" : details.answered == true ? "\(partner) hat geantwortet" : "\(partner) hat geantwortet. Du bist dran!"
         case "call": return (details.seconds ?? 0) > 0 ? "Anruf · " + CallText.clock(Double(details.seconds ?? 0)) : CallText.ended(details.reason ?? "", mine: mine, name: partner)
+        case "sleep": return mine ? "Deine Nacht" : "☀️ \(partner) ist wach"
         case "document": return both(many ? "\(count) Dokumente abgelegt" : "ein Dokument abgelegt")
         default: return "Etwas Neues von " + (mine ? "dir" : partner)
         }
@@ -83,6 +86,7 @@ struct ChatEvent: Codable, Hashable, Identifiable {
     var detail: String? {
         let when = (details.startAt ?? details.dueAt)?.rjDate.map { $0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) }
         if kind == "heart" { return nil }
+        if kind == "sleep" { return details.night.map { $0.length + " geschlafen" + ($0.score.map { " · Schlafindex \($0)" } ?? "") } }
         if kind == "fart" { return details.clip.flatMap { $0.caption.isEmpty ? nil : $0.caption } }
         let words = [details.title, details.caption ?? details.message ?? details.text].compactMap { $0 }.filter { !$0.isEmpty }
         let line = ([when].compactMap { $0 } + (kind == "lovenote" ? [details.text ?? ""] : kind == "checkin" ? [words.first ?? ""] : words)).filter { !$0.isEmpty }.joined(separator: " · ")
@@ -93,10 +97,10 @@ struct ChatEvent: Codable, Hashable, Identifiable {
 }
 
 enum ChatEventGroup: String, CaseIterable, Identifiable {
-    case farts, hearts, moments, wishes, question, drawings, plans, love, poop, diary, documents, calls
+    case farts, hearts, moments, wishes, question, drawings, plans, love, poop, diary, documents, calls, sleep
     var id: String { rawValue }
-    var kinds: Set<String> { switch self { case .calls: ["call"]; case .farts: ["fart"]; case .hearts: ["heart"]; case .moments: ["moment", "instant"]; case .wishes: ["photo_request"]; case .question: ["question"]; case .drawings: ["lovenote"]; case .plans: ["calendar", "reminder", "milestone"]; case .love: ["wish", "coupon", "gratitude", "checkin"]; case .poop: ["poop"]; case .diary: ["diary", "note", "ritual"]; case .documents: ["document"] } }
-    var title: String { switch self { case .calls: "Anrufe"; case .farts: "Fürze"; case .hearts: "Herzgedanken"; case .moments: "Momente & BeReal"; case .wishes: "Fotowünsche"; case .question: "Frage des Tages"; case .drawings: "Gemaltes & Zeichen"; case .plans: "Termine & Erinnerungen"; case .love: "Wünsche & Gefühle"; case .poop: "Drop-Poop"; case .diary: "Tagebuch & Notizen"; case .documents: "Dokumente" } }
-    var symbol: String { switch self { case .calls: "phone.fill"; case .farts: "wind"; case .hearts: "heart.fill"; case .moments: "photo.stack"; case .wishes: "camera.fill"; case .question: "bubble.left.and.text.bubble.right.fill"; case .drawings: "paintbrush.pointed.fill"; case .plans: "calendar"; case .love: "gift.fill"; case .poop: "toilet.fill"; case .diary: "book.pages.fill"; case .documents: "folder.fill" } }
-    var tint: Color { switch self { case .calls: .green; case .farts, .question, .diary: LovePalette.violet; case .hearts, .drawings, .love: LovePalette.pink; case .moments, .documents, .wishes: LovePalette.blue; case .plans: LovePalette.cyan; case .poop: LovePalette.coral } }
+    var kinds: Set<String> { switch self { case .sleep: ["sleep"]; case .calls: ["call"]; case .farts: ["fart"]; case .hearts: ["heart"]; case .moments: ["moment", "instant"]; case .wishes: ["photo_request"]; case .question: ["question"]; case .drawings: ["lovenote"]; case .plans: ["calendar", "reminder", "milestone"]; case .love: ["wish", "coupon", "gratitude", "checkin"]; case .poop: ["poop"]; case .diary: ["diary", "note", "ritual"]; case .documents: ["document"] } }
+    var title: String { switch self { case .sleep: "Schlaf"; case .calls: "Anrufe"; case .farts: "Fürze"; case .hearts: "Herzgedanken"; case .moments: "Momente & BeReal"; case .wishes: "Fotowünsche"; case .question: "Frage des Tages"; case .drawings: "Gemaltes & Zeichen"; case .plans: "Termine & Erinnerungen"; case .love: "Wünsche & Gefühle"; case .poop: "Drop-Poop"; case .diary: "Tagebuch & Notizen"; case .documents: "Dokumente" } }
+    var symbol: String { switch self { case .sleep: "moon.zzz.fill"; case .calls: "phone.fill"; case .farts: "wind"; case .hearts: "heart.fill"; case .moments: "photo.stack"; case .wishes: "camera.fill"; case .question: "bubble.left.and.text.bubble.right.fill"; case .drawings: "paintbrush.pointed.fill"; case .plans: "calendar"; case .love: "gift.fill"; case .poop: "toilet.fill"; case .diary: "book.pages.fill"; case .documents: "folder.fill" } }
+    var tint: Color { switch self { case .calls: .green; case .farts, .question, .diary, .sleep: LovePalette.violet; case .hearts, .drawings, .love: LovePalette.pink; case .moments, .documents, .wishes: LovePalette.blue; case .plans: LovePalette.cyan; case .poop: LovePalette.coral } }
 }

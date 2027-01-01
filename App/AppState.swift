@@ -67,6 +67,8 @@ final class AppState {
     var activity:[String:PartnerActivity] = [:]
     var showingStatus = false
     var showingHealthUpgrade = false
+    /// What is new about sleep, shown once on every device.
+    var showingSleepIntro = false
     var showingDiagnosis = false
     var push: ExternalPushStatus?
     var showingPermissionReminder = false
@@ -370,6 +372,7 @@ final class AppState {
         if let value = live.activity { keep(\.activity, value.activity); keep(\.lastOpened, value.lastOpened) }
         if let value = live.storage { keep(\.storageByUser, value) }
         if let value = live.care { CareCenter.shared.adopt(value) }
+        if let value = live.sleep { SleepCenter.shared.app = self; SleepCenter.shared.adopt(value) }
         if let value = live.duet { DuetCenter.shared.adopt(value) }
         if let value = live.effects { EffectCenter.shared.app = self; EffectCenter.shared.adopt(value) }
         if let value = live.notice { NoticeCenter.shared.app = self; NoticeCenter.shared.adopt(value) }
@@ -704,7 +707,8 @@ final class AppState {
             payload.sleepScore = health.shareSleep ? health.sleepScore : nil
             payload.healthMetrics = health.sharedMetrics
             payload.healthMetricDates = health.sharedMetricDates
-            payload.sleepSummary = health.shareSleep ? health.sleepSummary:nil
+            // Newer servers get whole nights on their own way, see SleepCenter.
+            payload.sleepSummary = health.shareSleep && features?.sleepEnabled != true ? health.sleepSummary:nil
             payload.healthUpdatedAt = health.lastUpdated?.rjISO8601
         }
         payload.focused = FocusService.shared.refresh()
@@ -768,7 +772,7 @@ final class AppState {
     /// Nothing else lies over the chat and nobody wants to be left alone.
     private var nothingAbove: Bool {
         notificationDestination == nil && pendingNotificationRoute == nil && UIApplication.shared.applicationState == .active && !showingChangelog && !showingSearch && !showingWake
-            && !showingStatus && !showingHealthUpgrade && !showingDiagnosis && !showingPermissionReminder && !showingUpdate && !showingInvite && !showingEvening
+            && !showingStatus && !showingHealthUpgrade && !showingSleepIntro && !showingDiagnosis && !showingPermissionReminder && !showingUpdate && !showingInvite && !showingEvening
             && myStatus?.isQuiet != true && !setupJourney.presented && !showingFartRecorder && pendingSweet == nil && pendingPhotoRequest == nil
     }
     private var openPhotoWish: SharedRecord? {
@@ -810,6 +814,7 @@ final class AppState {
         let defaults = UserDefaults.standard
         if defaults.string(forKey:"rjlove.changelog-seen") != RJVersion.app {showingChangelog=true;return}
         if updateDue {showingUpdate=true;return}
+        if SleepCenter.shared.introDue {showingSleepIntro=true;return}
         // Asked once, and only when the server can keep the answer. iOS itself asks only after a yes here.
         if features?.surroundingsEnabled == true, !SurroundingsService.asked, partner != nil {showingInvite=true;return}
         CelebrationStage.shared.look()
@@ -1066,7 +1071,7 @@ final class AppState {
             return
         }
         
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingInvite=false; showingSearch=false
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingSleepIntro=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingInvite=false; showingSearch=false
         notificationDestination=nil; pendingSweet=nil; pendingPhotoRequest=nil
         alert=nil
         // Wait for actual sheet dismissal instead of presenting two sheets in one frame.
@@ -1217,7 +1222,7 @@ final class AppState {
             return
         }
         
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingDiagnosis=false; showingPermissionReminder=false
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingSleepIntro=false; showingDiagnosis=false; showingPermissionReminder=false
         pendingSweet=nil; pendingPhotoRequest=nil
         showingSearch=false; showingUpdate=false; showingInvite=false; showingRadio=false
         // Whole pages open in the stack, a single post lies above it.
@@ -1261,6 +1266,7 @@ final class AppState {
             openChat()
         case "settings": jump(.profile)
         case "health": jump(.health)
+        case "sleep": showingSearch = false; notificationDestination = nil; open(AppPlace.sleep)
         case "countdowns": jump(.countdowns)
         case "partner": jump(.partner)
         case "notes", "draw":
@@ -1476,6 +1482,7 @@ extension AppState {
         if ProcessInfo.processInfo.arguments.contains("--quiet") { presence.quiet = .init(label: "Ich schlafe gerade 😴", until: Date.now.addingTimeInterval(19000).rjISO8601) }
         if ProcessInfo.processInfo.arguments.contains("--my-quiet") { var mine = myStatus ?? PresencePayload(); mine.quiet = .init(label: "Ruhezeit", until: Date.now.addingTimeInterval(22000).rjISO8601); mine.statusMessage = "😴 Schlafe gerade"; myStatus = mine }
         partners = [PartnerSnapshot(id: "partner", displayName: ProcessInfo.processInfo.arguments.contains("--long-name") ? "Allerliebster Sonnenschein Maximiliane" : "Sonne", accent: "pink", storageLimitMB: 0, presence: presence)]
+        SleepCenter.shared.pretend(self)
         if ProcessInfo.processInfo.arguments.contains("--ui-test-server") {
             Task { if let value = try? await api.preferences() { applyPreferences(value) } }
         }

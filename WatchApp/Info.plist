@@ -45,7 +45,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Bist du ohne iPhone unterwegs, meldet die Uhr ab und zu deinen Standort. Nur deinem Lieblingsmenschen und nur, wenn du ihn in RJ Love teilst.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Rennst du gerade, zeigt RJ Love deinem Lieblingsmenschen auf Wunsch auch deinen Puls. Schaltest du die Schlaf-Erkennung ein, sieht dein Lieblingsmensch auch, ob du gerade schläfst. Gelesen werden nur Puls und Schlaf, und nur, wenn du es in RJ Love einschaltest.</string>
+	<string>Mit Schlaf und Puls erkennt RJ Love, dass du schläfst oder wieder wach bist, und zeigt deinem Lieblingsmenschen, wie deine Nacht war. Dein Puls bleibt dafür auf der Uhr. Nur beim Rennen wird er auf Wunsch gezeigt.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>RJ Love liest nur und schreibt nichts in Health.</string>
 	<key>INIntentsSupported</key>

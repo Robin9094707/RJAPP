@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.16.0"
+APP_VERSION = "13.17.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -671,6 +671,10 @@ class Database:
                 CREATE INDEX IF NOT EXISTS chat_effects_owner ON chat_effects(user_id, created_at);
                 CREATE TABLE IF NOT EXISTS chat_effect_favorites (user_id TEXT NOT NULL, effect TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, effect));
                 CREATE TABLE IF NOT EXISTS chat_notices (user_id TEXT PRIMARY KEY, id TEXT NOT NULL, words TEXT NOT NULL, repeats INTEGER NOT NULL, hold INTEGER NOT NULL, until TEXT, with_quiet INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, seen_at TEXT, seen_count INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS sleep_nights (user_id TEXT NOT NULL, day TEXT NOT NULL, id TEXT NOT NULL UNIQUE, start_at TEXT NOT NULL, end_at TEXT NOT NULL, minutes INTEGER NOT NULL, score INTEGER, estimated INTEGER NOT NULL DEFAULT 0, payload TEXT NOT NULL, told_at TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,day));
+                CREATE TABLE IF NOT EXISTS sleep_naps (user_id TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT NOT NULL, minutes INTEGER NOT NULL, source TEXT NOT NULL, PRIMARY KEY(user_id,start_at));
+                CREATE TABLE IF NOT EXISTS sleep_state (user_id TEXT PRIMARY KEY, begun TEXT, source TEXT, woke_at TEXT);
+                CREATE TABLE IF NOT EXISTS sleep_choice (user_id TEXT PRIMARY KEY, share INTEGER NOT NULL DEFAULT 1, report INTEGER NOT NULL DEFAULT 1);
                 CREATE TABLE IF NOT EXISTS naps (user_id TEXT PRIMARY KEY, kind TEXT NOT NULL, since TEXT NOT NULL, until TEXT NOT NULL, quiet INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL DEFAULT 'hand', asleep INTEGER NOT NULL DEFAULT 0, note_id TEXT, ended_at TEXT);
                 CREATE TABLE IF NOT EXISTS nap_choice (user_id TEXT PRIMARY KEY, auto INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS duets (user_id TEXT PRIMARY KEY, words TEXT NOT NULL, sealed_at TEXT NOT NULL, seen_at TEXT);
@@ -1552,7 +1556,7 @@ class NotificationHub:
             target, identifier = "record", payload["record_id"]
         elif kind in {"thought", "location_nudge"}:
             target = "home"
-        elif kind in {"drive_started", "drive_ended", "trip_check", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted", "place_alert", "offline_alert", "companion", "birthday", "nap"}:
+        elif kind in {"drive_started", "drive_ended", "trip_check", "low_battery", "battery_low", "charging_started", "charging_stopped", "status", "radio_pause", "avatar_accepted", "place_alert", "offline_alert", "companion", "birthday", "nap", "sleep_report"}:
             target = "partner"
         elif kind == "duet":
             target = "chat"
@@ -2899,6 +2903,7 @@ class RJLoveApplication:
         threading.Thread(target=self._life_loop, daemon=True).start()
         self.surroundings = Surroundings(self)
         self.naps = NapService(self)
+        self.sleep = SleepService(self)
         self.notification_hub = NotificationHub(self)
         self.cinema = CinemaService(self)
         self.transit = TransitService(self)
@@ -3209,7 +3214,7 @@ class RJLoveApplication:
 
     NICKNAME_LENGTH = 24
     # Texts the server wrote itself. Words of the two are never changed.
-    OWN_WORDS = ("battery_", "charging_", "drive_", "geofence_", "place_alert", "offline_alert", "companion", "birthday", "duet", "app_update", "photo_request_nudge", "status", "radio_pause", "avatar_", "nap")
+    OWN_WORDS = ("battery_", "charging_", "drive_", "geofence_", "place_alert", "offline_alert", "companion", "birthday", "duet", "app_update", "photo_request_nudge", "status", "radio_pause", "avatar_", "nap", "sleep_report")
     THEIR_WORDS = {"record_chat", "chat_reaction", "love_note", "wake_request", "wake", "love_alarm"}
 
     def nickname(self, viewer, target, db=None):
@@ -3321,9 +3326,10 @@ class RJLoveApplication:
 
     @staticmethod
     def validate_sleep_summary(value):
-        if not isinstance(value,dict) or set(value)-{"night","segments","history","score","duration_points","consistency_points","interruption_points","baseline_nights","target_minutes","algorithm"}:
+        if not isinstance(value,dict) or set(value)-{"night","segments","history","score","duration_points","consistency_points","interruption_points","baseline_nights","target_minutes","algorithm","provisional","estimated"}:
             raise APIError(400,"invalid_sleep","Schlafzusammenfassung ungültig.")
-        if value.get("algorithm")!="rj_sleep_v2":raise APIError(400,"invalid_sleep","Schlafberechnung unbekannt.")
+        if any(type(value[k]) is not bool for k in ("provisional","estimated") if value.get(k) is not None):raise APIError(400,"invalid_sleep","Schlafzusammenfassung ungültig.")
+        if value.get("algorithm") not in {"rj_sleep_v2","rj_sleep_v3"}:raise APIError(400,"invalid_sleep","Schlafberechnung unbekannt.")
         def number(container,key,maximum,required=False):
             v=container.get(key)
             if v is None and not required:return
@@ -3354,7 +3360,7 @@ class RJLoveApplication:
         for key in ("score","baseline_nights","target_minutes"):
             if value.get(key) is not None and not isinstance(value[key],int):raise APIError(400,"invalid_sleep","Schlafwert muss ganzzahlig sein.")
         if value["target_minutes"]<240:raise APIError(400,"invalid_sleep","Schlafziel ungültig.")
-        if value.get("score") is not None and (value.get("consistency_points") is None or value.get("interruption_points") is None or value["baseline_nights"]<3):
+        if value["algorithm"]=="rj_sleep_v2" and value.get("score") is not None and (value.get("consistency_points") is None or value.get("interruption_points") is None or value["baseline_nights"]<3):
             raise APIError(400,"invalid_sleep","Gesamtwert ohne Vergleichsdaten ungültig.")
         return value
 
@@ -4037,6 +4043,7 @@ class RJLoveApplication:
             elif mode=="background":connection.execute("UPDATE app_activity SET background_sync_at=?,background_source=? WHERE user_id=?",(now,source,user_id))
         finally:
             if owns:connection.close()
+        if mode=="foreground" and owns:self.sleep.active(user_id)
 
     def activity_history(self):
         with self.database.connect() as db:
@@ -4713,7 +4720,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "sleep_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4884,6 +4891,8 @@ class RJLoveApplication:
             with contextlib.suppress(Exception):
                 if hasattr(self, "happenings"): self.care.tick()
             with contextlib.suppress(Exception):
+                if hasattr(self, "happenings"): self.sleep.tick()
+            with contextlib.suppress(Exception):
                 rounds += 1; self.cleanup(media=rounds % 30 == 1)  # unused media twice an hour, everything small every minute
                 self.configure_push_automatically()
                 if self.apns.live_checks and self.apns.enabled and not (self.apns.check or {}).get("ok"): self.apns.verify()
@@ -4971,11 +4980,11 @@ class NoticeService:
 class NapService:
     """Somebody lies down for a while: the other one sees it at once on the picture, and messages arrive without a sound.
 
-    Started by hand it lasts four hours at most. What an Apple Watch noticed by itself only shows, it never silences
-    anything and sends no notification; it also ends soon by itself if the watch says nothing more.
+    Started by hand it lasts four hours at most. What a watch or an iPhone noticed by itself only shows, it never silences
+    anything and sends no notification; it also ends by itself if nobody confirms it any more.
     """
     WORDS = {"nap": "Macht ein Nickerchen", "rest": "Ruht sich aus", "sleep": "Schläft gerade"}
-    LONGEST, TRUST, AGAIN = dt.timedelta(hours=4), dt.timedelta(minutes=75), dt.timedelta(minutes=30)
+    LONGEST, TRUST, NIGHT, AGAIN = dt.timedelta(hours=4), dt.timedelta(minutes=75), dt.timedelta(hours=3), dt.timedelta(minutes=30)
 
     def __init__(self, app): self.app = app
 
@@ -4985,11 +4994,12 @@ class NapService:
     def one(self, user_id, now=None):
         row, now = self.row(user_id), now or utc_now()
         if not row or row["ended_at"] or parse_iso(row["until"]) <= now: return None
-        return {"kind": row["kind"], "since": row["since"], "until": row["until"], "quiet": bool(row["quiet"]), "source": row["source"], "asleep": bool(row["asleep"])}
+        return {"kind": row["kind"], "since": row["since"], "until": row["until"], "quiet": bool(row["quiet"]), "source": "hand" if row["source"] == "hand" else "watch", "asleep": bool(row["asleep"])} | ({"by": "phone"} if row["source"] == "phone" else {})
 
     def auto(self, user_id):
+        """On for everybody since 13.17. Whoever switched it off stays off."""
         with self.app.database.connect() as db: row = db.execute("SELECT auto FROM nap_choice WHERE user_id=?", (user_id,)).fetchone()
-        return bool(row and row[0])
+        return row is None or bool(row[0])
 
     def answer(self, user_id):
         return {"mine": self.one(user_id), "theirs": self.one(next(iter(self.app.partner_ids(user_id)), None)), "auto": self.auto(user_id)}
@@ -5003,7 +5013,8 @@ class NapService:
             with self.app.database.connect() as db: db.execute("INSERT OR REPLACE INTO nap_choice VALUES(?,?)", (user_id, int(body["on"])))
             running = self.one(user_id)
             if not body["on"] and running and running["source"] == "watch": self.end(user_id, tell=False)
-        elif what == "sense": self.sense(user_id, body)
+        elif what == "sense":
+            if not self.sense(user_id, body): return self.answer(user_id)
         else: raise APIError(404, "not_found", "Route nicht gefunden.")
         self.changed()
         return self.answer(user_id)
@@ -5046,7 +5057,7 @@ class NapService:
             db.execute("UPDATE naps SET until=?,source='hand' WHERE user_id=?", (until, user_id))
             db.execute("UPDATE chat_notices SET until=? WHERE user_id=? AND id=(SELECT note_id FROM naps WHERE user_id=?)", (until, user_id, user_id))
 
-    def end(self, user_id, tell=True):
+    def end(self, user_id, tell=True, at=None):
         nap = self.one(user_id)
         if not nap: return
         with self.app.database.connect() as db:
@@ -5054,6 +5065,8 @@ class NapService:
             if not db.execute("UPDATE naps SET ended_at=? WHERE user_id=? AND ended_at IS NULL", (iso_now(), user_id)).rowcount: return
             db.execute("DELETE FROM chat_notices WHERE user_id=? AND id=(SELECT note_id FROM naps WHERE user_id=?)", (user_id, user_id))
         self.app.notice.follow_quiet(user_id)
+        if nap["asleep"] or nap["source"] == "watch": self.app.sleep.woke(user_id, at)
+        if nap["kind"] != "rest" or nap["asleep"]: self.app.sleep.nap(user_id, parse_iso(nap["since"]), at or utc_now(), nap["source"])
         if not tell or nap["source"] == "watch": return
         minutes = int((utc_now() - parse_iso(nap["since"])).total_seconds() // 60)
         if minutes < 2: return  # only tried out
@@ -5061,23 +5074,350 @@ class NapService:
         long = f"{minutes} Min." if minutes < 60 else f"{minutes // 60} Std." + (f" {minutes % 60} Min." if minutes % 60 else "")
         self.app.broadcast_event(user_id, "nap", f"☀️ {name} ist wieder wach" if nap["kind"] == "nap" else f"☀️ {name} ist wieder da", f"Nach {long} Pause 💗", {})
 
-    def sense(self, user_id, body):
-        """The watch found sleep or steps after it. It only speaks for whoever switched this on."""
+    def sense(self, user_id, body, by="watch"):
+        """Somebody fell asleep or is up again. True when that changed something both can see."""
         at = parse_iso(body.get("at")) if isinstance(body.get("at"), str) else None
         if type(body.get("asleep")) is not bool or at is None: raise APIError(400, "invalid_nap", "Diese Angabe der Uhr ist ungültig.")
         now = utc_now()
-        if not self.auto(user_id) or at > now + dt.timedelta(minutes=2) or at < now - dt.timedelta(hours=24): return
+        if not self.auto(user_id) or at > now + dt.timedelta(minutes=2) or at < now - dt.timedelta(hours=24): return False
         row, nap = self.row(user_id), self.one(user_id)
         if not body["asleep"]:
-            if nap and at > parse_iso(nap["since"]) + dt.timedelta(minutes=3): self.end(user_id)
-            return
-        until = iso(now + self.TRUST)
+            # An iPhone in the hand only corrects its own guess: a nap by hand is asked about, and the watch knows better.
+            if by == "phone" and nap and row["source"] != "phone": return False
+            if nap and at > parse_iso(nap["since"]) + dt.timedelta(minutes=3): self.end(user_id, at=at); return True
+            self.app.sleep.woke(user_id, at)
+            return False
+        # Whoever has RJ Love open right now does not sleep, whatever the pulse says.
+        if self.app.sleep.busy(user_id, now): return False
+        night = self.app.sleep.night_time(user_id, now)
+        until = iso(now + (self.NIGHT if night else self.TRUST))
+        if nap and nap["source"] == "hand":
+            self.app.sleep.begin(user_id, max(at, parse_iso(nap["since"])), by)
+            with self.app.database.connect() as db: return bool(db.execute("UPDATE naps SET asleep=1 WHERE user_id=? AND asleep=0", (user_id,)).rowcount)
+        if nap:
+            with self.app.database.connect() as db: db.execute("UPDATE naps SET until=?,source=CASE WHEN ?='watch' THEN 'watch' ELSE source END WHERE user_id=?", (until, by, user_id))
+            return True
+        # Whoever just said "I am awake" is not put to sleep again by older values.
+        if row and row["ended_at"] and not (at > parse_iso(row["ended_at"]) and now > parse_iso(row["ended_at"]) + self.AGAIN): return False
+        since = self.app.sleep.begin(user_id, at, by)
         with self.app.database.connect() as db:
-            if nap and nap["source"] == "hand": db.execute("UPDATE naps SET asleep=1 WHERE user_id=?", (user_id,))
-            elif nap: db.execute("UPDATE naps SET until=? WHERE user_id=?", (until, user_id))
-            # Whoever just said "I am awake" is not put to sleep again by older values.
-            elif not row or not row["ended_at"] or at > parse_iso(row["ended_at"]) and now > parse_iso(row["ended_at"]) + self.AGAIN:
-                db.execute("INSERT OR REPLACE INTO naps(user_id,kind,since,until,quiet,source,asleep,note_id,ended_at) VALUES(?,'sleep',?,?,0,'watch',1,NULL,NULL)", (user_id, iso(at), until))
+            db.execute("INSERT OR REPLACE INTO naps(user_id,kind,since,until,quiet,source,asleep,note_id,ended_at) VALUES(?,'sleep',?,?,0,?,1,NULL,NULL)", (user_id, iso(since), until, by))
+        return True
+
+
+class SleepService:
+    """Who sleeps, how the night was, and a good morning for the other one.
+
+    Live it is a careful judgement: of the watch (pulse and steps) or, without one, of an iPhone that lies still and locked
+    at night. Apple writes the real phases only after getting up; they then replace every estimate. A night is told once.
+    Nights and naps stay for good, each with its phases. Only the page asks for more than the newest one, and never for all at once.
+    """
+    RECENT, SHOWN, RANGES, BATCH = dt.timedelta(hours=5), 14, {30, 90, 365, 730}, 40
+    IDLE, GAP = dt.timedelta(minutes=40), dt.timedelta(minutes=45)
+    USUAL = (21 * 60 + 30, 10 * 60 + 30)
+
+    def __init__(self, app): self.app, self.marks, self.lock, self.phones, self.asked = app, {}, threading.RLock(), {}, {}
+
+    def choice(self, user_id, db=None):
+        if db is None:
+            with self.app.database.connect() as own: return self.choice(user_id, own)
+        row = db.execute("SELECT share,report FROM sleep_choice WHERE user_id=?", (user_id,)).fetchone()
+        return {"share": row is None or bool(row["share"]), "report": row is None or bool(row["report"])}
+
+    def state(self, user_id, db=None):
+        if db is None:
+            with self.app.database.connect() as own: return self.state(user_id, own)
+        row = db.execute("SELECT * FROM sleep_state WHERE user_id=?", (user_id,)).fetchone()
+        return dict(row) if row else {"user_id": user_id, "begun": None, "source": None, "woke_at": None}
+
+    def write(self, user_id, begun, source, woke):
+        with self.app.database.connect() as db: db.execute("INSERT OR REPLACE INTO sleep_state VALUES(?,?,?,?)", (user_id, begun, source, woke))
+
+    def local(self, moment): return moment.astimezone(self.app.timezone)
+    def minute(self, moment): value = self.local(moment); return value.hour * 60 + value.minute
+
+    def usual(self, user_id):
+        """When this person goes to sleep and gets up, from the last two weeks."""
+        with self.app.database.connect() as db: rows = db.execute("SELECT start_at,end_at FROM sleep_nights WHERE user_id=? AND minutes>=180 ORDER BY day DESC LIMIT 14", (user_id,)).fetchall()
+        if len(rows) < 3: return self.USUAL
+        middle = lambda values: sorted(values)[len(values) // 2]
+        # Counted from noon, so that midnight does not tear a night apart.
+        start = middle([(self.minute(parse_iso(r["start_at"])) - 720) % 1440 for r in rows]); end = middle([(self.minute(parse_iso(r["end_at"])) - 720) % 1440 for r in rows])
+        return (start + 720 - 45) % 1440, (end + 720 + 90) % 1440
+
+    def night_time(self, user_id, now=None):
+        start, end = self.usual(user_id); minute = self.minute(now or utc_now())
+        return start <= minute or minute < end if start > end else start <= minute < end
+
+    def busy(self, user_id, now=None):
+        """RJ Love is open on the iPhone."""
+        with self.app.database.connect() as db: return bool((self.app.activity(db).get(user_id) or {}).get("online"))
+
+    # Falling asleep and getting up
+
+    def begin(self, user_id, at, by):
+        """Keeps the beginning of the night. Looking at the clock in between does not start a new one."""
+        with self.lock:
+            old = self.state(user_id); begun, woke = parse_iso(old["begun"]), parse_iso(old["woke_at"])
+            same = begun and at - begun < dt.timedelta(hours=16) and (woke is None or at - woke <= self.GAP)
+            since = min(begun, at) if same else at
+            self.write(user_id, iso(since), by if by == "watch" or not same else old["source"], None)
+            return since
+
+    def woke(self, user_id, at=None):
+        at = min(at or utc_now(), utc_now())
+        with self.lock:
+            old = self.state(user_id); begun = parse_iso(old["begun"])
+            if not begun or old["woke_at"] or at <= begun: return
+            if at - begun > dt.timedelta(hours=16): self.write(user_id, None, None, None); return
+            self.write(user_id, old["begun"], old["source"], iso(at))
+
+    def active(self, user_id):
+        """Somebody uses RJ Love. Then a sleep that was only noticed is over."""
+        nap = self.app.naps.one(user_id)
+        if nap and nap["source"] == "watch":
+            if utc_now() - parse_iso(nap["since"]) > dt.timedelta(minutes=3): self.app.naps.end(user_id); self.app.naps.changed()
+        elif not nap: self.woke(user_id)
+
+    def signs(self, user_id, body):
+        """What an iPhone can say without a watch: lying still, locked, no steps. Only at night, and never as a certainty."""
+        now, still = utc_now(), parse_iso(body.get("still_since")) if isinstance(body.get("still_since"), str) else None
+        locked, steps = body.get("locked"), body.get("steps")
+        if type(locked) is not bool or steps is not None and (type(steps) is not int or not 0 <= steps <= 200000): raise APIError(400, "invalid_sleep", "Diese Angabe des iPhones ist ungültig.")
+        if not self.app.naps.auto(user_id): return False
+        if not locked or (steps or 0) >= 25:
+            return self.app.naps.sense(user_id, {"asleep": False, "at": iso(now)}, by="phone")
+        with self.app.database.connect() as db: row = db.execute("SELECT foreground_at,foreground_ended_at FROM app_activity WHERE user_id=?", (user_id,)).fetchone()
+        used = max([d for d in ((parse_iso(row["foreground_at"]), parse_iso(row["foreground_ended_at"])) if row else ()) if d], default=None)
+        quiet_since = max([d for d in (used, still) if d and d <= now], default=None)
+        if quiet_since is None or not self.night_time(user_id, now): return False
+        # Hours on the table in the afternoon are no sleep: a night starts in the evening at the earliest.
+        start, _ = self.usual(user_id); opening = self.local(now).replace(hour=start // 60, minute=start % 60, second=0, microsecond=0)
+        if opening > self.local(now): opening -= dt.timedelta(days=1)
+        since = max(quiet_since, opening.astimezone(dt.timezone.utc))
+        nap = self.app.naps.one(user_id)
+        if now - since < self.IDLE and not (nap and nap["source"] == "watch"): return False
+        return self.app.naps.sense(user_id, {"asleep": True, "at": iso(since)}, by="phone")
+
+    # Nights
+
+    @staticmethod
+    def length_points(minutes, target=480): return min(50.0, max(0.0, 50 - 5.2 * (max(0, target - 10 - minutes) / 60) ** 1.32))
+    @staticmethod
+    def bedtime_points(later):
+        """The same steps as SleepScore in the app."""
+        if later < 0: return 30 - min(6, max(0, (-later - 60) / 30))
+        return 30.0 if later <= 15 else max(0.0, 30 - (later - 15) / 45 * 10 if later <= 60 else 20 - (later - 60) / 90 * 20)
+
+    def estimate(self, user_id, begun, woke, source):
+        """Without phases only length and bedtime can be judged."""
+        minutes = int((woke - begun).total_seconds() // 60)
+        with self.app.database.connect() as db: rows = db.execute("SELECT start_at FROM sleep_nights WHERE user_id=? AND start_at<? ORDER BY day DESC LIMIT 13", (user_id, iso(begun - dt.timedelta(hours=6)))).fetchall()
+        length, regular = self.length_points(minutes), None
+        if len(rows) >= 3:
+            angles = [self.minute(parse_iso(r[0])) / 1440 * 2 * math.pi for r in rows]
+            mean = math.atan2(sum(map(math.sin, angles)), sum(map(math.cos, angles))); mine = self.minute(begun) / 1440 * 2 * math.pi
+            regular = self.bedtime_points(math.atan2(math.sin(mine - mean), math.cos(mine - mean)) * 1440 / (2 * math.pi))
+        score = round((length + (regular or 0)) / (50 if regular is None else 80) * 100)
+        return {"night": {"start_at": iso(begun), "end_at": iso(woke), "total_minutes": minutes, "unspecified_minutes": minutes, "source": "Apple Watch" if source == "watch" else "iPhone"}, "segments": [], "history": [],
+                "score": score, "duration_points": round(length, 2), "baseline_nights": len(rows), "target_minutes": 480, "algorithm": "rj_sleep_v3", "provisional": True, "estimated": True} | ({} if regular is None else {"consistency_points": round(regular, 2)})
+
+    def keep(self, user_id, summary):
+        """A night out of Health, from the iPhone or the watch. The same one arrives many times."""
+        mark = hashlib.sha256(json_bytes(summary)).hexdigest()
+        if self.marks.get(user_id) == mark or not self.choice(user_id)["share"]: return False
+        changed = None
+        with self.lock, self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            # Earlier nights fill the gaps, so that both see more than one from the first day on.
+            for night in summary.get("history") or []: self.store(db, user_id, {"night": night, "segments": [], "algorithm": summary["algorithm"]})
+            changed = self.store(db, user_id, {k: v for k, v in summary.items() if k != "history"})
+            db.execute("COMMIT")
+        self.marks[user_id] = mark
+        end = parse_iso(summary["night"]["end_at"])
+        # Apple writes the phases after getting up: whoever was thought to be asleep is awake since then.
+        nap = self.app.naps.one(user_id)
+        if not summary.get("estimated") and nap and nap["source"] == "watch" and end > parse_iso(nap["since"]) + dt.timedelta(minutes=20) and utc_now() - end < self.RECENT:
+            self.app.naps.end(user_id, at=end); self.app.naps.changed()
+        if changed: self.app.happenings.refresh("sleep", changed); self.app.chat.wake()
+        return bool(changed)
+
+    def nap(self, user_id, start, end, source, db=None):
+        """A short sleep of the day. What Health measured takes the place of what was only said."""
+        minutes = int((end - start).total_seconds() // 60)
+        if not 10 <= minutes < 240 or not self.choice(user_id)["share"]: return
+        if db is None:
+            with self.app.database.connect() as own: return self.nap(user_id, start, end, source, own)
+        same = db.execute("SELECT * FROM sleep_naps WHERE user_id=? AND start_at<? AND end_at>?", (user_id, iso(end), iso(start))).fetchall()
+        if source != "health" and (same or db.execute("SELECT 1 FROM sleep_nights WHERE user_id=? AND start_at<? AND end_at>?", (user_id, iso(end), iso(start))).fetchone()): return
+        if source != "health" and minutes >= 120 and self.night_time(user_id, start): return  # the beginning of a night
+        for row in same: db.execute("DELETE FROM sleep_naps WHERE user_id=? AND start_at=?", (user_id, row["start_at"]))
+        db.execute("INSERT OR REPLACE INTO sleep_naps VALUES(?,?,?,?,?)", (user_id, iso(start), iso(end), minutes, source))
+
+    def add(self, user_id, body):
+        """Nights from before, in small portions, and the naps of the days."""
+        nights, naps = body.get("nights") or [], body.get("naps") or []
+        if set(body) - {"nights", "naps"} or not isinstance(nights, list) or not isinstance(naps, list) or len(nights) > self.BATCH or len(naps) > 200: raise APIError(400, "invalid_sleep", "Zu viele Nächte auf einmal.")
+        nights, short = [self.app.validate_sleep_summary(n) for n in nights], []
+        for item in naps:
+            start, end = (parse_iso(item.get(k)) if isinstance(item, dict) and isinstance(item.get(k), str) else None for k in ("start_at", "end_at"))
+            if not start or not end or end <= start or end > utc_now() + dt.timedelta(minutes=5): raise APIError(400, "invalid_sleep", "Ein Nickerchen ist ungültig.")
+            short.append((start, end))
+        if not self.choice(user_id)["share"]: return
+        changed = []
+        with self.lock, self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for night in nights: changed.append(self.store(db, user_id, {k: v for k, v in night.items() if k not in ("history", "estimated")}))
+            for start, end in short: self.nap(user_id, start, end, "health", db)
+            db.execute("COMMIT")
+        for card in filter(None, changed): self.app.happenings.refresh("sleep", card)
+
+    def store(self, db, user_id, value):
+        """The id of a night that is new or different, otherwise None."""
+        night = value["night"]
+        if night["total_minutes"] < 120: return None  # a nap is no night
+        day, old = self.local(parse_iso(night["end_at"])).date().isoformat(), None
+        old = db.execute("SELECT * FROM sleep_nights WHERE user_id=? AND day=?", (user_id, day)).fetchone()
+        estimated, text = value.get("estimated") is True, json.dumps(value, ensure_ascii=False, sort_keys=True)
+        if old:
+            if old["payload"] == text: return None
+            if not old["estimated"]:
+                # Measured beats estimated, a night with its phases beats a line of the history, and two sleeps of one day keep the longer one.
+                if estimated or old["score"] is not None and value.get("score") is None or night["total_minutes"] < old["minutes"] and parse_iso(night["end_at"]) <= parse_iso(old["end_at"]): return None
+        identifier = old["id"] if old else str(uuid.uuid4()).upper()
+        db.execute("INSERT INTO sleep_nights VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET start_at=excluded.start_at,end_at=excluded.end_at,minutes=excluded.minutes,score=excluded.score,estimated=excluded.estimated,payload=excluded.payload,updated_at=excluded.updated_at",
+                   (user_id, day, identifier, night["start_at"], night["end_at"], night["total_minutes"], value.get("score"), int(estimated), text, old["told_at"] if old else None, iso_now()))
+        return identifier
+
+    def tick(self, now=None):
+        """Every minute: has somebody got up, and does the other one know how the night was?"""
+        now = now or utc_now()
+        for user in self.app.config["users"]:
+            try: self.morning(user["id"], now); self.look(user["id"], now)
+            except Exception: self.app.logger.exception("Schlafbericht konnte nicht erstellt werden")
+
+    def look(self, user_id, now):
+        """At night an iPhone without a watch is asked quietly, twice an hour. Only iPhones that answered before, and only as long as nobody else knows better."""
+        if user_id not in self.phones or now - self.asked.get(user_id, now - dt.timedelta(days=1)) < dt.timedelta(minutes=30): return
+        nap = self.app.naps.one(user_id)
+        if not self.app.naps.auto(user_id) or not self.night_time(user_id, now) and not (nap and nap.get("by") == "phone"): return
+        with self.app.database.connect() as db:
+            if db.execute("SELECT 1 FROM sleep_nights WHERE user_id=? AND estimated=0 AND day>=?", (user_id, (self.local(now).date() - dt.timedelta(days=5)).isoformat())).fetchone(): return
+        self.asked[user_id] = now
+        self.app.apns.background(user_id, {"rj_event_kind": "heartbeat"})
+
+    def newest(self, user_id, db):
+        return db.execute("SELECT * FROM sleep_nights WHERE user_id=? ORDER BY day DESC LIMIT 1", (user_id,)).fetchone()
+
+    def morning(self, user_id, now):
+        if not self.choice(user_id)["share"] or self.app.naps.one(user_id): return
+        state = self.state(user_id); begun, woke = parse_iso(state["begun"]), parse_iso(state["woke_at"])
+        with self.app.database.connect() as db:
+            night = self.newest(user_id, db)
+            measured = db.execute("SELECT 1 FROM sleep_nights WHERE user_id=? AND estimated=0 AND day>=?", (user_id, (self.local(now).date() - dt.timedelta(days=5)).isoformat())).fetchone()
+        fresh = lambda row: row and now - parse_iso(row["end_at"]) <= self.RECENT
+        early = lambda moment, minutes: self.local(moment).hour < 5 and minutes < 420
+        if begun and woke and now - woke <= self.RECENT:
+            long = (woke - begun).total_seconds() / 60
+            known = fresh(night) and parse_iso(night["end_at"]) > begun
+            # The phases need a moment after getting up. Whoever never sends any is not waited for.
+            if not known and long >= 180 and not early(woke, long) and now - woke >= dt.timedelta(minutes=30 if measured else 10):
+                with self.lock, self.app.database.connect() as db: self.store(db, user_id, self.estimate(user_id, begun, woke, state["source"])); night = self.newest(user_id, db)
+        if not fresh(night) or night["told_at"] or night["minutes"] < 180: return
+        end = parse_iso(night["end_at"])
+        if early(end, night["minutes"]) or now - end < dt.timedelta(minutes=2): return
+        partners, late = self.app.partner_ids(user_id), now - end > self.RECENT - dt.timedelta(minutes=10)
+        # Nobody is woken by the news that the other one is awake.
+        asleep = [p for p in partners if (nap := self.app.naps.one(p)) and (nap["asleep"] or nap["source"] == "watch" or nap["kind"] == "nap")]
+        if asleep and not late: return
+        with self.app.database.connect() as db:
+            if not db.execute("UPDATE sleep_nights SET told_at=? WHERE id=? AND told_at IS NULL", (iso(now), night["id"])).rowcount: return
+        self.app.happenings.add(user_id, "sleep", night["id"])
+        name, (title, body) = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"], self.words(night)
+        for partner in partners:
+            if partner not in asleep and self.choice(partner)["report"]: self.app.create_event(partner, "sleep_report", f"☀️ {name} ist wach", title + "\n" + body, {})
+
+    @staticmethod
+    def span(minutes): return f"{minutes // 60} Std. {minutes % 60} Min." if minutes >= 60 and minutes % 60 else f"{minutes // 60} Std." if minutes >= 60 else f"{minutes} Min."
+    @staticmethod
+    def level(score): return "Sehr hoch" if score > 95 else "Hoch" if score > 80 else "OK" if score > 60 else "Niedrig" if score > 40 else "Sehr niedrig"
+
+    def words(self, row):
+        night, score = json.loads(row["payload"])["night"], row["score"]
+        about = "Ungefähr " if row["estimated"] else ""
+        title = f"{about}{self.span(row['minutes'])} geschlafen" + (f" · Schlafindex {score} ({self.level(score)})" if score is not None else "")
+        parts = [" – ".join(self.local(parse_iso(row[k])).strftime("%H:%M") for k in ("start_at", "end_at")) + " Uhr"]
+        for key, label in (("deep_minutes", "Tiefschlaf"), ("rem_minutes", "REM")):
+            if night.get(key): parts.append(f"{label} {self.span(night[key])}")
+        return title, " · ".join(parts)
+
+    # Reading
+
+    def brief(self, row):
+        """Everything a card or a picture needs, without the single phases."""
+        if not row: return None
+        value = json.loads(row["payload"]); night = value["night"]
+        keep = {k: value[k] for k in ("duration_points", "consistency_points", "interruption_points", "target_minutes", "baseline_nights", "provisional") if value.get(k) is not None}
+        return {"id": row["id"], "day": row["day"], "estimated": bool(row["estimated"]), "score": row["score"]} | {k: v for k, v in night.items() if v is not None} | keep
+
+    def person(self, db, user_id, viewer):
+        mine = user_id == viewer
+        if not mine and not self.choice(user_id, db)["share"]: return {"shared": False}
+        night, state, now = self.newest(user_id, db), self.state(user_id, db), utc_now()
+        value = {"shared": self.choice(user_id, db)["share"]}
+        if night and now - parse_iso(night["end_at"]) < dt.timedelta(hours=40): value["night"] = self.brief(night)
+        if state["woke_at"] and now - parse_iso(state["woke_at"]) < dt.timedelta(hours=16): value["woke_at"] = state["woke_at"]
+        return value
+
+    def overview(self, db, user_id):
+        partner = next(iter(self.app.partner_ids(user_id)), None)
+        return {"mine": self.person(db, user_id, user_id), "theirs": self.person(db, partner, user_id) if partner else {"shared": False}} | self.choice(user_id, db)
+
+    def who(self, user_id, query, db):
+        partner = next(iter(self.app.partner_ids(user_id)), None)
+        if query.get("who", ["theirs"])[0] == "mine": return user_id
+        if not partner or not self.choice(partner, db)["share"]: raise APIError(404, "sleep_hidden", "Hier wird gerade kein Schlaf geteilt.")
+        return partner
+
+    def get(self, user_id, parts, query):
+        with self.app.database.connect() as db:
+            if len(parts) == 2: return self.overview(db, user_id)
+            person = self.who(user_id, query, db)
+            if parts[2:] == ["history"]:
+                # One light line for every night; the phases come with the night somebody opens.
+                try: days = int(query.get("days", ["30"])[0])
+                except ValueError: days = 0
+                if days not in self.RANGES: raise APIError(400, "invalid_range", "Dieser Zeitraum ist nicht bekannt.")
+                first = (self.local(utc_now()).date() - dt.timedelta(days=days - 1)).isoformat()
+                rows = db.execute("SELECT * FROM sleep_nights WHERE user_id=? AND day>=? ORDER BY day DESC", (person, first)).fetchall()
+                naps = db.execute("SELECT start_at,end_at,minutes,source FROM sleep_naps WHERE user_id=? AND start_at>=? ORDER BY start_at DESC LIMIT 800", (person, iso(utc_now() - dt.timedelta(days=days)))).fetchall()
+                return {"nights": [self.brief(r) for r in rows], "naps": [dict(r) for r in naps], "first": db.execute("SELECT min(day) FROM sleep_nights WHERE user_id=?", (person,)).fetchone()[0]}
+            if parts[2:] == ["night"]:
+                row = db.execute("SELECT * FROM sleep_nights WHERE user_id=? AND id=?", (person, query.get("id", [""])[0].upper())).fetchone()
+                if not row: raise APIError(404, "night_missing", "Diese Nacht gibt es nicht mehr.")
+                return self.brief(row) | {"segments": json.loads(row["payload"]).get("segments") or []}
+        raise APIError(404, "not_found", "Route nicht gefunden.")
+
+    def post(self, user_id, parts, body):
+        what = parts[2] if len(parts) == 3 else ""
+        if what == "night":
+            summary = self.app.validate_sleep_summary(body); summary.pop("estimated", None); self.keep(user_id, summary)
+        elif what == "nights": self.add(user_id, body)
+        elif what == "signs":
+            self.phones[user_id] = utc_now()
+            if self.signs(user_id, body): self.app.naps.changed()
+            return {"auto": self.app.naps.auto(user_id)}
+        elif what == "choice":
+            if not body or set(body) - {"share", "report"} or any(type(v) is not bool for v in body.values()): raise APIError(400, "invalid_sleep", "Bitte an oder aus wählen.")
+            now = self.choice(user_id) | body
+            with self.app.database.connect() as db: db.execute("INSERT OR REPLACE INTO sleep_choice VALUES(?,?,?)", (user_id, int(now["share"]), int(now["report"])))
+            self.marks.pop(user_id, None)
+            if "share" in body:
+                with self.app.database.connect() as db: cards = [r[0] for r in db.execute("SELECT id FROM sleep_nights WHERE user_id=? AND told_at IS NOT NULL ORDER BY day DESC LIMIT 30", (user_id,))]
+                for card in cards: self.app.happenings.refresh("sleep", card)
+            self.app.chat.wake()
+        else: raise APIError(404, "not_found", "Route nicht gefunden.")
+        with self.app.database.connect() as db: return self.overview(db, user_id)
 
 
 class EffectService:
@@ -6326,6 +6666,7 @@ class ChatService:
         put("duet", app.duet.overview(db, user_id))
         put("notice", app.notice.overview(db, user_id))
         put("effects", app.effects.overview(db, user_id))
+        put("sleep", app.sleep.overview(db, user_id))
         put("plans", app.plans.list(user_id, db))
         put("surprises", {"mine": app.surprises.own(user_id, db), "waiting": app.surprises.waiting(user_id, db)})
         one = lambda sql, *args: list(db.execute(sql, args).fetchone())
@@ -6949,6 +7290,8 @@ class ChatService:
             # Older apps know neither these words nor these cards.
             if answer.get("typing") == "dictate": answer["typing"] = "text"
             if answer.get("events"): answer["events"] = [e for e in answer["events"] if e["kind"] != "call"]
+        if answer and answer.get("events") and version_tuple(handler.headers.get("X-RJ-App-Version", "")) < (13, 17, 0):
+            answer["events"] = [e for e in answer["events"] if e["kind"] != "sleep"]
         return answer
 
     def answer_get(self, handler, user_id, parts, query):
@@ -8004,7 +8347,7 @@ class HappeningService:
     messages, so apps before 13.0 neither see nor count them. Nothing from before the update is added.
     """
     RECORDS = {"moment", "instant", "photo_request", "calendar", "reminder", "milestone", "wish", "coupon", "gratitude", "checkin", "ritual", "poop", "diary", "note"}
-    KINDS = RECORDS | {"fart", "heart", "lovenote", "question", "document", "call"}
+    KINDS = RECORDS | {"fart", "heart", "lovenote", "question", "document", "call", "sleep"}
     TOGETHER = {"heart": 1800, "moment": 900, "document": 900, "instant": 900, "reminder": 900, "wish": 900, "calendar": 900}  # seconds
     FIELDS = ("title", "text", "message", "caption", "emoji", "start_at", "due_at", "completed", "media_kind", "rating", "recurrence", "entry_type", "day")
     LIMIT = 400
@@ -8079,6 +8422,9 @@ class HappeningService:
         elif refs and kind == "call":
             call = db.execute("SELECT * FROM calls WHERE id=?", (refs[-1],)).fetchone()
             details = {"reason": call["reason"], "seconds": CallService.seconds(call)} if call else None
+        elif refs and kind == "sleep":
+            night = db.execute("SELECT * FROM sleep_nights WHERE id=?", (refs[-1],)).fetchone()
+            details = {"night": self.app.sleep.brief(night)} if night and (row["owner_id"] == user_id or self.app.sleep.choice(row["owner_id"], db)["share"]) else None
         elif refs and kind == "document":
             rows = [db.execute("SELECT d.id,COALESCE(n.filename,a.filename) name FROM shared_documents d JOIN assets a ON a.id=d.asset_id LEFT JOIN document_names n ON n.document_id=d.id WHERE upper(d.id)=?", (r,)).fetchone() for r in refs]
             rows = [r for r in rows if r]
@@ -9394,6 +9740,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if path.startswith("/v1/cinema/"):
                 self.send_json(200, self.app.cinema.get(self.current_user(), path, query)); return
             if path == "/v1/call/audio": self.app.calls.deliver(self, query); return
+            if parts[:2] == ["v1", "sleep"]:
+                self.send_json(200, self.app.sleep.get(self.current_user(), parts, query)); return
             if parts[:2] == ["v1", "call"]:
                 self.send_json(200, self.app.calls.get(self, self.current_user(), parts, query)); return
             if path == "/v1/settings":
@@ -9532,6 +9880,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             user_id = self.current_user()
             if parts[:2] == ["v1","call"]:
                 self.send_json(200,self.app.calls.post(self,user_id,parts,self.read_json()));return
+            if parts[:2] == ["v1","sleep"]:
+                self.send_json(200,self.app.sleep.post(user_id,parts,self.read_json()));return
             if parts[:2] == ["v1","chat"]:
                 self.send_json(200,self.app.chat.post(self,user_id,parts,self.read_json()));return
             if path == "/v1/speech":
@@ -10899,6 +11249,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         sender = self.app.user_by_id(user_id) or {"display_name": "Schatzi"}
         new_battery = merged.get("battery_level")
         self._after_presence(user_id, previous, merged, [merged] if merged.get("location_sharing") is not False else [])
+        if merged.get("app_state") == "foreground": self.app.sleep.active(user_id)
+        if merged.get("sleep_summary"): self.app.sleep.keep(user_id, merged["sleep_summary"])
         old_state, new_state = previous.get("battery_state"), merged.get("battery_state")
         if old_state and old_state != new_state:
             if new_state in {"charging", "full"} and self.app.config["notifications"].get("notify_when_charging_starts", True):

@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         BackgroundRefreshCoordinator.shared.schedule()
         Task { await NotificationCoordinator.shared.refreshStatus() }
         LocationService.shared.resumeAfterLaunch()
+        SleepCenter.shared.start()
         DriveActivityService.shared.start()
         RadioService.shared.launch()
         return true
@@ -80,7 +81,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         if userInfo["rj_event_kind"] as? String == "heartbeat" {
             let completion = BackgroundPushCompletion(completionHandler), link = userInfo["rj_alive"] as? String
-            Task { @MainActor in await Heartbeat.answer(link); completion.finish(.noData) }
+            Task { @MainActor in async let signs: Void = SleepSigns.send(); await Heartbeat.answer(link); await signs; completion.finish(.noData) }
             return
         }
         if userInfo["rj_event_kind"] as? String == "surroundings_refresh" {
@@ -162,6 +163,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         case "drive_started", "drive_ended", "trip_check": return URL(string: "rjlove://timeline" + ((info["rj_trip_id"] as? String).map { "?trip=" + $0 } ?? ""))
         case "love_note": return URL(string: "rjlove://notes")
         case "avatar_suggested": return URL(string: "rjlove://open?target=chat")
+        case "sleep_report": return URL(string: "rjlove://sleep")
         case "app_update": return URL(string: "rjlove://update")
         case "radio_pause": return URL(string: "rjlove://funk")
         default: return (info["rj_url"] as? String).flatMap(URL.init(string:))

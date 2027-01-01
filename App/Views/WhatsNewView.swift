@@ -14,18 +14,16 @@ struct WhatsNewView: View {
 
     /// Only what is really new in this version. The older things are in the release notes.
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "format16", symbol: "textformat", tint: LovePalette.pink, title: "Worte mit Gefühl",
-                        detail: "Text markieren und Wörter dick, dünn, groß, farbig oder bewegt machen. Oder verstecken, bis der andere tippt oder wischt."),
-        WhatsNewFeature(id: "nap16", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Nickerchen",
-                        detail: "Bis zu vier Stunden schlafen oder ausruhen, und der andere sieht es sofort. Info, Nickerchen, Notiz und Ruhe liegen jetzt zusammen. Wer möchte, lässt die Apple Watch den Schlaf erkennen."),
-        WhatsNewFeature(id: "dictate16", symbol: "mic.fill", tint: LovePalette.blue, title: "Diktieren, das nur ergänzt",
-                        detail: "Gesprochenes kommt immer dort dazu, wo du gerade schreibst. Nichts Altes, nichts doppelt."),
-        WhatsNewFeature(id: "camera16", symbol: "video.fill", tint: LovePalette.coral, title: "Videos mit der Kamera",
-                        detail: "Über das Plus nimmst du jetzt auch Videos auf. In deine Mediathek kommen sie nur, wenn du das möchtest."),
-        WhatsNewFeature(id: "login16", symbol: "key.fill", tint: LovePalette.cyan, title: "Immer wieder zu Hause",
-                        detail: "Deine Anmeldung liegt in deinem iCloud-Schlüsselbund. Nach einer Neuinstallation bist du gleich wieder da. Abmelden geht in den Einstellungen."),
-        WhatsNewFeature(id: "links16", symbol: "link", tint: LovePalette.blue, title: "Links ganz zu sehen",
-                        detail: "Vorschauen zeigen das ganze Bild und sind nirgends mehr abgeschnitten.")
+        WhatsNewFeature(id: "sleep17", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Schlaf, ganz von selbst",
+                        detail: "RJ Love erkennt mit der Apple Watch, dass einer von euch schläft oder wieder wach ist. Ohne Uhr schätzt es das iPhone in der Nacht."),
+        WhatsNewFeature(id: "morning17", symbol: "sun.max.fill", tint: .orange, title: "Guten Morgen",
+                        detail: "Wacht der andere auf, siehst du im Chat, wie die Nacht war: Schlafindex, Dauer, Phasen und Wachzeiten."),
+        WhatsNewFeature(id: "nights17", symbol: "chart.bar.fill", tint: LovePalette.blue, title: "Eure Nächte",
+                        detail: "Im Profil steht jetzt der Schlaf. Dahinter: jede Nacht mit allen Einzelheiten, Nickerchen und der Verlauf bis zu zwei Jahre zurück."),
+        WhatsNewFeature(id: "watch17", symbol: "applewatch", tint: LovePalette.pink, title: "Auch auf der Uhr",
+                        detail: "Die Nacht von euch beiden steht in der Uhr-App. Öffne sie nach dem Update einmal und erlaube das Lesen von Schlaf und Puls."),
+        WhatsNewFeature(id: "moving17", symbol: "textformat", tint: LovePalette.coral, title: "Bewegter Text bewegt sich",
+                        detail: "Wackeln, Hüpfen und die anderen Effekte laufen jetzt auch nach dem Senden, bei euch beiden.")
     ]
 
     var body: some View {
@@ -83,7 +81,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.16.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.17.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

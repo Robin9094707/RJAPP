@@ -17,6 +17,7 @@ struct WatchPartner: View {
                 if model.features?.careEnabled == true { WatchCareCard() }
                 source
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) { ForEach(facts) { cell($0) } }
+                if let night = model.sleep?.theirs.night { WatchNight(title: "Schlaf von \(model.name)", night: night) }
                 hearts
                 if let stamp = (model.presence?.updatedAt ?? model.presence?.reportedAt)?.rjDate { Text("Stand: \(stamp.formatted(.relative(presentation: .named)))").font(.caption2).foregroundStyle(.tertiary) }
             }
@@ -90,6 +91,7 @@ struct WatchStatus: View {
             if let words = model.mine?.ownWords {
                 Section("Gerade") { Text(words).font(.headline); Button("Status entfernen", systemImage: "xmark", role: .destructive) { share("") } }
             }
+            if let night = model.sleep?.mine.night { Section("Deine Nacht") { WatchNight(title: night.level.map { "Index: " + $0.title } ?? "Letzte Nacht", night: night).listRowInsets(.init()).listRowBackground(Color.clear) } }
             if model.features?.napEnabled == true { WatchNap() }
             Section {
                 TextFieldLink(prompt: Text("Was machst du gerade?")) { Label("Schreiben oder sprechen", systemImage: "mic.fill") } onSubmit: { share($0) }

@@ -14,6 +14,7 @@ struct PartnerPage: View {
                 PartnerQuick()
                 AttentionBanners(); PushNotice(); PartnerNotice()
                 PartnerShortcuts()
+                PartnerSleep()
                 PartnerPlace()
                 if built > 0 { PartnerCare(); PartnerPhone() }
                 if built > 1 { CompareTeaser(); PartnerShared(); ServerStorageCard() }

@@ -71,7 +71,9 @@ final class HealthService:ObservableObject {
             if let value=try? await quantity(Metric(id:.stepCount,key:"steps",unit:.count(),cumulative:true)){steps=Int(value.0.rounded())}else{steps=nil}
             let inputs=try await querySleep()
             let target=Int(max(4,min(12,sleepGoalHours))*60)
-            let summary=await Task.detached(priority:.utility){SleepAnalyzer.analyze(inputs,targetMinutes:target)}.value
+            // Servers before 13.17.0 only know the older way of counting.
+            let classic = !SleepCenter.served
+            let summary=await Task.detached(priority:.utility){SleepAnalyzer.analyze(inputs,targetMinutes:target,classic:classic)}.value
             sleepSummary=summary;sleepMinutes=summary?.night.totalMinutes;sleepScore=summary?.score
             var next:[String:Double]=[:],dates:[String:String]=[:]
             for metric in types {

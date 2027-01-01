@@ -299,11 +299,13 @@ struct ChatRevealShift: ViewModifier { func body(content: Content) -> some View 
         for _ in 0..<4 { if mount() { fit() } else { break } }
         working = false; watchCards()
     }
-    /// Only cards that want to know whether they were really looked at.
+    /// Cards that want to know whether they were really looked at, and words that move only while somebody can see them.
     private func watchCards() {
-        for cell in cells.values where cell.box.line.row?.event?.kind == "instant" {
+        for cell in cells.values {
+            let row = cell.box.line.row, card = row?.event?.kind == "instant"
+            guard card || row?.message?.payload.formats?.isEmpty == false else { continue }
             let frame = cell.view.frame, shown = min(frame.maxY, contentOffset.y + bounds.height - bars.bottom) - max(frame.minY, contentOffset.y + bars.top)
-            let seen = shown > min(frame.height, bounds.height - bars.top - bars.bottom) * 0.6
+            let seen = card ? shown > min(frame.height, bounds.height - bars.top - bars.bottom) * 0.6 : shown > 1
             if cell.box.seen != seen { cell.box.seen = seen }
         }
     }

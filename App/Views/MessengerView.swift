@@ -191,6 +191,10 @@ struct MessengerView: View {
         case "hold": if let row = store.rows.last(where: { $0.id == "c17" }) { actions.hold(row, CGRect(x: 148, y: 700, width: 238, height: 38)) }
         case "card": if let event = store.rows.compactMap(\.event).last(where: { $0.kind == "photo_request" }), let place = list.view?.bubble(event.id) { actions.more(event, place) }
         case "wish": model.sheet = .wish
+        case "sleep": app.open(.sleep)
+        case "sleep-profile": app.open(.action(.partner))
+        case "sleep-intro": app.showingSleepIntro = true
+        case "sleep-card": if let event = store.rows.compactMap(\.event).last(where: { $0.kind == "sleep" }) { app.chatJump = event.id }
         case "link": if let word = arguments.first(where: { $0.hasPrefix("--link=") })?.dropFirst(7), let url = URL(string: String(word)) { LinkDoor.open(url) }
         case "send", "send-time": text = "Ich freu mich auf dich"; NotificationCenter.default.post(name: .init("rj-preview-paint"), object: nil)
         case "hush": text = "Schläfst du schon?"; model.gate(app.partner?.presence) {}

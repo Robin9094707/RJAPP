@@ -79,7 +79,7 @@ class Server1316Tests(unittest.TestCase):
         self.assertEqual(self.presence()['quiet']['label'], 'Ruhezeit'); self.nap('end'); self.assertIn('quiet', self.presence())
 
     def test_the_watch_only_speaks_when_it_may(self):
-        self.nap('sense', asleep=True, at=later(minutes=-20)); self.assertIsNone(self.seen())
+        self.nap('auto', on=False); self.nap('sense', asleep=True, at=later(minutes=-20)); self.assertIsNone(self.seen())
         self.assertTrue(self.nap('auto', on=True)['auto']); self.nap('sense', asleep=True, at=later(minutes=-20))
         seen = self.seen(); self.assertEqual((seen['kind'], seen['source'], seen['quiet'], seen['asleep']), ('sleep', 'watch', False, True))
         self.assertNotIn('quiet', self.presence()); self.assertEqual(self.told(), [])

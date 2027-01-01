@@ -200,7 +200,7 @@ struct NapPanel: View {
             if !center.enabled { Label("Dafür braucht euer Server das Update auf 13.16.0.", systemImage: "server.rack").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
             else {
                 if early, center.mine == nil { Label("Bis \(name) das Update hat, erscheint dort nur deine Ruhezeit.", systemImage: "arrow.down.app").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
-                if app.myStatus?.watch != nil || app.myStatus?.napAuto == true || NapCenter.preview { Divider(); watch }
+                if SleepCenter.shared.enabled || app.myStatus?.watch != nil || app.myStatus?.napAuto == true || NapCenter.preview { Divider(); watch }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).loveCard().disabled(busy).animation(.smooth(duration: 0.35), value: center.mine)
@@ -212,7 +212,7 @@ struct NapPanel: View {
                 HStack(spacing: 13) {
                     LoveIcon(symbol: nap.kind == "rest" ? "cup.and.saucer.fill" : "moon.zzz.fill", tint: LovePalette.violet, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(nap.byWatch ? "Deine Uhr sagt: Du schläfst" : nap.kind == "rest" ? "Du ruhst dich aus" : "Dein Nickerchen läuft").font(.headline)
+                        Text(nap.by == "phone" ? "Dein iPhone vermutet: Du schläfst" : nap.byWatch ? "Deine Uhr sagt: Du schläfst" : nap.kind == "rest" ? "Du ruhst dich aus" : "Dein Nickerchen läuft").font(.headline)
                         Text("Seit \(CalmText.clock(nap.start))" + (nap.byWatch ? "" : " · \(CalmText.left(nap.end))")).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
@@ -249,8 +249,8 @@ struct NapPanel: View {
     }
     private var watch: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: Binding(get: { app.myStatus?.napAuto == true }, set: { on in act { try await center.watch(on) } })) { Label("Apple Watch erkennt Schlaf", systemImage: "applewatch.side.right").font(.subheadline.weight(.medium)) }.tint(.green).accessibilityIdentifier("nap-watch")
-            Text(app.myStatus?.napAuto == true ? "Öffne RJ Love einmal auf der Uhr und erlaube dort das Lesen von Schlaf. Apple meldet Schlaf manchmal erst später, der Knopf bleibt deshalb immer da." : "\(name) sieht dann von selbst, dass du schläfst und wieder wach bist. Mitteilungen ändert das nicht.").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle(isOn: Binding(get: { app.myStatus?.napAuto == true }, set: { on in act { try await center.watch(on) } })) { Label("Schlaf automatisch erkennen", systemImage: "moon.zzz.fill").font(.subheadline.weight(.medium)) }.tint(.green).accessibilityIdentifier("nap-watch")
+            Text(app.myStatus?.napAuto == true ? "Mit der Apple Watch an Puls und Ruhe, sonst schätzt es dein iPhone in der Nacht. Öffne RJ Love einmal auf der Uhr und erlaube das Lesen." : "\(name) sieht dann von selbst, dass du schläfst und wieder wach bist.").font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
     private func act(_ work: @escaping () async throws -> Void) {

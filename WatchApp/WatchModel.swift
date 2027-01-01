@@ -18,14 +18,15 @@ struct WatchPage: Decodable {
     struct Activity: Decodable { let activity: [String: PartnerActivity] }
     struct Surprises: Decodable { let mine: [ChatSurprise]; let waiting: [ChatSurprise.Waiting] }
     struct Live: Decodable {
-        var people: People?, presence: PresencePayload?, mine: PresencePayload?, activity: Activity?, surprises: Surprises?, farts: String?, rest: String?, care: CareState?
-        enum Key: String, CodingKey { case people, presence, mine, activity, surprises, farts, rest, care }
+        var people: People?, presence: PresencePayload?, mine: PresencePayload?, activity: Activity?, surprises: Surprises?, farts: String?, rest: String?, care: CareState?, sleep: SleepState?
+        enum Key: String, CodingKey { case people, presence, mine, activity, surprises, farts, rest, care, sleep }
         /// One unexpected value must never stop the messages.
         init(from decoder: Decoder) throws {
             let box = try decoder.container(keyedBy: Key.self)
             people = try? box.decodeIfPresent(People.self, forKey: .people); presence = try? box.decodeIfPresent(PresencePayload.self, forKey: .presence); mine = try? box.decodeIfPresent(PresencePayload.self, forKey: .mine)
             activity = try? box.decodeIfPresent(Activity.self, forKey: .activity); surprises = try? box.decodeIfPresent(Surprises.self, forKey: .surprises)
             farts = try? box.decodeIfPresent(String.self, forKey: .farts); rest = try? box.decodeIfPresent(String.self, forKey: .rest); care = try? box.decodeIfPresent(CareState.self, forKey: .care)
+            sleep = try? box.decodeIfPresent(SleepState.self, forKey: .sleep)
         }
     }
     let messages: [ChatMessage]
@@ -65,6 +66,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
     private(set) var features: ServerFeatures?
     private(set) var active = false
     private(set) var care: CareState?
+    private(set) var sleep: SleepState?
     var moment: WatchMoment?
     private(set) var weather: Festival?
     private(set) var rows: [WatchRow] = []
@@ -210,6 +212,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         if let value = live.presence { presence = value }
         if let value = live.mine { mine = value; WatchSleep.shared.adopt(value.napAuto == true); WatchReach.shared.sharing = value.locationSharing == true }
         if let activity = live.activity, let id = partner?.id { active = activity.activity[id]?.recentlyActive(at: .now) == true }
+        if let value = live.sleep, sleep != value { withAnimation(.smooth(duration: 0.35)) { sleep = value } }
         if let value = live.care { if care != value { withAnimation(.smooth(duration: 0.35)) { care = value } }; celebrate() }
         if let surprises = live.surprises { withAnimation { waiting = surprises.waiting }; prepared = surprises.mine }
         if let mark = live.farts, mark != fartMark { let known = fartMark != nil; fartMark = mark; if known || clips.isEmpty { Task { await loadFarts() } } }

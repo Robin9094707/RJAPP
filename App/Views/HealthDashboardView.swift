@@ -34,7 +34,7 @@ struct HealthDashboardView:View {
             .refreshable{await refresh()}
             .onChange(of:health.sharingEnabled){_,_ in app.queuePresenceUpload(force:true)}
             .onChange(of:health.shareActivity){_,_ in app.queuePresenceUpload(force:true)}
-            .onChange(of:health.shareSleep){_,_ in app.queuePresenceUpload(force:true)}
+            .onChange(of:health.shareSleep){_,on in app.queuePresenceUpload(force:true);if SleepCenter.shared.known,SleepCenter.shared.state.share != on {Task{await SleepCenter.shared.choose(share:on)}}}
             .onChange(of:health.shareVitals){_,_ in app.queuePresenceUpload(force:true)}
     }
     private var motionCard:some View {
@@ -138,8 +138,8 @@ struct SleepDetailCard:View {
                     scorePart("Dauer",summary.durationPoints,50)
                     scorePart("Regelmäßigkeit",summary.consistencyPoints,30)
                     scorePart("Aufgezeichnete Unterbrechungen",summary.interruptionPoints,20)
-                    Text("Vergleich: \(summary.baselineNights) vorherige Nächte, maximal 13. Schlafziel: \(duration(summary.targetMinutes)). Für den Gesamtwert sind mindestens drei Vergleichsnächte und detaillierte Phasen nötig.")
-                    Text("Eigenständige RJ-Schätzung mit 50/30/20-Gewichtung für Dauer, Regelmäßigkeit und Unterbrechungen. Apples exakte Formel und Originalscore werden hier nicht ausgelesen. REM und Tiefschlaf sind Messwerte aus Health und werden nicht künstlich ergänzt.")
+                    Text("Vergleich: \(summary.baselineNights) vorherige Nächte, maximal 13. Schlafziel: \(duration(summary.targetMinutes)). Fehlt ein Teil, zählt der Rest anteilig.")
+                    Text("Gerechnet nach Apples veröffentlichten Regeln: 50 Punkte für die Dauer, 30 für die Einschlafzeit, 20 für die Ruhe. Apple gibt den eigenen Wert nicht an andere Apps, er kann deshalb leicht abweichen. Das ist keine medizinische Bewertung.")
                 }.font(.caption).foregroundStyle(.secondary).padding(.top,8)
             }
             Text("Datenquelle: \(night.source)").font(.caption2).foregroundStyle(.secondary)

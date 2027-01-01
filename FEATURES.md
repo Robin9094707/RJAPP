@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.16.0)
+# RJ Love – aktuelle Funktionen (App 13.17.0)
+
+## Stand 13.17.0
+
+- Schlaf und Aufwachen von selbst: Apple Watch über Puls und Schritte, ohne Uhr als Schätzung des iPhones in der Nacht.
+- Schlafindex für beide, Guten-Morgen-Mitteilung mit Karte im Chat, Schlafseite mit Phasen, Wachzeiten, Nickerchen und Verlauf bis zwei Jahre, Schlafkarte im Profil und auf der Uhr.
+- Erkennen, Teilen und Mitteilung lassen sich einzeln abschalten.
 
 ## Stand 13.16.0
 

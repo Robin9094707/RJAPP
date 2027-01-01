@@ -162,6 +162,7 @@ struct PushReadiness: Decodable {
             await AlarmService.shared.reconcile(reminders: snapshot.reminders, myID: snapshot.userID, senderName: snapshot.senderName)
             if UIApplication.shared.applicationState != .active {
                 await refreshWidgetFromServer(api: api)
+                await SleepSigns.send()
                 try await api.reportActivity(mode:"background",source:source)
                 UserDefaults.standard.set(Date.now.rjISO8601,forKey:"rjlove.last-successful-background-at")
             }

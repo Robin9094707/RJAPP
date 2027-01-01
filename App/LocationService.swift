@@ -248,7 +248,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
 
     func stop() {
-        TrackLog.shared.clear()
+        TrackLog.shared.clear(); FloorSense.shared.forget()
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
@@ -262,7 +262,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         case "Auto": manager.activityType = .automotiveNavigation; stillSince = nil; setPace(.driving)
             // At once a look at where it goes, so the first seconds of a drive are not lost.
             if RideSense.shared.fresh, UIApplication.shared.applicationState != .active { manager.startUpdatingLocation() }
-        case "Fahrrad", "Zu Fuß", "Laufen": manager.activityType = .fitness; stillSince = nil; setPace(.walking)
+        case "Fahrrad", "Zu Fuß", "Laufen": manager.activityType = .fitness; stillSince = nil; setPace(.walking); FloorSense.shared.wake()
         case "Stationär":
             manager.activityType = .otherNavigation
             // A red light is not an arrival: `watchPace` waits a few minutes before it rests.
@@ -284,10 +284,12 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         guard manager.authorizationStatus == .authorizedAlways,
               CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
 
-        let existing = Set(manager.monitoredRegions.map(\.identifier))
-        for (identifier, place) in desired where !existing.contains(identifier) {
+        let existing = Dictionary(manager.monitoredRegions.compactMap { $0 as? CLCircularRegion }.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
+        for (identifier, place) in desired {
             let center = CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)
             let radius = min(max(place.radius, 50), manager.maximumRegionMonitoringDistance)
+            // A place that was moved or changed is watched anew, otherwise iOS would keep the old circle.
+            if let old = existing[identifier], old.radius == radius, abs(old.center.latitude - center.latitude) < 0.000_01, abs(old.center.longitude - center.longitude) < 0.000_01, old.notifyOnEntry == place.notifyOnEnter, old.notifyOnExit == place.notifyOnExit { continue }
             let region = CLCircularRegion(center: center, radius: radius, identifier: identifier)
             region.notifyOnEntry = place.notifyOnEnter
             region.notifyOnExit = place.notifyOnExit
@@ -312,6 +314,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         watchPace(newest)
         lastLocation = location
         RideSense.shared.look(newest)
+        if sharingEnabled { FloorSense.shared.look(newest, precise: manager.desiredAccuracy <= 10, driving: pace == .driving) }
         if pace == .driving, closeUp != RideSense.shared.inside { applyPace() }
         CompanionGuide.shared.moved(newest)
         lastError = nil
@@ -353,12 +356,14 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
         guard sharingEnabled, region.identifier.hasPrefix("rjlove.") else { return }
         onGeofenceEvent?(String(region.identifier.dropFirst("rjlove.".count)), placeNames[region.identifier] ?? "Ort", "enter")
+        answerRequest(until: nil)   // an exact position right away, so the border is no guess
     }
 
     func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         if region.identifier == Self.anchorID { answerRequest(until: nil); return }
         guard sharingEnabled, region.identifier.hasPrefix("rjlove.") else { return }
         onGeofenceEvent?(String(region.identifier.dropFirst("rjlove.".count)), placeNames[region.identifier] ?? "Ort", "exit")
+        answerRequest(until: nil)
     }
 }
 
@@ -442,6 +447,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         body["app_version"] = RJVersion.app; body["ios_version"] = UIDevice.current.systemVersion; body["thermal"] = Warmth.now.rawValue
         if status.motion != "Unbekannt" { body["motion"] = status.motion }
         if let ride = RideSense.shared.report { body["ride"] = ride }
+        if location.verticalAccuracy > 0 { body["vertical_accuracy"] = location.verticalAccuracy }
+        if let building = FloorSense.shared.report { body["building"] = building }
         if location.speed >= 0 { body["speed"] = location.speed }
         if location.course >= 0 { body["course"] = location.course }
         let level = UIDevice.current.batteryLevel

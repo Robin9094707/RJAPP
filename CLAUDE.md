@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -65,6 +65,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Ort auf Wunsch von der Uhr: `ask_watch` (Push `rj_locate`), `WatchReach.asked`. Nur solche Orte (`asked_at`) gelten auch, wenn Uhr und iPhone zusammen sind. Die Marke zum Warten (`presence_mark`) ändert sich bei beiden Geräten.
 - Geschützte Bilder: `GuardDepth` urteilt über die Entfernungen der Face-ID-Kamera (Test `GuardDepthSmoke`). Fehlen sie dort, bleibt das Bild zu; nur iPhones ohne Face ID prüfen ohne Tiefe.
 - Was der andere gerade still bekommt, sagt `hush` im Server (Ruhezeit oder Fokus). Neue Wege, im Chat zu senden, durch `ChatDraftModel.gate` führen.
+- Orte sind Einträge der Art `geofence`. Wer wann Bescheid bekommt, steht in `place_rules` (`CareService.place_rule`), wer wo ist in `place_state`; nur der Server meldet. Neue Orte immer mit `notify_on_enter/exit: false` anlegen, sonst melden ältere Apps sie. `presence.place` ist der Name statt der Straße.
+- Stockwerk: `FloorGauge` rechnet (Test `FloorSmoke`), `FloorSense` misst. Nur schnelle Druckänderungen zählen, langsame sind Wetter. Ohne Ortung draußen vor dem Eingang gibt es kein Stockwerk, im Zweifel nur Meter.
 - Was ins Chatfenster gelegt wird (Plus-Menü), nie nach fester Bildschirmhöhe auslegen: `ScrollView` mit gemessener Höhe, sonst liegt es bei manchen iPhones unter der Kopfzeile.
 - „Per Apple Watch gesendet“ (`sent_from`) setzt der Server anhand von `X-RJ-Device: watch`, nie die App im Inhalt.
 - Auf watchOS 26 (Ultra 1, dafür den Simulator 26.5 nehmen) verhält sich die Chatliste anders als auf 27: Leiste erst überlagern, dann `ignoresSafeArea` für beide; beim ersten Füllen nicht nachscrollen, sonst bleibt der Chat leer.

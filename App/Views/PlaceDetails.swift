@@ -33,7 +33,8 @@ struct PlaceDetails: View {
     }
     private var whereabouts: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if let place, place != address { Text(place).font(.headline) }
+            if let spot = presence?.place { Label(spot.name, systemImage: spot.symbol).font(.headline) }
+            if let place, place != address, place != presence?.place?.name { Text(place).font(presence?.place == nil ? .headline : .body) }
             Text(address).foregroundStyle(place == nil ? .primary : .secondary).textSelection(.enabled)
         }
     }
@@ -42,6 +43,11 @@ struct PlaceDetails: View {
             TimelineView(.periodic(from: .now, by: 10)) { tick in row("Aktualisiert", ChatWhereabouts.age(date, now: tick.date), "clock") }
         }
         if let accuracy { row("Genauigkeit", "auf etwa \(Int(max(1, accuracy.rounded()))) m", "scope") }
+        if let building = presence?.building {
+            row(building.level != nil ? "Stockwerk" : "Aufenthalt", building.floorWords ?? "Im Gebäude", "building.2")
+            if let height = building.heightWords { row("Höhe im Haus", height, "arrow.up.and.down") }
+        }
+        if let altitude = presence?.altitude, let blur = presence?.verticalAccuracy, blur <= 20 { row("Höhe über dem Meer", "\(Int(altitude.rounded())) m, auf \(Int(max(1, blur.rounded()))) m genau", "mountain.2") }
         if let distance { row("Entfernung", distance.formatted(.measurement(width: .abbreviated, usage: .road)), "arrow.left.and.right") }
         if let minutes { row("Mit dem Auto", "\(Int(minutes.rounded())) Min.", "car") }
         if let speed = presence?.speed, speed > 0.7 { row("Tempo", "\(Int((speed * 3.6).rounded())) km/h", "speedometer") }

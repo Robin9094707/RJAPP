@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.10.1)
+# RJ Love – aktuelle Funktionen (App 13.11.0)
+
+## Stand 13.11.0
+- „Unsere Orte“: Adresse suchen, Nadel und Radius ziehen, Name und Art wählen. Neue Orte melden sich erst, wenn jemand das einschaltet.
+- Mitteilungen je Ort und Person: Ankunft, Losgehen, Wochentage, Uhrzeiten, Urlaubspause.
+- Der Name eines Ortes ersetzt die Straße auf der Karte, im Chat, im Profil und auf der Uhr.
+- Stockwerk und Höhe über dem Eingang, gemessen mit Luftdruck, GPS und gezählten Treppen. Ein Stockwerk steht nur da, wenn es gut passt. 3D-Nahansicht auf der Karte.
 
 ## Stand 13.10.1
 - Ruhezeit und Fokus stehen direkt im Textfeld. Vor dem Senden kommt eine kurze Frage, danach fünf Minuten keine mehr. „Dringend“ kommt mit Ton durch.

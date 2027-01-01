@@ -118,7 +118,7 @@ private struct PartnerPlace: View {
                 if presence?.watch != nil, presence?.locationSharing == true { LoveRowDivider(); PlaceSourcePicker() }
             }.buttonStyle(.plain).padding(LoveMetrics.cardPadding)
         }.loveGlass(in: RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous)).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
-            .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
+            .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0),\(presence?.place?.name ?? "")") { await ChatWhereabouts.shared.update(presence) }
     }
 }
 /// What the two want to know about each other: alerts, the way and the birthday.

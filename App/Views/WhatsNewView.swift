@@ -13,6 +13,12 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "places", symbol: "house.and.flag.fill", tint: LovePalette.pink, title: "Unsere Orte",
+                        detail: "Adresse suchen, Nadel und Kreis ziehen, Namen geben. Dann steht oben „Zuhause“ statt der Straße. Neue Orte bleiben still, bis ihr Mitteilungen einschaltet."),
+        WhatsNewFeature(id: "place-rules", symbol: "calendar.badge.clock", tint: LovePalette.blue, title: "Nur wenn es passt",
+                        detail: "Für jeden Ort wählst du Tage und Uhrzeiten. Im Urlaub legst du einfach eine Pause ein."),
+        WhatsNewFeature(id: "floor", symbol: "building.2.fill", tint: LovePalette.violet, title: "Welches Stockwerk?",
+                        detail: "Lässt es sich gut messen, zeigt die Karte Stockwerk und Höhe. Tippe auf „3D“, um nah ans Haus zu gehen."),
         WhatsNewFeature(id: "hush", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Ruhezeit im Blick",
                         detail: "Hat dein Schatz Ruhe, steht das direkt im Textfeld. Vor dem Senden fragt die App kurz nach, danach schreibst du fünf Minuten einfach weiter. „Dringend“ kommt mit Ton durch."),
         WhatsNewFeature(id: "watch-place", symbol: "location.fill", tint: LovePalette.cyan, title: "Standort denkt mit",
@@ -208,7 +214,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.10.1").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.11.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

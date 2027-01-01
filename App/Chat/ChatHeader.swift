@@ -5,23 +5,28 @@ import SwiftUI
 /// Street or town of the other person, looked up only when they really moved.
 @MainActor @Observable final class ChatWhereabouts {
     static let shared = ChatWhereabouts()
-    private(set) var place: String?
-    private(set) var address: String?
+    /// The name you gave the place comes before its street.
+    var place: String? { named ?? street }
+    var address: String? { named ?? road }
+    private(set) var named: String?
+    private var street: String?
+    private var road: String?
     @ObservationIgnored private var known: CLLocation?
     @ObservationIgnored private var asking = false
     func update(_ presence: PresencePayload?) async {
-        guard presence?.locationSharing == true, let latitude = presence?.latitude, let longitude = presence?.longitude else { place = nil; address = nil; known = nil; return }
+        guard presence?.locationSharing == true, let latitude = presence?.latitude, let longitude = presence?.longitude else { named = nil; street = nil; road = nil; known = nil; return }
+        if named != presence?.place?.name { named = presence?.place?.name }
         let here = CLLocation(latitude: latitude, longitude: longitude)
-        if let known, known.distance(from: here) < 60, place != nil { return }
+        if let known, known.distance(from: here) < 60, street != nil { return }
         guard !asking else { return }
         asking = true; defer { asking = false }
         guard let mark = try? await CLGeocoder().reverseGeocodeLocation(here, preferredLocale: Locale(identifier: "de_DE")).first else { return }
         // A rough position would name a wrong street, and on the road the town says more.
         let exact = (presence?.horizontalAccuracy ?? 999) < 90 && (presence?.speed ?? 0) < 8
         let part = mark.subLocality.flatMap { $0.contains("ezirk") || $0 == mark.locality ? nil : $0 }, town = [mark.locality, part].compactMap { $0 }
-        place = exact ? [mark.thoroughfare, mark.locality].compactMap { $0 }.joined(separator: ", ") : town.joined(separator: "-")
-        if place?.isEmpty != false { place = mark.locality ?? mark.administrativeArea ?? mark.country }
-        address = [[mark.thoroughfare, mark.subThoroughfare].compactMap { $0 }.joined(separator: " "), [mark.postalCode, mark.locality].compactMap { $0 }.joined(separator: " ")].filter { !$0.isEmpty }.joined(separator: ", ")
+        street = exact ? [mark.thoroughfare, mark.locality].compactMap { $0 }.joined(separator: ", ") : town.joined(separator: "-")
+        if street?.isEmpty != false { street = mark.locality ?? mark.administrativeArea ?? mark.country }
+        road = [[mark.thoroughfare, mark.subThoroughfare].compactMap { $0 }.joined(separator: " "), [mark.postalCode, mark.locality].compactMap { $0 }.joined(separator: " ")].filter { !$0.isEmpty }.joined(separator: ", ")
         known = here
     }
     static func age(_ date: Date, now: Date = .now) -> String {
@@ -67,7 +72,7 @@ struct ChatHeader: View {
             .contentShape(Rectangle())
             .background(alignment: .top) { SkyHalo(size: 48, crowded: presence?.ownWords != nil).offset(y: nameInFront ? -21 : -24) }
         }.buttonStyle(.plain)
-        .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0)") { await ChatWhereabouts.shared.update(presence) }
+        .task(id: "\(presence?.latitude ?? 0),\(presence?.longitude ?? 0),\(presence?.place?.name ?? "")") { await ChatWhereabouts.shared.update(presence) }
         .animation(.easeOut(duration: 0.25), value: online).animation(.smooth(duration: 0.4), value: presence?.ride == nil)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityHint("Öffnet das Profil mit allem, was ihr teilt").accessibilityIdentifier("chat-header")
     }

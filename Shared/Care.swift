@@ -16,7 +16,11 @@ struct CareState: Codable, Equatable, Sendable {
         func receiver(me: String?, partner: String) -> String { (ownerID == me ? "Du bekommst Bescheid" : "\(partner) bekommt Bescheid") + " · einmalig" }
     }
     struct Rules: Codable, Equatable, Sendable { var battery = true, offline = false, drives = true }
-    struct Place: Codable, Equatable, Identifiable, Hashable, Sendable { let id: String, name: String, latitude: Double, longitude: Double }
+    struct Place: Codable, Equatable, Identifiable, Hashable, Sendable {
+        let id: String, name: String, latitude: Double, longitude: Double
+        /// From 13.11. `rules` by the person who is told about the other one.
+        var radius: Double? = nil, kind: String? = nil, address: String? = nil, rules: [String: PlaceRule]? = nil
+    }
     struct Companion: Codable, Equatable, Identifiable, Sendable {
         struct Update: Codable, Equatable, Sendable { let at: String, text: String }
         let id: String, userID: String, state: String, startedAt: String
@@ -41,6 +45,27 @@ struct CareState: Codable, Equatable, Sendable {
     var companions: [Companion] = []
     var places: [Place]?
     var feed: [FeedItem]?
+}
+
+/// When somebody hears about coming and going at a shared place. New places stay silent.
+struct PlaceRule: Codable, Equatable, Hashable, Sendable {
+    var enter = false, exit = false
+    var days = Array(1...7)
+    var from: String?, to: String?, pauseUntil: String?
+    enum CodingKeys: String, CodingKey { case enter, exit, days, from, to, pauseUntil = "pause_until" }
+    var on: Bool { enter || exit }
+    static let week = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+    var daysWords: String {
+        switch days { case Array(1...7): "jeden Tag"; case Array(1...5): "Mo bis Fr"; case [6, 7]: "am Wochenende"; default: days.compactMap { (1...7).contains($0) ? Self.week[$0 - 1] : nil }.joined(separator: ", ") }
+    }
+    func words(now: Date = .now) -> String {
+        guard on else { return "Aus" }
+        var parts = [enter && exit ? "Ankunft und Losgehen" : enter ? "Ankunft" : "Losgehen", daysWords]
+        if let from, let to { parts.append("\(from) bis \(to)") }
+        if let pause = pauseUntil?.rjDate, pause > now { parts = ["Pause bis " + pause.addingTimeInterval(-60).formatted(.dateTime.day().month().locale(Locale(identifier: "de_DE")))] }
+        return parts.joined(separator: " · ")
+    }
+    var body: [String: Any] { ["enter": enter, "exit": exit, "days": days, "from": from ?? NSNull(), "to": to ?? NSNull(), "pause_until": pauseUntil ?? NSNull()] }
 }
 
 /// A birthday is only a day: no clock and no time zone may move it.

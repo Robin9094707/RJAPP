@@ -13,7 +13,7 @@ struct CarePage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
-                if care.enabled { waiting; rules(theirs: false); rules(theirs: true); birthdays; lately }
+                if care.enabled { waiting; places; rules(theirs: false); rules(theirs: true); birthdays; lately }
                 else { ContentUnavailableView("Bald verfügbar", systemImage: "bell.badge", description: Text("Dafür braucht euer Server das Update auf 13.7.0.")) }
             }.padding(.horizontal, 18).padding(.vertical, 10).padding(.bottom, 24).frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
@@ -33,6 +33,14 @@ struct CarePage: View {
         LoveGroup("Einmalig", footer: "Diese Mitteilungen kommen genau einmal und verschwinden danach von selbst. Ihr seht beide, was aussteht.") {
             ForEach(care.state.alerts) { alert in AlertRow(alert: alert); LoveRowDivider() }
             Button { adding = true } label: { HStack(spacing: 13) { LoveIcon(symbol: "plus.circle.fill", tint: LovePalette.pink, size: 30); Text("Mitteilung hinzufügen").foregroundStyle(LovePalette.pink); Spacer() }.frame(minHeight: 36).contentShape(Rectangle()) }.buttonStyle(.plain)
+        }
+    }
+    private var places: some View {
+        LoveGroup("Orte", footer: "Für jeden Ort eigene Tage, Uhrzeiten und Pausen.") {
+            Button { app.open(.places) } label: {
+                let told = (care.state.places ?? []).filter { place in care.me.flatMap { place.rules?[$0]?.on } == true }.map(\.name)
+                HStack(spacing: 13) { LoveIcon(symbol: "mappin.circle.fill", tint: LovePalette.cyan, size: 30); VStack(alignment: .leading, spacing: 1) { Text("Unsere Orte").foregroundStyle(.primary); Text(told.isEmpty ? "Ankommen und Losgehen, jedes Mal" : "Du bekommst Bescheid: " + told.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary) }; Spacer(minLength: 0); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }.frame(minHeight: 36).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("care-places")
         }
     }
     private func rules(theirs: Bool) -> some View {

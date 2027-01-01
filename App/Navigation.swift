@@ -11,6 +11,7 @@ enum AppPlace: Hashable {
     case surprises
     case serverStorage
     case care
+    case places
     case hearts
     case calls
 }
@@ -92,6 +93,7 @@ struct AppPlaceView: View {
         case .surprises: SurprisesPage()
         case .serverStorage: ServerStoragePage()
         case .care: CarePage()
+        case .places: PlacesPage()
         case .hearts: HeartsPage()
         case .calls: CallHistoryPage()
         }

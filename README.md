@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.10.1 (Build 1401), Python-Server 13.10.1, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.11.0 (Build 1410), Python-Server 13.11.0, Protokoll 5.**
 
+- **[13.11.0 – Unsere Orte](RELEASE-13.11.0.md):** gemeinsame Orte mit Adresssuche, Nadel und Radius zum Ziehen, Mitteilungen für Tage und Uhrzeiten, Stockwerk und Höhe auf der Karte.
 - **[13.10.1 – Feinschliff](RELEASE-13.10.1.md):** Anrufe auf der Apple Watch ohne Absturz, klügerer Standort von Uhr und iPhone, geschützte Bilder mit Tiefenprüfung, Nachfrage vor dem Senden in die Ruhezeit.
 - **[13.10.0 – Anrufen](RELEASE-13.10.0.md):** Sprachanrufe wie am Telefon, auch auf der Apple Watch, geschützte Fotos und Videos, schneller Fotowunsch und der Chat als einzige Startseite.
 - **[13.9.0 – Musik für euch](RELEASE-13.9.0.md):** Lieder im Chat mit Player und Live-Anzeige, Ton läuft bei gesperrtem iPhone weiter, Sticker verwalten, ruhiger Chat und verlässliche Offline-Anzeige.

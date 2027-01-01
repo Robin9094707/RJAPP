@@ -655,6 +655,8 @@ final class AppState {
             payload.longitude = value.coordinate.longitude
             payload.horizontalAccuracy = value.horizontalAccuracy
             payload.altitude = value.altitude
+            payload.verticalAccuracy = value.verticalAccuracy > 0 ? value.verticalAccuracy : nil
+            payload.building = FloorSense.shared.building
             payload.speed = value.speed >= 0 ? value.speed : nil
             payload.course = value.course >= 0 ? value.course : nil
             payload.locationTimestamp = value.timestamp.rjISO8601
@@ -1249,9 +1251,11 @@ final class AppState {
 
     private func synchronizeGeofences() {
         guard let myID = me?.id else { return }
+        // From 13.11 the server knows the rules. The iPhone only says that a border was crossed, at every place.
+        let all = features?.placesEnabled == true
         let places = geofences.compactMap { record -> MonitoredLovePlace? in
             let payload = record.payload
-            guard payload.targetID == nil || payload.targetID == myID,
+            guard all || payload.targetID == nil || payload.targetID == myID,
                   let latitude = payload.latitude,
                   let longitude = payload.longitude else { return nil }
             return MonitoredLovePlace(
@@ -1260,8 +1264,8 @@ final class AppState {
                 latitude: latitude,
                 longitude: longitude,
                 radius: payload.radius ?? 100,
-                notifyOnEnter: payload.notifyOnEnter ?? true,
-                notifyOnExit: payload.notifyOnExit ?? true
+                notifyOnEnter: all || payload.notifyOnEnter ?? true,
+                notifyOnExit: all || payload.notifyOnExit ?? true
             )
         }
         location.synchronizeGeofences(places)
@@ -1345,6 +1349,7 @@ extension AppState {
             if argument.hasPrefix("--call=") { CallCenter.shared.app = self; CallCenter.shared.pretend(value) }
             if argument == "--calls" { open(AppPlace.calls) }
             if argument == "--hearts" { open(AppPlace.hearts) }
+            if argument == "--places" { open(AppPlace.places) }
             if argument == "--facts" { open(.facts) }
             if argument == "--plans" { open(.plans) }
             if argument == "--surprises" { open(.surprises) }
@@ -1377,6 +1382,8 @@ extension AppState {
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
         if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
         if ProcessInfo.processInfo.arguments.contains("--focus") { presence.focused = true }
+        if ProcessInfo.processInfo.arguments.contains("--lab-floor") { presence.ride = nil; presence.speed = 0; presence.motion = "Stationär"; presence.altitude = 46; presence.verticalAccuracy = 3; presence.building = .init(level: 3, height: 9, inside: true, sure: true, source: "sensors") }
+        if ProcessInfo.processInfo.arguments.contains("--lab-places") { presence.place = .init(id: "00000000-0000-0000-0000-000000000001", name: "Zuhause", kind: "home", since: Date.now.addingTimeInterval(-5400).rjISO8601) }
         if ProcessInfo.processInfo.arguments.contains("--lab-watch") { presence.locationSharing = true; presence.watch = .init(); presence.watch?.apart = true; presence.watch?.worn = true; presence.watch?.since = Date.now.addingTimeInterval(-900).rjISO8601; presence.watch?.battery = 64; presence.watch?.source = "watch"; presence.watch?.choice = "watch" }
         if let words = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--status=") }) { presence.statusMessage = String(words.dropFirst(9)) }
         if let value = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--offline") }) { presence.offline = .init(since: Date.now.addingTimeInterval(-1500).rjISO8601, sure: !value.hasSuffix("maybe")) }
@@ -1402,6 +1409,14 @@ extension AppState {
             var anniversary=RecordPayload(title:"Unser Jahrestag",startAt:(Calendar.current.date(byAdding:.month,value:-5,to:.now) ?? .now).rjISO8601);anniversary.countdownType="anniversary"
             records.append(SharedRecord(id:UUID().uuidString,kind:.milestone,ownerID:"me",payload:anniversary,createdAt:now,updatedAt:now))
             for index in 0..<2{var p=RecordPayload(title:index==0 ? "Heimathafen":"Königlicher Zwischenstopp",text:"Eine kleine Legende im privaten Thronarchiv.");p.emoji=index==0 ? "💩":"👑";p.duration=7+index;p.rating=4;p.capturedAt=now;p.latitude=51.43+Double(index)*0.03;p.longitude=6.76+Double(index)*0.02;p.location="Ein stilles Örtchen";records.append(SharedRecord(id:UUID().uuidString,kind:.poop,ownerID:index==0 ? "me":"partner",payload:p,createdAt:now,updatedAt:now))}
+        }
+        if ProcessInfo.processInfo.arguments.contains("--lab-places") {
+            features?.placesEnabled = true
+            for (index, place) in [("Zuhause", "home", 51.2277, 6.7735, 90.0, "Liefergasse 8"), ("Arbeit", "work", 51.2232, 6.7826, 150, "Königsallee 30"), ("Lieblingscafé", "food", 51.2256, 6.7745, 60, "Mertensgasse 11")].enumerated() {
+                var p = RecordPayload(name: place.0, latitude: place.2, longitude: place.3, radius: place.4, notifyOnEnter: false, notifyOnExit: false, location: place.5); p.placeKind = place.1
+                records.append(SharedRecord(id: "00000000-0000-0000-0000-00000000000\(index + 1)", kind: .geofence, ownerID: "me", payload: p, createdAt: now, updatedAt: now))
+            }
+            CareCenter.shared.adopt(CareState(places: [.init(id: "00000000-0000-0000-0000-000000000001", name: "Zuhause", latitude: 51.2277, longitude: 6.7735, rules: ["me": PlaceRule(enter: true, exit: false, days: [1, 2, 3, 4, 5], from: "15:00", to: "22:00")])]))
         }
         farts = [
             FartClip(id: "3D1E7C40-93D7-4947-9C0A-BB8A00110762", ownerID: "partner", title: "Ein Hauch von Wochenende", caption: "Klein, aber mit Persönlichkeit.", category: "Liebeslüftchen", duration: 3.2,

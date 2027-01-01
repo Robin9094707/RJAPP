@@ -20,8 +20,11 @@ struct PartnerMapView: View {
     @State private var geocodeTask:Task<Void,Never>?
     @State private var position: MapCameraPosition = .automatic
     @State private var address = "Standort wird aufgelöst …"
-    @State private var showingPlaceEditor = false
-    @State private var showingPlaces = false
+    @State private var naming: PlaceDraft?
+    /// Near and tilted, so the floor can be seen on the building.
+    @State private var near = false
+    @State private var lift: CGFloat = 0
+    @State private var tall: CGFloat = 800
 
     @State private var care = CareCenter.shared
     @State private var addingAlert = false
@@ -49,8 +52,7 @@ struct PartnerMapView: View {
         .ignoresSafeArea(edges: .bottom)
         .navigationTitle("").navigationBarTitleDisplayMode(.inline).toolbarBackground(.hidden, for: .navigationBar).chatReturn()
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Mitteilungen", systemImage: "bell.badge") { appState.open(.care) }.accessibilityIdentifier("map-care") } }
-        .sheet(isPresented: $showingPlaceEditor) { GeofenceEditorView(initialCoordinate: partnerCoordinate) }
-        .sheet(isPresented: $showingPlaces) { GeofenceListView() }
+        .sheet(item: $naming) { PlaceEditor(draft: $0) }
         .sheet(isPresented: $addingAlert) { PlaceAlertSheet() }
         .sheet(isPresented: $showingDetails, onDismiss: { withAnimation(reduceMotion ? nil : .smooth(duration: 0.6)) { centerOnPartner() } }) {
             PlaceDetails(place: placeName, address: address, coordinate: partnerCoordinate, accuracy: partnerAccuracy, distance: distance, minutes: walkMinutes, route: openRoute)
@@ -105,7 +107,9 @@ struct PartnerMapView: View {
             }
             ForEach(appState.geofences) { record in
                 if let latitude = record.payload.latitude, let longitude = record.payload.longitude {
-                    MapCircle(center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude), radius: record.payload.radius ?? 100).foregroundStyle(LovePalette.cyan.opacity(0.12)).stroke(LovePalette.cyan.opacity(0.65), lineWidth: 2)
+                    let spot = CLLocationCoordinate2D(latitude: latitude, longitude: longitude), tint = record.placeKind.tint
+                    MapCircle(center: spot, radius: record.payload.radius ?? 100).foregroundStyle(tint.opacity(0.1)).stroke(tint.opacity(0.6), lineWidth: 2)
+                    if presence?.place?.id != record.id { Annotation(record.payload.name ?? "Ort", coordinate: spot) { PlaceBadge(kind: record.placeKind, size: 28).onTapGesture { appState.open(.places) } } }
                 }
             }
             ForEach(care.state.alerts.filter(\.arriving)) { alert in
@@ -115,6 +119,8 @@ struct PartnerMapView: View {
         .safeAreaPadding(.bottom, min(bottom, 420))
         .mapStyle(satellite ? .hybrid(elevation: .realistic) : .standard(elevation: track.count > 1 ? .flat : .realistic))
         .mapControls { MapCompass() }
+        .onMapCameraChange(frequency: .continuous) { raise($0.camera) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
     }
     private var pin: some View {
         VStack(spacing: -2) {
@@ -124,12 +130,20 @@ struct PartnerMapView: View {
                     .overlay(alignment: .topTrailing) { if let ride { RideGlyph(ride: ride, size: 12).foregroundStyle(.white).padding(6).background(LovePalette.blue, in: Capsule()).offset(x: 10, y: -4) } }
             }
             Image(systemName: "triangle.fill").font(.system(size: 13)).foregroundStyle(.white).rotationEffect(.degrees(180)).shadow(color: .black.opacity(0.2), radius: 2, y: 2)
-        }.scaleEffect(arrived || grown == .map ? 1 : 0.2, anchor: .bottom).onTapGesture { showDetails() }
+            if lift > 8 {
+                // As tall as the height on the building: the foot stands at the entrance.
+                Capsule().fill(LovePalette.pink.gradient).frame(width: 4, height: lift).overlay { Capsule().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
+                Ellipse().fill(LovePalette.pink).frame(width: 15, height: 7).overlay { Ellipse().strokeBorder(.white, lineWidth: 1.5) }.offset(y: -2)
+            }
+        }.overlay(alignment: .top) { if near, let building, building.level != nil || building.heightWords != nil { Text(building.words).font(.caption.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 5).background(LovePalette.pink.gradient, in: Capsule()).fixedSize().offset(y: -30) } }
+        .scaleEffect(arrived || grown == .map ? 1 : 0.2, anchor: .bottom).onTapGesture { showDetails() }
             .accessibilityElement(children: .ignore).accessibilityLabel("Standort von \(partnerName)").accessibilityHint("Zeigt mehr Details").accessibilityAddTraits(.isButton).accessibilityAction { showDetails() }.accessibilityIdentifier("map-pin")
     }
     private var mapButtons: some View {
         VStack(spacing: 0) {
             button(satellite ? "map" : "globe.europe.africa.fill", satellite ? "Karte" : "Satellit") { satellite.toggle() }
+            Divider().frame(width: 28)
+            button(near ? "view.2d" : "view.3d", near ? "Von oben" : "Nah in 3D") { near.toggle(); withAnimation(reduceMotion ? nil : .smooth(duration: 1)) { centerOnPartner() } }.disabled(partnerCoordinate == nil)
             Divider().frame(width: 28)
             button("scope", "Auf \(partnerName) zentrieren") { withAnimation(.smooth(duration: 0.7)) { centerOnPartner() } }.disabled(partnerCoordinate == nil)
             Divider().frame(width: 28)
@@ -160,7 +174,10 @@ struct PartnerMapView: View {
             BatteryRingAvatar(name: partnerName, level: appState.partner?.presence?.batteryLevel, charging: appState.partner?.presence?.batteryState == "charging", size: 56).onTapGesture { showDetails() }
             VStack(alignment: .leading, spacing: 2) {
                 Text(partnerName).font(.title2.bold()).lineLimit(1)
-                Text(placeLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                if ride == nil, let spot = presence?.place {
+                    Label(spot.name + since(spot.since), systemImage: spot.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(PlaceKind(spot.kind).tint).lineLimit(2).labelReservedIconWidth(18).labelIconToTitleSpacing(5).accessibilityIdentifier("map-place")
+                } else { Text(placeLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                if let building { Label([building.words, building.floorWords == nil ? nil : building.heightWords].compactMap { $0 }.joined(separator: " · "), systemImage: "building.2.fill").font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(2).labelReservedIconWidth(16).labelIconToTitleSpacing(5).accessibilityIdentifier("map-floor") }
                 TimelineView(.periodic(from: .now, by: 10)) { line in
                     HStack(spacing: 5) {
                         if let date = appState.partner?.presence?.locationTimestamp?.rjDate { Text(line.date.timeIntervalSince(date) < 60 ? "Jetzt" : ChatWhereabouts.age(date, now: line.date)).foregroundStyle(line.date.timeIntervalSince(date) < 90 ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary)) }
@@ -200,9 +217,11 @@ struct PartnerMapView: View {
                 line("Ort aktualisieren", locateNote ?? (watchAsked ? "Fragt die Apple Watch nach der genauen Position" : "Fragt das iPhone nach der genauen Position"), "arrow.clockwise", LovePalette.violet, busy: refreshing) { locate() }.disabled(refreshing)
                 if canNudge {Button("Mitteilung schicken",systemImage:"bell.badge.fill"){nudge()}.buttonStyle(.glass).tint(LovePalette.pink).font(.subheadline.weight(.semibold))}
                 LoveRowDivider()
-                line("Ort dauerhaft merken", "Meldet jede Ankunft und jedes Losgehen", "mappin.and.ellipse", LovePalette.pink) { showingPlaceEditor = true }.disabled(partnerCoordinate == nil)
-                LoveRowDivider()
-                line("Gemeinsame Orte", appState.geofences.isEmpty ? "Noch keine" : "\(appState.geofences.count) gespeichert", "mappin.circle.fill", LovePalette.cyan) { showingPlaces = true }
+                if presence?.place == nil {
+                    line("Diesem Ort einen Namen geben", "Zum Beispiel Zuhause oder Arbeit", "mappin.and.ellipse", LovePalette.pink) { naming = PlaceDraft(at: partnerCoordinate) }.disabled(partnerCoordinate == nil)
+                    LoveRowDivider()
+                }
+                line("Unsere Orte", appState.geofences.isEmpty ? "Anlegen und Mitteilungen einrichten" : appState.geofences.prefix(3).compactMap(\.payload.name).joined(separator: ", "), "mappin.circle.fill", LovePalette.cyan) { appState.open(.places) }.accessibilityIdentifier("map-places")
                 LoveRowDivider()
                 line("Unsere Wege", "Orte und Fahrten, Tag für Tag", "point.bottomleft.forward.to.point.topright.scurvepath.fill", LovePalette.blue) { appState.open(.timeline) }
                 LoveRowDivider()
@@ -296,11 +315,22 @@ struct PartnerMapView: View {
             position = .camera(MapCamera(centerCoordinate: coordinate, distance: max(170, min((partnerAccuracy ?? 0) * 11, 20_000_000)), heading: 0, pitch: 0))
             return
         }
+        if near { position = .camera(MapCamera(centerCoordinate: coordinate, distance: 330, heading: 25, pitch: 66)); return }
         position = .camera(
             MapCamera(centerCoordinate: coordinate, distance: max(ride == nil ? 1_100 : 2_200,min((partnerAccuracy ?? 0)*5,20_000_000)), heading: 0, pitch: 35)
         )
     }
 
+    private var presence: PresencePayload? { appState.partner?.presence }
+    /// Only while the place itself is fairly fresh: an old floor helps nobody.
+    private var building: PresencePayload.Building? { ride == nil && partnerCoordinate != nil ? presence?.building : nil }
+    private func since(_ text: String?) -> String { text?.rjDate.map { " seit " + $0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened) } ?? "" }
+    /// How many points on the screen the measured metres are, seen from this angle. Apple's camera looks with about 30 degrees.
+    private func raise(_ camera: MapCamera) {
+        var next: CGFloat = 0
+        if let height = building?.height, height >= 2, camera.pitch > 20, camera.distance < 1200 { next = min(190, height * tall / (2 * camera.distance * tan(.pi / 12)) * sin(camera.pitch * .pi / 180)).rounded() }
+        if next != lift { lift = next }
+    }
     private func resolveAddress() {
         geocodeTask?.cancel()
         guard let coordinate = partnerCoordinate else {
@@ -416,118 +446,6 @@ struct PartnerMapView: View {
         let item = MKMapItem(location: location, address: nil)
         item.name = appState.partner?.displayName ?? "Schatzi"
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
-    }
-}
-
-private struct GeofenceEditorView: View {
-    @Environment(AppState.self) private var appState
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = "Lieblingsort"
-    @State private var latitude: Double
-    @State private var longitude: Double
-    @State private var radius = 100.0
-    @State private var onEnter = true
-    @State private var onExit = true
-    @State private var saving = false
-
-    init(initialCoordinate: CLLocationCoordinate2D?) {
-        _latitude = State(initialValue: initialCoordinate?.latitude ?? 51.0)
-        _longitude = State(initialValue: initialCoordinate?.longitude ?? 6.75)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Gemeinsamer Ort") {
-                    TextField("Name", text: $name)
-                    LabeledContent("Breitengrad") {
-                        TextField("Latitude", value: $latitude, format: .number.precision(.fractionLength(5)))
-                            .keyboardType(.numbersAndPunctuation)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    LabeledContent("Längengrad") {
-                        TextField("Longitude", value: $longitude, format: .number.precision(.fractionLength(5)))
-                            .keyboardType(.numbersAndPunctuation)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    VStack(alignment: .leading) {
-                        Text("Radius · \(Int(radius)) m")
-                        Slider(value: $radius, in: 50...1000, step: 25)
-                    }
-                }
-                Section("Benachrichtigen") {
-                    Toggle("Beim Betreten", isOn: $onEnter)
-                    Toggle("Beim Verlassen", isOn: $onExit)
-                    Text("Der Ort wird auf dem iPhone von \(appState.partner?.displayName ?? "Schatzi") überwacht, sobald dort „Immer“ für Standort erlaubt wurde.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .lovePage().navigationTitle("Ort merken")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Speichern") {
-                        saving = true
-                        Task {
-                            let payload = RecordPayload(
-                                targetID: appState.partner?.id,
-                                name: name,
-                                latitude: latitude,
-                                longitude: longitude,
-                                radius: radius,
-                                notifyOnEnter: onEnter,
-                                notifyOnExit: onExit
-                            )
-                            if await appState.saveRecord(kind: .geofence, payload: payload) != nil { dismiss() }
-                            saving = false
-                        }
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving)
-                }
-            }
-        }
-    }
-}
-
-private struct GeofenceListView: View {
-    @Environment(AppState.self) private var appState
-    @Environment(\.dismiss) private var dismiss
-    @State private var deleting: SharedRecord?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if appState.geofences.isEmpty {
-                    ContentUnavailableView("Keine Orte", systemImage: "mappin.slash", description: Text("Lege auf der Karte euren ersten gemeinsamen Ort an."))
-                }
-                ForEach(appState.geofences) { record in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(record.payload.name ?? "Gemeinsamer Ort").font(.headline)
-                        Text("Radius \(Int(record.payload.radius ?? 100)) m · \(record.payload.targetID == appState.me?.id ? "für dich" : "für Schatzi")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .swipeActions {
-                        Button("Löschen", role: .destructive) { deleting = record }
-                    }
-                }
-            }
-            .lovePage().navigationTitle("Gemeinsame Orte").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-            .alert("Ort löschen?", isPresented: Binding(
-                get: { deleting != nil },
-                set: { if !$0 { deleting = nil } }
-            )) {
-                Button("Löschen", role: .destructive) {
-                    guard let record = deleting else { return }
-                    Task { _ = await appState.deleteRecord(record); deleting = nil }
-                }
-                Button("Abbrechen", role: .cancel) { deleting = nil }
-            } message: {
-                Text("Die Geofence-Überwachung wird auf beiden Geräten entfernt.")
-            }
-        }
     }
 }
 

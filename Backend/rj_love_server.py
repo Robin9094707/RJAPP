@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.10.1"
+APP_VERSION = "13.11.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -170,6 +170,19 @@ def clean_run(values):
         clean["shared"] = True
         if type(raw.get("pulse")) is int and 30 <= raw["pulse"] <= 230 and at: clean |= {"pulse": raw["pulse"], "pulse_at": raw["pulse_at"]}
     if clean: values["run"] = clean
+
+
+def clean_building(values):
+    """Which floor somebody is on and how far above the entrance, as the iPhone measured it. Only known answers are kept."""
+    up = values.get("vertical_accuracy")
+    if "vertical_accuracy" in values and (isinstance(up, bool) or not isinstance(up, (int, float)) or not math.isfinite(up) or not 0 < up <= 200): values.pop("vertical_accuracy")
+    raw = values.pop("building", None)
+    if not isinstance(raw, dict): return
+    clean = {k: raw[k] for k in ("inside", "sure") if type(raw.get(k)) is bool}
+    if type(raw.get("level")) is int and -10 <= raw["level"] <= 200: clean["level"] = raw["level"]
+    if type(raw.get("height")) in (int, float) and math.isfinite(raw["height"]) and -100 <= raw["height"] <= 900: clean["height"] = raw["height"]
+    if raw.get("source") in ("venue", "sensors"): clean["source"] = raw["source"]
+    if "level" in clean or "height" in clean or clean.get("inside"): values["building"] = clean
 
 
 def clean_permissions(value: Any) -> dict[str, Any]:
@@ -565,6 +578,8 @@ class Database:
                 CREATE TABLE IF NOT EXISTS drive_activities (user_id TEXT NOT NULL, kind TEXT NOT NULL, activity_id TEXT NOT NULL, trip_id TEXT NOT NULL, token TEXT NOT NULL, environment TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,kind));
                 CREATE TABLE IF NOT EXISTS place_alerts (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, person_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL, armed INTEGER NOT NULL, hit_at TEXT, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS place_alerts_state ON place_alerts(state,person_id);
+                CREATE TABLE IF NOT EXISTS place_rules (place_id TEXT NOT NULL, owner_id TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(place_id,owner_id));
+                CREATE TABLE IF NOT EXISTS place_state (user_id TEXT NOT NULL, place_id TEXT NOT NULL, mark TEXT NOT NULL, inside INTEGER NOT NULL, since TEXT NOT NULL, hit_at TEXT, told_enter TEXT, told_exit TEXT, PRIMARY KEY(user_id,place_id));
                 CREATE TABLE IF NOT EXISTS care_rules (user_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS duets (user_id TEXT PRIMARY KEY, words TEXT NOT NULL, sealed_at TEXT NOT NULL, seen_at TEXT);
                 CREATE TABLE IF NOT EXISTS care_told (key TEXT PRIMARY KEY, at TEXT NOT NULL);
@@ -3205,7 +3220,7 @@ class RJLoveApplication:
             "moment": {"latitude", "longitude", "caption", "image_base64", "mime_type", "comments", "reactions", "asset_ids", "media_kind", "album_id", "captured_at", "poster_base64"},
             "geofence": {
                 "name", "latitude", "longitude", "radius", "target_id",
-                "notify_on_enter", "notify_on_exit",
+                "notify_on_enter", "notify_on_exit", "place_kind", "location",
             },
             "calendar": {"title", "start_at", "end_at", "location", "notes", "recurrence", "alarm_enabled", "reminder_sync", "calendar_sync"},
             "chat": {"text", "asset_ids", "media_kind", "poster_base64", "autoplay", "urgency", "reference_id", "notification_priority"}, "wish": {"title", "text", "completed"},
@@ -3402,6 +3417,8 @@ class RJLoveApplication:
                 clean[key] = number
             boolean_field("notify_on_enter")
             boolean_field("notify_on_exit")
+            text_field("location", 300)
+            if clean.get("place_kind") not in CareService.PLACE_KINDS: clean.pop("place_kind", None)
 
         elif kind == "calendar":
             text_field("title", 120, required=True)
@@ -4224,6 +4241,7 @@ class RJLoveApplication:
             value = presences.setdefault(user, {})
             RJLoveApplication.add_watch(value, json.loads(state["payload"]) if state else {"apart": False}, parse_iso(state["updated_at"]) if state else None, choice[0] if choice and user != viewer else "auto", self.silent_since(user))
             value["watch"] |= {"seen": iso(seen)} | ({"check": json.loads(check["payload"])} if check else {})
+        CareService.add_places(db, presences)
         return presences
 
     WATCH_HOURS = 2  # without news for so long nobody claims anymore that watch and iPhone are apart
@@ -4269,7 +4287,7 @@ class RJLoveApplication:
             if not newer and "latitude" in value and (home and RJLoveApplication.far(home, value) or RJLoveApplication.beside(spot, value)): return
         # Somebody asked both. Only the watch answered, and it is on a wrist.
         elif not (recent and newer and worn and heard is not None and asked - heard > dt.timedelta(seconds=90)): return
-        for key in ("altitude", "speed", "course", "horizontal_accuracy"): value.pop(key, None)
+        for key in ("altitude", "vertical_accuracy", "building", "speed", "course", "horizontal_accuracy"): value.pop(key, None)
         value.update(spot); value["watch"]["source"] = "watch"
 
     @staticmethod
@@ -4544,7 +4562,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4764,6 +4782,8 @@ class CareService:
     OFFLINE_SECONDS = 900
     KINDS = ("battery_low", "drive_started", "drive_ended", "geofence_enter", "geofence_exit", "place_alert", "offline_alert", "companion", "birthday")
     MOST = 20
+    PLACE_KINDS = ("home", "work", "school", "family", "shop", "sport", "food", "heart", "other")
+    PLACE_RULE = {"enter": False, "exit": False, "days": [1, 2, 3, 4, 5, 6, 7], "from": None, "to": None, "pause_until": None}
     SETTLE_SECONDS = 45     # one position alone may be wrong; when nothing contradicts it for so long it counts
 
     def __init__(self, app):
@@ -4799,13 +4819,141 @@ class CareService:
         return {"alerts": alerts, "rules": {p: self.rules(p, db) for p in (user_id, partner) if p}, "birthdays": birthdays, "companions": trips, "places": self.places(db)}
 
     @staticmethod
-    def places(db):
-        """Your named places, to choose from without typing."""
-        found = []
-        for row in db.execute("SELECT id,payload FROM records WHERE kind='geofence' AND deleted_at IS NULL ORDER BY created_at LIMIT 40"):
+    def spots(db):
+        """Your named places with everything that was saved about them."""
+        for row in db.execute("SELECT id,payload FROM records WHERE kind='geofence' AND deleted_at IS NULL ORDER BY created_at LIMIT 60"):
             value = json.loads(row["payload"])
-            if all(isinstance(value.get(k), (int, float)) for k in ("latitude", "longitude")): found.append({"id": row["id"], "name": value.get("name") or "Ort", "latitude": value["latitude"], "longitude": value["longitude"]})
-        return found
+            if all(type(value.get(k)) in (int, float) for k in ("latitude", "longitude")):
+                radius = float(value.get("radius") or 100)
+                yield value | {"id": row["id"], "name": value.get("name") or "Ort", "radius": radius, "mark": f"{value['latitude']:.5f},{value['longitude']:.5f},{radius:.0f}"}
+
+    def places(self, db):
+        """Your places, to choose from without typing, and who wants to hear what about them."""
+        saved = {(r["place_id"], r["owner_id"]): json.loads(r["payload"]) for r in db.execute("SELECT * FROM place_rules")}
+        people = [u["id"] for u in self.app.config["users"]]
+        return [{k: p[k] for k in ("id", "name", "latitude", "longitude", "radius")} | {"kind": p.get("place_kind"), "address": p.get("location"), "rules": {u: self.place_rule(p, u, saved) for u in people}} for p in self.spots(db)]
+
+    def place_rule(self, place, owner, saved):
+        """What `owner` is told about the other one at this place. Older apps only knew two switches, those still count until somebody changes them."""
+        if (place["id"], owner) in saved: return self.PLACE_RULE | saved[place["id"], owner]
+        mine = place.get("target_id") in (None, *self.app.partner_ids(owner))
+        return self.PLACE_RULE | {"enter": mine and place.get("notify_on_enter", True), "exit": mine and place.get("notify_on_exit", True)}
+
+    def save_place_rule(self, user_id, body):
+        owner, key = self.person(user_id, body.get("person")), safe_text(body.get("id") or "", 64, allow_empty=False)
+        bad = APIError(400, "invalid_care", "Diese Einstellung ist ungültig.")
+        with self.lock, self.app.database.connect() as db:
+            place = next((p for p in self.spots(db) if p["id"] == key), None)
+            if place is None: raise APIError(404, "place_missing", "Diesen Ort gibt es nicht mehr.")
+            row = db.execute("SELECT payload FROM place_rules WHERE place_id=? AND owner_id=?", (key, owner)).fetchone()
+            value = self.place_rule(place, owner, {(key, owner): json.loads(row[0])} if row else {})
+            for k in ("enter", "exit"):
+                if k in body:
+                    if type(body[k]) is not bool: raise bad
+                    value[k] = body[k]
+            if "days" in body:
+                days = body["days"]
+                if not isinstance(days, list) or not days or any(type(d) is not int or not 1 <= d <= 7 for d in days): raise bad
+                value["days"] = sorted(set(days))
+            for k in ("from", "to"):
+                if k in body:
+                    if body[k] is not None and not (isinstance(body[k], str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", body[k])): raise bad
+                    value[k] = body[k]
+            if (value["from"] is None) != (value["to"] is None): raise bad
+            if "pause_until" in body:
+                if body["pause_until"] is not None and (not isinstance(body["pause_until"], str) or parse_iso(body["pause_until"]) is None): raise bad
+                value["pause_until"] = body["pause_until"]
+            db.execute("INSERT INTO place_rules VALUES(?,?,?,?) ON CONFLICT(place_id,owner_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (key, owner, json.dumps(value), iso_now()))
+
+    def wanted(self, rule, at):
+        """Only on the chosen days and hours, and not during a break. A night from 22 to 6 belongs to the day on which it began."""
+        pause = parse_iso(rule["pause_until"]) if rule["pause_until"] else None
+        if pause and at < pause: return False
+        local = at.astimezone(self.app.timezone); day, clock = local.isoweekday(), local.strftime("%H:%M")
+        start, end = rule["from"], rule["to"]
+        if start and end and start != end:
+            if start < end:
+                if not start <= clock < end: return False
+            elif clock < end: day = (day - 2) % 7 + 1
+            elif clock < start: return False
+        return day in rule["days"]
+
+    @staticmethod
+    def add_places(db, presences):
+        """"Zuhause" says more than a street. Measured against the position that is shown, whichever device it came from."""
+        shown = {u: v for u, v in presences.items() if v.get("location_sharing") is True and type(v.get("latitude")) in (int, float) and type(v.get("longitude")) in (int, float)}
+        spots = list(CareService.spots(db)) if shown else []
+        if not spots: return
+        since = {(r["user_id"], r["place_id"], r["mark"]): r["since"] for r in db.execute("SELECT * FROM place_state WHERE inside=1")}
+        for user, value in shown.items():
+            blur = value.get("horizontal_accuracy"); blur = float(blur) if type(blur) in (int, float) and math.isfinite(blur) else 0.0
+            near = [(distance_m(p["latitude"], p["longitude"], value["latitude"], value["longitude"]) / p["radius"], p) for p in spots
+                    if blur <= max(150, p["radius"]) and distance_m(p["latitude"], p["longitude"], value["latitude"], value["longitude"]) <= p["radius"] + min(max(0, blur), 50)]
+            if not near or (value.get("speed") or 0) >= 7: continue
+            place = min(near, key=lambda n: n[0])[1]; begun = since.get((user, place["id"], place["mark"]))
+            value["place"] = {"id": place["id"], "name": place["name"]} | ({"kind": place["place_kind"]} if place.get("place_kind") else {}) | ({"since": begun} if begun else {})
+
+    def _around(self, db, user_id, p):
+        """Comes and goes at the named places. Like a one-time alert it needs a second position or a while without doubt."""
+        known, at, told = {r["place_id"]: r for r in db.execute("SELECT * FROM place_state WHERE user_id=?", (user_id,))}, iso(p["at"]), []
+        for place in self.spots(db):
+            row, radius = known.get(place["id"]), place["radius"]
+            away = distance_m(place["latitude"], place["longitude"], p["lat"], p["lon"])
+            inside = away <= radius + min(p["acc"], 50) and p["acc"] <= max(150, radius) and (p["speed"] or 0) < 7
+            outside = away > radius + p["acc"] + 25
+            if not row or row["mark"] != place["mark"]:
+                # Seen here for the first time, or the place was moved: where somebody is already is no news.
+                if inside or outside: self._stand(db, user_id, place, inside, at)
+                continue
+            if at <= row["since"] or row["hit_at"] and at <= row["hit_at"]: continue
+            if outside if row["inside"] else inside:
+                if row["hit_at"] or row["inside"] and away > radius * 2.5 + p["acc"]: told.append(self._cross(db, user_id, place, not row["inside"], p["at"]))
+                else: db.execute("UPDATE place_state SET hit_at=? WHERE user_id=? AND place_id=?", (at, user_id, place["id"]))
+            elif row["hit_at"] and (away <= radius if row["inside"] else not inside): db.execute("UPDATE place_state SET hit_at=NULL WHERE user_id=? AND place_id=?", (user_id, place["id"]))
+        return told
+
+    @staticmethod
+    def _stand(db, user_id, place, inside, at):
+        db.execute("INSERT INTO place_state(user_id,place_id,mark,inside,since,hit_at) VALUES(?,?,?,?,?,NULL) ON CONFLICT(user_id,place_id) DO UPDATE SET mark=excluded.mark,inside=excluded.inside,since=excluded.since,hit_at=NULL", (user_id, place["id"], place["mark"], int(inside), at))
+
+    def _cross(self, db, user_id, place, inside, at):
+        """Somebody really came or left. Says who has to hear it, if anybody."""
+        self._stand(db, user_id, place, inside, iso(at))
+        owner = next(iter(self.app.partner_ids(user_id)), None); key = "enter" if inside else "exit"
+        if not owner or utc_now() - at > dt.timedelta(hours=2): return None
+        row = db.execute("SELECT payload FROM place_rules WHERE place_id=? AND owner_id=?", (place["id"], owner)).fetchone()
+        rule = self.place_rule(place, owner, {(place["id"], owner): json.loads(row[0])} if row else {})
+        last = parse_iso(db.execute(f"SELECT told_{key} FROM place_state WHERE user_id=? AND place_id=?", (user_id, place["id"])).fetchone()[0])
+        # Right at the edge a position can swing to and fro. Once in ten minutes is enough.
+        if not rule[key] or not self.wanted(rule, at) or last and at - last < dt.timedelta(minutes=10): return None
+        db.execute(f"UPDATE place_state SET told_{key}=? WHERE user_id=? AND place_id=?", (iso(at), user_id, place["id"]))
+        return owner, user_id, place, key
+
+    def _say(self, told):
+        for owner, person, place, key in filter(None, told):
+            who = self.name(person)
+            title, body = (f"📍 {who} ist angekommen", f"Gerade angekommen: {place['name']}.") if key == "enter" else (f"👋 {who} ist losgegangen", f"Gerade verlassen: {place['name']}.")
+            if key == "enter" and place.get("place_kind") == "home": title = f"🏠 {who} ist zu Hause"
+            self.app.create_event(owner, f"geofence_{key}", title, body, {"geofence_id": place["id"], "event": key, "name": place["name"]})
+
+    def crossed(self, user_id, key, inside):
+        """iOS itself noticed the border of a place. It often does so a little early, so a fresh position has the last word."""
+        now, told = utc_now(), []
+        with self.lock, self.app.database.connect() as db:
+            place = next((p for p in self.spots(db) if p["id"] == key), None)
+            if place is None: return False
+            here = self.position(db, user_id) or {}
+            if (here.get("watch") or {}).get("source") == "watch": return True      # the iPhone is not where its owner is
+            at, blur = parse_iso(here.get("location_timestamp")), max(0.0, float(here.get("horizontal_accuracy") or 0))
+            if at and now - at < dt.timedelta(minutes=3) and blur <= 100:
+                away = distance_m(place["latitude"], place["longitude"], here["latitude"], here["longitude"])
+                if away > place["radius"] + blur + 25 if inside else away <= place["radius"]: return True
+            row = db.execute("SELECT * FROM place_state WHERE user_id=? AND place_id=?", (user_id, key)).fetchone()
+            if not row or row["mark"] != place["mark"]: self._stand(db, user_id, place, not inside, iso(now))
+            elif bool(row["inside"]) == inside: return True
+            told.append(self._cross(db, user_id, place, inside, now))
+        self._say(told); self.app.chat.wake()
+        return True
 
     def feed(self, user_id):
         """What was told lately, to both. A nickname stays with the one who gave it: the other side only gets its own words."""
@@ -4898,6 +5046,7 @@ class CareService:
     def _judge(self, user_id, p):
         at, fired = iso(p["at"]), []
         with self.lock, self.app.database.connect() as db:
+            told = self._around(db, user_id, p)
             for row in db.execute("SELECT * FROM place_alerts WHERE state='waiting' AND person_id=? AND created_at<=?", (user_id, at)).fetchall():
                 away, hit = distance_m(row["latitude"], row["longitude"], p["lat"], p["lon"]), parse_iso(row["hit_at"])
                 if hit and p["at"] <= hit: continue
@@ -4912,7 +5061,8 @@ class CareService:
                 if met and (hit or row["kind"] == "leave" and away > row["radius"] * 2.5 + p["acc"]): fired.append(self._fire(db, row))
                 elif met: db.execute("UPDATE place_alerts SET hit_at=? WHERE id=?", (at, row["id"]))
                 elif off and hit: db.execute("UPDATE place_alerts SET hit_at=NULL WHERE id=?", (row["id"],))
-        self._tell(fired)
+        self._tell(fired); self._say(told)
+        if told: self.app.chat.wake()
 
     def _fire(self, db, row):
         """Once, and then it is gone."""
@@ -5090,10 +5240,17 @@ class CareService:
     # Now and then
 
     def pulse(self):
-        limit, fired = iso(utc_now() - dt.timedelta(seconds=self.SETTLE_SECONDS)), []
+        limit, fired, told = iso(utc_now() - dt.timedelta(seconds=self.SETTLE_SECONDS)), [], []
         with self.lock, self.app.database.connect() as db:
+            waiting = db.execute("SELECT * FROM place_state WHERE hit_at IS NOT NULL AND hit_at<=?", (limit,)).fetchall()
+            places = {p["id"]: p for p in self.spots(db)} if waiting else {}
+            for row in waiting:
+                place = places.get(row["place_id"])
+                if place and place["mark"] == row["mark"]: told.append(self._cross(db, row["user_id"], place, not row["inside"], parse_iso(row["hit_at"])))
+                else: db.execute("DELETE FROM place_state WHERE user_id=? AND place_id=?", (row["user_id"], row["place_id"]))
             for row in db.execute("SELECT * FROM place_alerts WHERE state='waiting' AND hit_at IS NOT NULL AND hit_at<=?", (limit,)).fetchall(): fired.append(self._fire(db, row))
-        self._tell(fired); self.watch_silence()
+        self._tell(fired); self._say(told); self.watch_silence()
+        if told: self.app.chat.wake()
 
     def tick(self):
         self.greet()
@@ -5103,6 +5260,7 @@ class CareService:
                 # Long over and nobody arrived: it ends quietly instead of promising something forever.
                 if utc_now() > max(parse_iso(value["eta"]), parse_iso(value["first_eta"])) + dt.timedelta(hours=2): self.note(value, "Ohne Ankunft beendet"); self._keep(db, row, value, "ended")
             old = iso(utc_now() - dt.timedelta(days=60))
+            for table in ("place_rules", "place_state"): db.execute(f"DELETE FROM {table} WHERE place_id NOT IN (SELECT id FROM records WHERE kind='geofence' AND deleted_at IS NULL)")
             db.execute("DELETE FROM place_alerts WHERE state<>'waiting' AND updated_at<?", (old,)); db.execute("DELETE FROM companions WHERE state<>'running' AND updated_at<?", (old,))
             db.execute("DELETE FROM care_told WHERE key LIKE 'birthday-%' AND at<?", (iso(utc_now() - dt.timedelta(days=400)),))
 
@@ -5110,6 +5268,7 @@ class CareService:
         if what == "alert": self.add_alert(user_id, body)
         elif what == "remove": self.remove_alert(user_id, safe_text(body.get("id") or "", 64, allow_empty=False).lower())
         elif what == "rules": self.save_rules(user_id, body)
+        elif what == "place": self.save_place_rule(user_id, body)
         elif what == "birthday": self.save_birthday(user_id, body)
         elif what == "companion" and body.get("action") in ("start", "end", "estimate", "seen"):
             if body["action"] == "seen": self.seen_trip(user_id, safe_text(body.get("id") or "", 64, allow_empty=False))
@@ -5689,7 +5848,7 @@ class ChatService:
         return db.execute("SELECT started_at FROM chat_counter WHERE id=1").fetchone()[0]
 
     # Everything else both see in the chat and in the profile. It travels on the same waiting request.
-    RESTLESS = {"updated_at", "reported_at", "location_timestamp", "health_updated_at", "motion_updated_at", "motion_confidence", "horizontal_accuracy", "altitude", "speed", "course", "health_metric_dates", "app_state"}
+    RESTLESS = {"updated_at", "reported_at", "location_timestamp", "health_updated_at", "motion_updated_at", "motion_confidence", "horizontal_accuracy", "altitude", "vertical_accuracy", "speed", "course", "health_metric_dates", "app_state"}
 
     @staticmethod
     def mark(value): return hashlib.sha256(json_bytes(value)).hexdigest()[:10]
@@ -5703,7 +5862,7 @@ class ChatService:
         def put(name, value, seen=None): parts[name] = (self.mark(value if seen is None else seen), value)
         put("people", app.people(user_id, db))
         put("presence", presences.get(partner), calm(presences.get(partner)))
-        own = {k: v for k, v in presences.get(user_id, {}).items() if k in {"status_message", "status_expires_at", "dnd_until", "quiet", "radio_pause_until", "radio_pause_message", "focused", "watch"}}
+        own = {k: v for k, v in presences.get(user_id, {}).items() if k in {"status_message", "status_expires_at", "dnd_until", "quiet", "radio_pause_until", "radio_pause_message", "focused", "watch", "place"}}
         put("mine", presences.get(user_id), own)
         activity = app.activity(db)
         opened = {r["user_id"]: r["opened_at"] for r in db.execute("SELECT * FROM app_openings")}
@@ -9563,7 +9722,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         """Background location: merges position, battery and app state into the last full presence,
         so a short background wake never erases Health or status values."""
         body=self.read_json()
-        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio","ios_version","thermal","link_quality","run"}
+        allowed={"latitude","longitude","horizontal_accuracy","altitude","speed","course","location_timestamp","battery_level","battery_state","low_power_mode","app_state","motion","network_type","network_detail","permissions","focused","app_version","audio","ios_version","thermal","link_quality","run","vertical_accuracy","building"}
         update={k:v for k,v in body.items() if k in allowed}
         try:
             latitude=float(update["latitude"]);longitude=float(update["longitude"])
@@ -9584,7 +9743,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             update["audio"]=clean_audio(update["audio"])
             if update["audio"] is None:update.pop("audio")
         if version_tuple(update.get("app_version",""))==(0,0,0):update.pop("app_version",None)
-        clean_device(update);clean_run(update)
+        clean_device(update);clean_run(update);clean_building(update)
         points=body.get("points") if isinstance(body.get("points"),list) else []
         points=[v for v in points[:400] if isinstance(v,dict)]
         now=iso_now()
@@ -9596,7 +9755,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if merged.get("location_sharing") is False and row:
                 db.execute("COMMIT");self.send_json(200,{"updated_at":now,"ignored":True});return
             if "network_type" in update:merged.pop("network_detail",None);merged.pop("link_quality",None)  # never keep "5G" or its bars after a change to Wi-Fi
-            merged.pop("run",None);merged.update(update);merged["location_sharing"]=True;merged["reported_at"]=now
+            [merged.pop(k,None) for k in ("run","building","vertical_accuracy")];merged.update(update);merged["location_sharing"]=True;merged["reported_at"]=now
             if update["app_state"]=="background":self.app.record_activity(user_id,"background","Standort im Hintergrund",db=db)
             db.execute("INSERT INTO presence(user_id,payload,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",(user_id,json.dumps(merged,ensure_ascii=False),now))
             db.execute("COMMIT")
@@ -10114,7 +10273,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             "course", "location_timestamp", "battery_level", "battery_state",
             "low_power_mode", "network_type", "network_detail", "wifi_name",
             "motion", "motion_confidence", "motion_updated_at", "steps", "sleep_minutes", "sleep_score", "health_updated_at", "health_metrics", "health_metric_dates", "sleep_summary",
-            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused", "audio", "music", "ios_version", "thermal", "link_quality",
+            "location_sharing", "status_message", "device_name", "app_version", "app_state", "permissions", "focused", "audio", "music", "ios_version", "thermal", "link_quality", "vertical_accuracy", "building",
         }
         payload = {key: value for key, value in body.items() if key in allowed}
         if "latitude" in payload or "longitude" in payload:
@@ -10136,7 +10295,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         if "status_message" in payload:
             payload["status_message"] = safe_text(payload["status_message"], 120)
         if "network_detail" in payload and payload["network_detail"] not in NETWORK_DETAILS:payload.pop("network_detail")
-        clean_device(payload)
+        clean_device(payload);clean_building(payload)
         if "permissions" in payload:payload["permissions"]=clean_permissions(payload["permissions"])
         if "focused" in payload and not isinstance(payload["focused"],bool):payload.pop("focused")
         for key,check in (("audio",clean_audio),("music",clean_music)):
@@ -10161,7 +10320,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 raise APIError(400, "invalid_health", "Ungültiger Health-Wert.")
         if payload.get("location_sharing") is False:
             payload.pop("run", None)
-            for key in ("latitude", "longitude", "horizontal_accuracy", "altitude", "speed", "course", "location_timestamp"):
+            for key in ("latitude", "longitude", "horizontal_accuracy", "altitude", "vertical_accuracy", "building", "speed", "course", "location_timestamp"):
                 payload.pop(key, None)
         if "app_state" in payload and (not isinstance(payload["app_state"],str) or payload["app_state"] not in {"foreground","background"}):
             raise APIError(400,"invalid_activity","Aktivitätsart ungültig.")
@@ -10176,7 +10335,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if payload.get("app_state")=="foreground":self.app.record_activity(user_id,"foreground",db=db)
             elif payload.get("app_state")=="background":self.app.record_activity(user_id,"background","Standort-Update",db=db)
             now = iso_now()
-            if merged.get("location_sharing") is False: db.execute("DELETE FROM watch_state WHERE user_id=? AND json_extract(payload,'$.place') IS NOT NULL", (user_id,))
+            if merged.get("location_sharing") is False: db.execute("DELETE FROM place_state WHERE user_id=?", (user_id,)); db.execute("DELETE FROM watch_state WHERE user_id=? AND json_extract(payload,'$.place') IS NOT NULL", (user_id,))
             db.execute(
                 "INSERT INTO presence(user_id,payload,updated_at) VALUES(?,?,?) "
                 "ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at",
@@ -10370,7 +10529,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         preview = f"{sender['display_name']} {phrase}" + ("\n" + content if content else "")
         if old:self.app.happenings.refresh(kind,record_id)
         else:self.app.happenings.add(user_id,kind,record_id)
-        self.app.broadcast_event(user_id, f"record_{kind}", title, preview, {"record_id": record_id, **({"notification_priority": "urgent"} if kind == "chat" and payload.get("notification_priority") == "urgent" else {})})
+        # Moving a place or its circle around is nothing anybody has to be called for. The other iPhone learns it quietly.
+        if not (old and kind == "geofence"): self.app.broadcast_event(user_id, f"record_{kind}", title, preview, {"record_id": record_id, **({"notification_priority": "urgent"} if kind == "chat" and payload.get("notification_priority") == "urgent" else {})})
         self.send_json(
             HTTPStatus.OK,
             {"id": record_id, "kind": kind, "owner_id": owner_id, "payload": record_payload_wire(kind,payload), "created_at": created_at, "updated_at": now},
@@ -10704,6 +10864,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         event_kind = safe_text(body.get("event", ""), 10, allow_empty=False)
         if event_kind not in {"enter", "exit"}:
             raise APIError(HTTPStatus.BAD_REQUEST, "invalid_geofence_event", "Ungültiges Geofence-Ereignis.")
+        # A known place has its own rules: who wants to hear about it, on which days and when.
+        if self.app.care.crossed(user_id, str(body.get("geofence_id") or ""), event_kind == "enter"): self.send_empty(); return
         name = safe_text(body.get("name", "Ort"), 80, allow_empty=False)
         sender = self.app.user_by_id(user_id) or {"display_name": "Schatzi"}
         verb = "hat den Ort betreten" if event_kind == "enter" else "hat den Ort verlassen"

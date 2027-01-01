@@ -26,11 +26,24 @@ struct UserProfile: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// What kind of place it is, for its picture.
+enum PlaceKind: String, CaseIterable, Identifiable {
+    case home, work, school, family, shop, sport, food, heart, other
+    init(_ value: String?) { self = value.flatMap(PlaceKind.init(rawValue:)) ?? .other }
+    var id: String { rawValue }
+    var title: String { switch self { case .home: "Zuhause"; case .work: "Arbeit"; case .school: "Schule"; case .family: "Familie"; case .shop: "Einkaufen"; case .sport: "Sport"; case .food: "Essen"; case .heart: "Lieblingsort"; case .other: "Ort" } }
+    var symbol: String { switch self { case .home: "house.fill"; case .work: "briefcase.fill"; case .school: "graduationcap.fill"; case .family: "figure.2.and.child.holdinghands"; case .shop: "cart.fill"; case .sport: "figure.run"; case .food: "fork.knife"; case .heart: "heart.fill"; case .other: "mappin" } }
+}
+
 struct PresencePayload: Codable, Hashable, Sendable {
     var latitude: Double?
     var longitude: Double?
     var horizontalAccuracy: Double?
     var altitude: Double?
+    /// From 13.11: how exact the height is, the floor, and the name you gave the place.
+    var verticalAccuracy: Double?
+    var building: Building?
+    var place: Spot?
     var speed: Double?
     var course: Double?
     var locationTimestamp: String?
@@ -90,6 +103,29 @@ struct PresencePayload: Codable, Hashable, Sendable {
     var watchOnly: Bool { offline != nil && watch?.only == true }
     /// What the Apple Watch reports about itself. Sent from server 13.4.0 on.
     var watch: Watch?
+    struct Spot: Codable, Hashable, Sendable {
+        var id: String?
+        var name: String
+        var kind: String?
+        var since: String?
+        var symbol: String { PlaceKind(kind).symbol }
+    }
+    /// Measured by the iPhone. `height` counts from the entrance, `level` is only there when the metres fit a storey.
+    struct Building: Codable, Hashable, Sendable {
+        var level: Int?
+        var height: Double?
+        var inside: Bool?
+        var sure: Bool?
+        var source: String?
+        static func floor(_ level: Int) -> String { level == 0 ? "Erdgeschoss" : level > 0 ? "\(level). Stock" : level == -1 ? "Untergeschoss" : "\(-level). Untergeschoss" }
+        /// "2. Stock", or careful words when it is not certain.
+        var floorWords: String? { level.map { (sure == true ? "" : "vermutlich ") + Self.floor($0) } }
+        var heightWords: String? {
+            guard source != "venue", let height, abs(height) >= 2 else { return nil }
+            return "ca. \(Int(abs(height).rounded())) m " + (height > 0 ? "über" : "unter") + " dem Eingang"
+        }
+        var words: String { floorWords ?? heightWords ?? "Im Gebäude" }
+    }
     struct Watch: Codable, Hashable, Sendable {
         var apart: Bool?; var worn: Bool?; var since: String?; var battery: Int?
         /// Where the shown place comes from, and what the one who looks has chosen: auto, watch or phone.
@@ -139,7 +175,8 @@ struct PresencePayload: Codable, Hashable, Sendable {
     var updatedAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case latitude, longitude, altitude, speed, course, steps, motion
+        case latitude, longitude, altitude, speed, course, steps, motion, building, place
+        case verticalAccuracy = "vertical_accuracy"
         case motionConfidence="motion_confidence",motionUpdatedAt="motion_updated_at"
         case horizontalAccuracy = "horizontal_accuracy"
         case locationTimestamp = "location_timestamp"
@@ -254,6 +291,7 @@ struct RecordPayload: Codable, Hashable, Sendable {
     var latitude: Double?
     var longitude: Double?
     var radius: Double?
+    var placeKind: String? = nil
     var notifyOnEnter: Bool?
     var notifyOnExit: Bool?
     var startAt: String?
@@ -294,7 +332,7 @@ struct RecordPayload: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case notificationPriority="notification_priority"
         case title, text, message, completed, caption, comments, reactions, name
-        case latitude, longitude, radius, notes, location
+        case latitude, longitude, radius, notes, location, placeKind = "place_kind"
         case dueAt = "due_at"
         case targetID = "target_id"
         case alarmEnabled = "alarm_enabled"
@@ -446,6 +484,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var watchEnabled: Bool? = nil
     /// From server 13.10.1 on: the watch can be asked for its place.
     var watchLocateEnabled: Bool? = nil
+    /// From 13.11.0: shared places with rules for days and hours.
+    var placesEnabled: Bool? = nil
     /// From 13.6.0: bus and train, corrections, the ride as a Live Activity, and how far somebody listened.
     var rideEnabled: Bool? = nil, voiceHeardEnabled: Bool? = nil
     /// From 13.7.0: place alerts, rules, birthdays and the company on the way.
@@ -468,7 +508,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
-        case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
+        case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", placesEnabled = "places_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"

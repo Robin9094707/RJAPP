@@ -13,6 +13,7 @@ struct WatchPartner: View {
                 if let watch = model.presence?.watch, watch.apart == true { Label(watch.words, systemImage: watch.symbol).font(.caption2.weight(.semibold)).foregroundStyle(watch.alone ? LovePalette.cyan : .secondary) }
                 if model.features?.callsEnabled == true { Button { WatchCall.shared.call() } label: { Label("Anrufen", systemImage: "phone.fill").font(.body.weight(.semibold)).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(.green) }
                 map
+                if model.presence?.locationSharing == true, model.presence?.onTheRoad == nil, let words = whereabouts { Text(words).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).foregroundStyle(.secondary).privacySensitive() }
                 if model.features?.careEnabled == true { WatchCareCard() }
                 source
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) { ForEach(facts) { cell($0) } }
@@ -23,6 +24,7 @@ struct WatchPartner: View {
         .containerBackground(LovePalette.blue.opacity(0.35).gradient, for: .navigation)
         .navigationTitle(model.name).navigationBarTitleDisplayMode(.inline)
     }
+    private var whereabouts: String? { let parts = [model.presence?.place?.name, model.presence?.building?.words].compactMap { $0 }; return parts.isEmpty ? nil : parts.joined(separator: " · ") }
     private var state: String {
         if model.presence?.watch?.online == true, !model.active { return "Gerade auf der Uhr online" }
         if model.presence?.watchOnly == true { return "Nur über die Uhr erreichbar" }

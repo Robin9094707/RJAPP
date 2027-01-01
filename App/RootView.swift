@@ -22,6 +22,7 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-tones") {RadioStyleView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-map") {NavigationStack{PartnerMapView()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-care") {NavigationStack{CarePage()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-places") {NavigationStack{PlacesPage()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-alert") {PlaceAlertSheet()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-companion") {CompanionSheet()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-birthday") {BirthdaySheet(theirs:false,first:true)}

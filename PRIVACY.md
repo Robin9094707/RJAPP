@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.10.1)
+# RJ Love – Datenschutz und Datenflüsse (App 13.11.0)
+
+**Neu in 13.11.0:** Wer seinen Standort teilt, teilt auch Höhe, Stockwerk und ob er in einem Gebäude ist. Berechnet wird das auf dem iPhone aus Luftdruck, GPS und gezählten Treppen; gesendet und gespeichert wird nur das letzte Ergebnis. Ohne Standortfreigabe wird nichts davon gemessen. Für gemeinsame Orte merkt sich der Server, wer seit wann dort ist, bis die Person geht oder die Freigabe endet.
 
 **Neu in 13.10.1:** Beim Ansehen geschützter Bilder misst die Face-ID-Kamera zusätzlich Entfernungen. Diese Messwerte bleiben im Arbeitsspeicher, werden sofort verworfen und nie gespeichert oder gesendet. Fragt jemand nach dem Ort, kann auch die Apple Watch antworten, nur wenn der Standort geteilt wird; gespeichert wird immer nur ihr letzter Ort.
 

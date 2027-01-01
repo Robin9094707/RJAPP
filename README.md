@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.18.0 (Build 1480), Python-Server 13.18.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.19.0 (Build 1490), Python-Server 13.19.0, Protokoll 5.**
 
+- **[13.19.0 – App-Symbole und Zuhause](RELEASE-13.19.0.md):** 18 App-Symbole zum Wechseln, kleine Seitenleiste mit Kamera und Geräten des anderen, Freigaben für jedes Gerät, schwebendes Kamerafenster.
 - **[13.18.0 – Unterwegs und in Zahlen](RELEASE-13.18.0.md):** Fahrten überstehen das Schließen der App, Bus und Bahn über Gleise und Haltestellen, Live-Modus direkt auf der Karte, ziehbare Zeitleiste mit Stau und Akku, Akku-Vergleich, Chat in Zahlen, „Seit dem ersten Tag“, Herkunft von Nickerchen und Schlaf.
 - **[13.17.1 – Nur noch echte Fahrten](RELEASE-13.17.1.md):** GPS-Sprünge starten keine Autofahrt mehr, Fahrten lassen sich von Hand beenden, speichern oder verwerfen.
 - **[13.17.0 – Schlaf für euch zwei](RELEASE-13.17.0.md):** Schlaf und Aufwachen werden von selbst erkannt, Schlafindex, Guten-Morgen-Karte, Schlafseite mit Verlauf bis zwei Jahre, auch auf der Apple Watch.

@@ -191,6 +191,15 @@ struct MessengerView: View {
         case "hold": if let row = store.rows.last(where: { $0.id == "c17" }) { actions.hold(row, CGRect(x: 148, y: 700, width: 238, height: 38)) }
         case "card": if let event = store.rows.compactMap(\.event).last(where: { $0.kind == "photo_request" }), let place = list.view?.bubble(event.id) { actions.more(event, place) }
         case "wish": model.sheet = .wish
+        case "home-strip": HomeShareCenter.shared.pretend(app)
+        case "home-panel": HomeShareCenter.shared.pretend(app); HomeShareCenter.shared.panel = true
+        case "home-float": HomeShareCenter.shared.pretend(app); if let camera = HomeShareCenter.shared.shown(HomeShareCenter.shared.theirs).first(where: \.camera) { HomeShareCenter.shared.float(camera) }
+        case "home-held": HomeShareCenter.shared.pretend(app); HomeShareCenter.shared.hideByHolding()
+        case "home-intro": HomeShareCenter.shared.pretend(app); app.showingHomeIntro = true
+        case "home-settings": HomeShareCenter.shared.pretend(app); app.open(.setting(.home))
+        case "home-page": HomeShareCenter.shared.pretend(app); app.open(.homeKit)
+        case "home-away": HomeShareCenter.shared.pretend(app, present: false); HomeKitDashboard.shared.selectedID = "theirs"; app.open(.homeKit)
+        case "icons": app.open(.setting(.icon))
         case "sleep": app.open(.sleep)
         case "sleep-profile": app.open(.action(.partner))
         case "sleep-intro": app.showingSleepIntro = true

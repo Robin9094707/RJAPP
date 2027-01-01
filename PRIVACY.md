@@ -1,4 +1,4 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.18.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.19.0)
 
 **Neu in 13.11.0:** Wer seinen Standort teilt, teilt auch Höhe, Stockwerk und ob er in einem Gebäude ist. Berechnet wird das auf dem iPhone aus Luftdruck, GPS und gezählten Treppen; gesendet und gespeichert wird nur das letzte Ergebnis. Ohne Standortfreigabe wird nichts davon gemessen. Für gemeinsame Orte merkt sich der Server, wer seit wann dort ist, bis die Person geht oder die Freigabe endet.
 
@@ -37,6 +37,8 @@
 **Neu in 13.2.0:** Übertragen werden zusätzlich die iOS-Version und die Temperaturstufe des iPhones. Ein Spitzname liegt auf eurem Server und wird nur demjenigen gezeigt, der ihn vergeben hat.
 
 **Neu in 13.1.0:** Der „Vergleich“ ist freiwillig. Vor jeder iOS-Frage wählt man in der App aus, was der andere sehen darf; ohne Auswahl wird nichts erfasst. Bildschirmzeit: nur Sekunden pro Tag, höchstens 14 Tage, nie Apps oder Webseiten (Apple erlaubt das nur in der EU ab iOS 26.4; die iOS-Freigabe ist technisch weiter gefasst, RJ Love wertet auf dem iPhone nur die Tagessummen aus). Bluetooth: Namen, Art und Signalstärke von Geräten in der Nähe, keine Hardware-Adressen; das können auch Geräte fremder Leute sein. Netzwerk: WLAN-Name und Geräte, die sich selbst per Bonjour melden. Gespeichert wird nur der letzte Stand. Ausschalten löscht ihn sofort auf dem Server. Für die Offline-Anzeige merkt sich der Server je Person den Zeitpunkt des letzten Lebenszeichens, der letzten bestätigten Mitteilung und der letzten Antwort auf eine leise Nachfrage.
+
+**Neu in 13.19.0:** HomeKit läuft nur auf den iPhones. Kamerabilder, Ton, HomeKit-Codes und Gerätenamen gehen nie an euren Server. Er speichert je Gerät einen Fingerabdruck (Prüfsumme aus Name, Raum, Hersteller und Modell), die Freigabe dafür, was jemand bei sich ausgeblendet hat und welcher gespeicherte Ort das Zuhause ist. Der andere erfährt daraus nur, ob jemand an diesem Ort ist. Die Freigaben gelten in RJ Love; die Rechte in Apples Home-App regelt Apple Home.
 
 **Neu in 13.18.0:**
 

@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.18.0"
+APP_VERSION = "13.19.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -239,7 +239,7 @@ def default_actions():
 def default_tabs():
     return [{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,"rjlove/tab/"+action)),"action":action,"title":title} for action,title in [("home","Wir"),("together","Für uns"),("experience","Erleben"),("map","Karte")]]
 
-BACKUP_KEYS = {"rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden", "rjlove.banner-in-app","rjlove.voice-skip-text","rjlove.voice-haptic","rjlove.header-overlap","rjlove.header-sky","rjlove.radio-bluetooth-limit","rjlove.radio-bluetooth-limit-on","rjlove.share-audio","rjlove.share-music","rjlove.cache-auto","rjlove.cache-limit-mb","rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger","rjlove.speech-engine","rjlove.video-stream-limit-mb","rjlove.ai.model","rjlove.ai.effort","rjlove.ai.context-days","rjlove.ai.include-farts","rjlove.ai.include-chats","rjlove.ai.include-health","rjlove.ai.personality","rjlove.ai.allow-web","rjlove.ai.diary-questions","rjlove.ai.diary-mood","rjlove.diary.capture-location","rjlove.diary.private-lock","rjlove.documents-grid","rjlove.chat-emoji","rjlove.super-learned","rjlove.status-hours","rjlove.status-recent","rjlove.timeline-span","rjlove.timeline-columns","rjlove.timeline-times","rjlove.radio-case","rjlove.radio-always-open","rjlove.radio-tone-press","rjlove.radio-tone-release","rjlove.radio-tone-incoming","rjlove.radio-tone-over"}
+BACKUP_KEYS = {"rjlove.app-icon","rjlove.home.strip","rjlove.home.side","rjlove.home.height","rjlove.start-page","rjlove.vibration","rjlove.chat-events-hidden", "rjlove.banner-in-app","rjlove.voice-skip-text","rjlove.voice-haptic","rjlove.header-overlap","rjlove.header-sky","rjlove.radio-bluetooth-limit","rjlove.radio-bluetooth-limit-on","rjlove.share-audio","rjlove.share-music","rjlove.cache-auto","rjlove.cache-limit-mb","rjlove.radio-volume","rjlove.radio-volume-auto","rjlove.radio-volume-partner","rjlove.radio-activity","rjlove.focus-sharing","tv.layout","cinema.autoJoin","rjlove.homekit.enabled","rjlove.homekit.home","rjlove.homekit.camera","rjlove.evening-auto","rjlove.instant-enabled","rjlove.sweet-autoplay","rjlove.keyboard-dismiss-after-send","rjlove.fart-locations","rjlove.live-enabled","rjlove.live-auto-resume","rjlove.live-battery","rjlove.live-thoughts","rjlove.live-status","rjlove.live-action","rjlove.nearby-auto","rjlove.nearby-background","rjlove.sleep-goal-hours","rjlove.location-sharing","rjlove.background-location","rjlove.photo-location","rjlove.health-sharing","rjlove.share-activity","rjlove.share-sleep","rjlove.share-vitals","rjlove.share-wifi-name","rjlove.status-message","rjlove.walkie-autoplay","rjlove.walkie-loud","rjlove.walkie-roger","rjlove.speech-engine","rjlove.video-stream-limit-mb","rjlove.ai.model","rjlove.ai.effort","rjlove.ai.context-days","rjlove.ai.include-farts","rjlove.ai.include-chats","rjlove.ai.include-health","rjlove.ai.personality","rjlove.ai.allow-web","rjlove.ai.diary-questions","rjlove.ai.diary-mood","rjlove.diary.capture-location","rjlove.diary.private-lock","rjlove.documents-grid","rjlove.chat-emoji","rjlove.super-learned","rjlove.status-hours","rjlove.status-recent","rjlove.timeline-span","rjlove.timeline-columns","rjlove.timeline-times","rjlove.radio-case","rjlove.radio-always-open","rjlove.radio-tone-press","rjlove.radio-tone-release","rjlove.radio-tone-incoming","rjlove.radio-tone-over"}
 
 
 def record_payload_wire(kind,payload):
@@ -673,6 +673,8 @@ class Database:
                 CREATE INDEX IF NOT EXISTS place_alerts_state ON place_alerts(state,person_id);
                 CREATE TABLE IF NOT EXISTS place_rules (place_id TEXT NOT NULL, owner_id TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(place_id,owner_id));
                 CREATE TABLE IF NOT EXISTS place_state (user_id TEXT NOT NULL, place_id TEXT NOT NULL, mark TEXT NOT NULL, inside INTEGER NOT NULL, since TEXT NOT NULL, hit_at TEXT, told_enter TEXT, told_exit TEXT, PRIMARY KEY(user_id,place_id));
+                CREATE TABLE IF NOT EXISTS home_shares (user_id TEXT PRIMARY KEY, place_id TEXT, payload TEXT NOT NULL, updated_at TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS home_hidden (user_id TEXT NOT NULL, device TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id,device)) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS care_rules (user_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS chat_effects (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS chat_effects_owner ON chat_effects(user_id, created_at);
@@ -3474,6 +3476,7 @@ class RJLoveApplication:
         self.care = CareService(self)
         self.duet = DuetService(self)
         self.notice = NoticeService(self)
+        self.homes = HomeShareService(self)
         self.effects = EffectService(self)
         self.notes = LoveNotes(self)
         self.speech = SpeechService(self)
@@ -5283,7 +5286,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "sleep_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "ride_finish_enabled": True, "battery_history_enabled": True, "chat_numbers_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "sleep_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "ride_finish_enabled": True, "battery_history_enabled": True, "chat_numbers_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "home_share_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -5541,6 +5544,109 @@ class NoticeService:
             if quiet["active"]: changed = db.execute("UPDATE chat_notices SET until=? WHERE user_id=? AND with_quiet=1", (iso(parse_iso(quiet["until"])), user_id)).rowcount
             else: changed = db.execute("DELETE FROM chat_notices WHERE user_id=? AND with_quiet=1", (user_id,)).rowcount
         if changed: self.app.chat.wake()
+
+
+class HomeShareService:
+    """What each of the two allows at home. HomeKit itself runs only on the iPhones.
+
+    The server never learns a name, a code or a picture of a device: it keeps fingerprints that both iPhones work out on their own,
+    what the owner allows for each of them, and which place is whose home. Whether somebody is there comes from `place_state`.
+    """
+    MODES, MOST = ("hidden", "view", "control"), 400
+
+    def __init__(self, app): self.app, self.lock = app, threading.RLock()
+
+    @staticmethod
+    def read(db, user_id):
+        row = db.execute("SELECT * FROM home_shares WHERE user_id=?", (user_id,)).fetchone() if user_id else None
+        return (row["place_id"], json.loads(row["payload"])) if row else (None, None)
+
+    def side(self, db, user_id, places):
+        place_id, saved = self.read(db, user_id)
+        place = places.get(place_id)
+        # An old border no longer counts once the place was moved.
+        there = bool(place and db.execute("SELECT 1 FROM place_state WHERE user_id=? AND place_id=? AND mark=? AND inside=1", (user_id, place_id, place["mark"])).fetchone())
+        return {"ready": saved is not None, "place_id": place["id"] if place else None, "place": place["name"] if place else None, "present": saved is not None and there, "devices": saved["devices"] if saved else []}
+
+    def suggest(self, db, user_id, places):
+        """The home somebody most likely means: the only one, else the only one they saved themselves."""
+        homes = [p["id"] for p in places.values() if p.get("place_kind") == "home"]
+        if len(homes) < 2: return homes[0] if homes else None
+        taken = {self.read(db, other)[0] for other in self.app.partner_ids(user_id)}
+        own = {r["id"] for r in db.execute("SELECT id FROM records WHERE kind='geofence' AND deleted_at IS NULL AND owner_id=?", (user_id,))}
+        for some in ([h for h in homes if h not in taken], [h for h in homes if h in own], [h for h in homes if h in own and h not in taken]):
+            if len(some) == 1: return some[0]
+        return None
+
+    def overview(self, db, user_id):
+        places = {p["id"]: p for p in CareService.spots(db)}
+        partner = next(iter(self.app.partner_ids(user_id)), None)
+        theirs = self.side(db, partner, places) if partner else None
+        # What the other one keeps for themselves is not even told.
+        if theirs: theirs["devices"] = [d for d in theirs["devices"] if d["mode"] != "hidden"]
+        return {"mine": self.side(db, user_id, places), "theirs": theirs, "hidden": [r["device"] for r in db.execute("SELECT device FROM home_hidden WHERE user_id=? ORDER BY device", (user_id,))],
+                "places": [{"id": p["id"], "name": p["name"], "home": p.get("place_kind") == "home"} for p in places.values()], "suggested": self.suggest(db, user_id, places)}
+
+    def answer(self, user_id):
+        with self.app.database.connect() as db: return self.overview(db, user_id)
+
+    def post(self, user_id, what, body):
+        act = {"setup": self.setup, "devices": self.devices, "mode": self.mode, "hide": self.hide, "leave": self.leave}.get(what)
+        if not act: raise APIError(404, "not_found", "Route nicht gefunden.")
+        with self.lock, self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try: act(db, user_id, body); db.execute("COMMIT")
+            except BaseException: db.execute("ROLLBACK"); raise
+        self.app.chat.wake()
+        return self.answer(user_id)
+
+    @staticmethod
+    def print_of(value):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value): raise APIError(400, "invalid_home", "Dieses Gerät ist ungültig.")
+        return value
+
+    @staticmethod
+    def keep(db, user_id, place_id, saved):
+        db.execute("INSERT INTO home_shares VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET place_id=excluded.place_id,payload=excluded.payload,updated_at=excluded.updated_at", (user_id, place_id, json.dumps(saved), iso_now()))
+
+    def setup(self, db, user_id, body):
+        place_id = body.get("place_id")
+        if place_id is not None and (not isinstance(place_id, str) or place_id not in {p["id"] for p in CareService.spots(db)}): raise APIError(404, "place_missing", "Diesen Ort gibt es nicht mehr.")
+        # Another home has other devices; nothing of the old one may stay allowed.
+        saved = self.read(db, user_id)[1]
+        if saved is None or body.get("fresh") is True: saved = {"devices": []}
+        self.keep(db, user_id, place_id, saved)
+
+    def devices(self, db, user_id, body):
+        place_id, saved = self.read(db, user_id); wanted = body.get("devices")
+        if saved is None: raise APIError(409, "home_missing", "Wähle zuerst dein Zuhause.")
+        if not isinstance(wanted, list) or len(wanted) > self.MOST: raise APIError(400, "invalid_home", "Zu viele Geräte.")
+        old, result = {d["key"]: d for d in saved["devices"]}, {}
+        for item in wanted:
+            if not isinstance(item, dict) or item.get("mode") not in self.MODES or type(item.get("secure")) is not bool: raise APIError(400, "invalid_home", "Dieses Gerät ist ungültig.")
+            key, mode = self.print_of(item.get("key")), item["mode"]
+            if item["secure"] and mode != "hidden":
+                # Locks, gates and alarms open only by hand (`mode`), never because an app sends its list.
+                before = old.get(key) or old.get(item.get("was") if isinstance(item.get("was"), str) else None)
+                if not before or not before["secure"] or self.MODES.index(before["mode"]) < self.MODES.index(mode): mode = "hidden"
+            result[key] = {"key": key, "loose": self.print_of(item.get("loose")), "kind": self.print_of(item.get("kind")), "secure": item["secure"], "mode": mode}
+        self.keep(db, user_id, place_id, {"devices": list(result.values())})
+
+    def mode(self, db, user_id, body):
+        place_id, saved = self.read(db, user_id); key, mode = self.print_of(body.get("key")), body.get("mode")
+        if mode not in self.MODES: raise APIError(400, "invalid_home", "Diese Freigabe ist ungültig.")
+        found = next((d for d in saved["devices"] if d["key"] == key), None) if saved else None
+        if not found: raise APIError(404, "device_missing", "Dieses Gerät ist noch nicht bekannt. Öffne die Seite noch einmal.")
+        found["mode"] = mode; self.keep(db, user_id, place_id, saved)
+
+    def hide(self, db, user_id, body):
+        key = self.print_of(body.get("key"))
+        if type(body.get("hidden")) is not bool: raise APIError(400, "invalid_home", "Diese Einstellung ist ungültig.")
+        if not body["hidden"]: db.execute("DELETE FROM home_hidden WHERE user_id=? AND device=?", (user_id, key)); return
+        if db.execute("SELECT count(*) FROM home_hidden WHERE user_id=?", (user_id,)).fetchone()[0] >= self.MOST: raise APIError(400, "invalid_home", "Zu viele ausgeblendete Geräte.")
+        db.execute("INSERT OR IGNORE INTO home_hidden VALUES(?,?,?)", (user_id, key, iso_now()))
+
+    def leave(self, db, user_id, body): db.execute("DELETE FROM home_shares WHERE user_id=?", (user_id,))
 
 
 class NapService:
@@ -7271,6 +7377,7 @@ class ChatService:
         put("care", app.care.overview(db, user_id))
         put("duet", app.duet.overview(db, user_id))
         put("notice", app.notice.overview(db, user_id))
+        put("homes", app.homes.overview(db, user_id))
         put("effects", app.effects.overview(db, user_id))
         put("sleep", app.sleep.overview(db, user_id))
         put("plans", app.plans.list(user_id, db))
@@ -7912,6 +8019,7 @@ class ChatService:
         if parts == ["v1", "chat", "tags"]: return self.tags(query)
         if parts == ["v1", "chat", "nap"]: return self.app.naps.answer(user_id)
         if parts == ["v1", "chat", "notice"]: return self.app.notice.answer(user_id)
+        if parts == ["v1", "chat", "homes"]: return self.app.homes.answer(user_id)
         if parts == ["v1", "chat", "effects"]: return self.app.effects.answer(user_id)
         if parts == ["v1", "chat", "stickers"]: return self.stickers(user_id)
         if len(parts) == 5 and parts[2] == "messages" and parts[4] == "poster":
@@ -7932,6 +8040,7 @@ class ChatService:
         if len(parts) == 4 and parts[2] == "effects": return self.app.effects.post(user_id, parts[3], body)
         if len(parts) == 4 and parts[2] == "nap": return self.app.naps.post(user_id, parts[3], body, (getattr(handler, "headers", None) or {}).get("X-RJ-Device"))
         if len(parts) == 4 and parts[2] == "notice": return self.app.notice.post(user_id, parts[3], body)
+        if len(parts) == 4 and parts[2] == "homes": return self.app.homes.post(user_id, parts[3], body)
         if parts == ["v1", "chat", "tags", "rename"]: return self.rename_tag(body)
         if parts == ["v1", "chat", "tags", "delete"]: return self.delete_tag(body)
         if parts[:3] == ["v1", "chat", "scheduled"]: return self.app.plans.post(handler, user_id, parts, body)

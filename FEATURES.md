@@ -1,4 +1,11 @@
-# RJ Love – aktuelle Funktionen (App 13.18.0)
+# RJ Love – aktuelle Funktionen (App 13.19.0)
+
+## Stand 13.19.0
+
+- **App-Symbol:** 18 Symbole in sechs Gruppen, hell, dunkel und getönt. Anleitung für eigenes Bild und eigenen Namen über Kurzbefehle.
+- **Seitenleiste:** Ist der andere zu Hause, öffnet ein kleiner Strich am Rand Kamera und wichtigste Geräte. Seite, Höhe und An/Aus wählt jeder für sich.
+- **Freigaben:** je Gerät unsichtbar, nur ansehen oder steuern. Schlösser, Tore und Alarmanlagen sind zuerst aus. Gesteuert wird nur, solange der Besitzer zu Hause ist.
+- **Kamera:** Livebild, zuhören, sprechen, Vollbild oder als schwebendes Fenster in der App behalten.
 
 ## Stand 13.18.0
 

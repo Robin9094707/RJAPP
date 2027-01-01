@@ -2,27 +2,30 @@ import SwiftUI
 
 /// The pages behind "Ich": each one can be opened from the list, from the search and from outside.
 enum SettingsPage: String, CaseIterable, Hashable, Identifiable {
-    case events, look, watch, chatStorage, speech, backup, ai
+    case icon, home, events, look, watch, chatStorage, speech, backup, ai
     case sharing, privacy, permissions, delivery, policy, capabilities
     case account, connection, storage, setup, news
     var id: String { rawValue }
     var title: String { switch self {
+    case .icon: "App-Symbol"; case .home: "Zuhause & Seitenleiste"
     case .events: "Ereignisse im Chat"; case .look: "Hintergrund & Farben"; case .chatStorage: "Chat-Medien aufräumen"; case .watch: "Apple Watch"
     case .speech: "Sprachnachrichten & Text"; case .backup: "Automatische Sicherung"; case .ai: "KI & ChatGPT"
     case .sharing: "Meine Freigaben"; case .privacy: "Privatsphäre & Verhalten"; case .permissions: "iOS-Berechtigungen"; case .delivery: "Push, Wecker & Hintergrund"; case .policy: "Datenschutz"; case .capabilities: "Funktionen auf diesem iPhone"
     case .account: "Mein Zugang"; case .connection: "Verbindung & Diagnose"; case .storage: "Gemeinsamer Speicher"; case .setup: "Einrichtung erneut ansehen"; case .news: "Neu in dieser Version"
     } }
     var symbol: String { switch self {
+    case .icon: "app.fill"; case .home: "house.fill"
     case .events: "rectangle.stack.fill"; case .look: "paintpalette.fill"; case .chatStorage: "sparkles"; case .watch: "applewatch"
     case .speech: "waveform.badge.mic"; case .backup: "arrow.triangle.2.circlepath"; case .ai: "wand.and.sparkles"
     case .sharing: "location.fill"; case .privacy: "hand.raised.fill"; case .permissions: "checkmark.shield.fill"; case .delivery: "bell.badge.fill"; case .policy: "lock.shield.fill"; case .capabilities: "checkmark.seal.fill"
     case .account: "person.badge.key.fill"; case .connection: "network"; case .storage: "externaldrive.fill"; case .setup: "checklist"; case .news: "gift.fill"
     } }
     var tint: Color { switch self {
-    case .look, .news, .watch: LovePalette.pink; case .events, .speech, .ai, .privacy: LovePalette.violet; case .delivery: .red; case .capabilities, .permissions: .green; case .storage: LovePalette.coral; case .setup, .chatStorage: .gray; case .policy, .account: LovePalette.blue; default: LovePalette.cyan
+    case .look, .news, .watch, .icon: LovePalette.pink; case .home: .orange; case .events, .speech, .ai, .privacy: LovePalette.violet; case .delivery: .red; case .capabilities, .permissions: .green; case .storage: LovePalette.coral; case .setup, .chatStorage: .gray; case .policy, .account: LovePalette.blue; default: LovePalette.cyan
     } }
     /// Words somebody may type while looking for it.
     var words: String { switch self {
+    case .icon: "icon symbol logo bild app name umbenennen kurzbefehl home bildschirm aussehen"; case .home: "homekit seitenleiste strich rand kamera geräte freigeben freigabe ausblenden lampe schloss apple home"
     case .events: "karten verlauf furz herz momente ausblenden abschalten"
     case .look: "design aussehen blasen farbe hintergrund foto theme himmel sonne mond sterne name vor dem profilbild kopf"; case .watch: "uhr watch handgelenk zifferblatt komplikation armbanduhr"; case .chatStorage: "speicher platz cache löschen aufräumen bilder"; case .speech: "diktieren abschrift transkript schlüssel openai sprachnachricht sprache zu text nacheinander automatisch abspielen mikrofon haptik tippen"
     case .backup: "sicherung backup wiederherstellen einstellungen"; case .ai: "chatgpt gpt künstliche intelligenz anmelden modell"; case .sharing: "standort health teilen freigabe wlan musik kopfhörer lautstärke ort"

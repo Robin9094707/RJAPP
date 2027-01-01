@@ -14,22 +14,14 @@ struct WhatsNewView: View {
 
     /// Only what is really new in this version. The older things are in the release notes.
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "ride1318", symbol: "car.fill", tint: LovePalette.blue, title: "Fahrten laufen weiter",
-                        detail: "App geschlossen? Die Fahrt macht Pause statt ewig zu laufen und geht danach als dieselbe weiter. Zwei Minuten zu Fuß beenden sie."),
-        WhatsNewFeature(id: "rail1318", symbol: "tram.fill", tint: .indigo, title: "Auto, Bus oder Bahn",
-                        detail: "RJ Love vergleicht den Weg mit Gleisen und Haltestellen. Tunnel bringen nichts mehr durcheinander."),
-        WhatsNewFeature(id: "live1318", symbol: "dot.radiowaves.left.and.right", tint: LovePalette.pink, title: "Live direkt auf der Karte",
-                        detail: "Tempo, Fortbewegung und der Verlauf der letzten Minuten stehen sofort oben."),
-        WhatsNewFeature(id: "strip1318", symbol: "hand.draw.fill", tint: LovePalette.cyan, title: "Zeitleiste zum Ziehen",
-                        detail: "Zieh durch den Tag: Orte, Fahrten, Stau und Akku. Die Karte wandert mit."),
-        WhatsNewFeature(id: "battery1318", symbol: "battery.75percent", tint: .green, title: "Unser Akku",
-                        detail: "Wessen Akku hält länger? Mit Verlauf, Verbrauch und freiwillig der maximalen Kapazität."),
-        WhatsNewFeature(id: "numbers1318", symbol: "chart.bar.fill", tint: LovePalette.violet, title: "Unser Chat in Zahlen",
-                        detail: "Häufigste Wörter, Schreibzeiten, Stoßtage und Rekorde der letzten 7 Tage. Den ganzen Verlauf wertest du auf Wunsch aus."),
-        WhatsNewFeature(id: "life1318", symbol: "infinity", tint: LovePalette.coral, title: "Seit dem ersten Tag",
-                        detail: "Euer Leben in RJ Love, Monat für Monat."),
-        WhatsNewFeature(id: "nap1318", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Wer hat’s gemerkt?",
-                        detail: "Bei Nickerchen und Schlaf siehst du, was sie gestartet und beendet hat, auch auf der Uhr.")
+        WhatsNewFeature(id: "icon1319", symbol: "app.fill", tint: LovePalette.pink, title: "Euer App-Symbol",
+                        detail: "17 neue Bilder von Glasherz bis iMessage Premium. Jeder wählt für sich, in Mein Profil unter App-Symbol."),
+        WhatsNewFeature(id: "strip1319", symbol: "sidebar.right", tint: .orange, title: "Ein kleiner Strich am Rand",
+                        detail: "Ist der andere zu Hause, öffnet er Kamera und Geräte. Langes Drücken blendet ihn aus."),
+        WhatsNewFeature(id: "camera1319", symbol: "web.camera.fill", tint: LovePalette.blue, title: "Kurz vorbeischauen",
+                        detail: "Livebild ansehen, zuhören, sprechen oder die Kamera als kleines Fenster in der App behalten."),
+        WhatsNewFeature(id: "share1319", symbol: "hand.raised.fill", tint: LovePalette.violet, title: "Jeder bestimmt selbst",
+                        detail: "Für jedes Gerät: unsichtbar, nur ansehen oder steuern. Schlösser, Tore und Alarmanlagen sind zuerst aus.")
     ]
 
     var body: some View {
@@ -55,7 +47,7 @@ struct WhatsNewView: View {
     private var hero: some View {
         VStack(spacing: 16) {
             Image("LaunchMark").shadow(color: .black.opacity(0.18), radius: 16, y: 8).accessibilityHidden(true)
-            Text("Noch mehr\nihr zwei.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
+            Text("Ganz nah,\nauch zu Hause.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
             Text("RJ Love \(RJVersion.app) bringt euch noch näher zusammen.").font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -87,7 +79,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.18.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.19.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

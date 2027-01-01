@@ -56,7 +56,7 @@ extension APIClient {
     static var recording: Bool {
         filming ||
         CallCenter.shared.usesSound || AudioStudioService.shared.hasRecording || VoiceNoteService.shared.starting || VoiceNoteService.shared.recording
-            || WalkieService.shared.recording || RadioTones.shared.recording != nil || LiveTranscriber.listening
+            || WalkieService.shared.recording || RadioTones.shared.recording != nil || LiveTranscriber.listening || HomeCameraSessions.shared.speaking
     }
     /// Lets go shortly afterwards, unless something else plays or records by then.
     static func release() {
@@ -64,7 +64,7 @@ extension APIClient {
         Task {
             try? await Task.sleep(for: .milliseconds(250))
             let voice = VoiceNoteService.shared
-            guard mine == turn, !RadioService.shared.ownsSession, !recording, !voice.playing, !ChatAudio.shared.sounding else { return }
+            guard mine == turn, !RadioService.shared.ownsSession, !recording, !voice.playing, !ChatAudio.shared.sounding, !HomeCameraSessions.shared.sounding else { return }
             await withCheckedContinuation { done in queue.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation); done.resume() } }
             if mine == turn { RadioService.shared.standBy() }
         }

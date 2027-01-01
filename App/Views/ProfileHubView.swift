@@ -44,7 +44,7 @@ struct SettingsView: View {
         }
         Section("Allgemein") {
             Toggle(isOn: $vibration) { SettingsLine(title: "Vibration", symbol: "iphone.radiowaves.left.and.right", tint: LovePalette.coral, arrow: false) }.tint(.green).accessibilityIdentifier("settings-vibration")
-            page(.backup); page(.watch)
+            page(.icon); page(.home); page(.backup); page(.watch)
         }
         Section("Chat") { page(.events); page(.look); page(.speech); page(.chatStorage); page(.ai) }
         Section("Freigaben & Mitteilungen") { page(.sharing); page(.privacy); page(.permissions); page(.delivery); action(.live) }
@@ -79,6 +79,8 @@ struct SettingsPageView: View {
     var body: some View { content }
     private var content: AnyView {
         switch page {
+        case .icon: AnyView(AppIconPage())
+        case .home: AnyView(HomeSettingsPage())
         case .events: AnyView(ChatEventSettings())
         case .look: AnyView(ChatLookView().chatReturn())
         case .watch: AnyView(WatchSettingsView())

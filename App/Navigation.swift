@@ -202,6 +202,7 @@ struct MainView: View {
         .animation(LoveMotion.gentle, value: miniPlayer)
         .tint(LovePalette.pink)
         .onChange(of: cinema.mediaID) { _, _ in cinema.miniPlayerHidden = false }
+        .overlay { HomeLayer() }
         .overlay { SurpriseOverlay() }
         .overlay { CelebrationOverlay() }
         .overlay { DuetOverlay() }
@@ -243,6 +244,7 @@ private struct MainSheets: ViewModifier {
             .sheet(isPresented: $state.showingEvening, onDismiss: { appState.didCloseEvening() }) { NavigationStack { SharedJournalView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { state.showingEvening = false } } } } }
             .sheet(isPresented: $state.showingHealthUpgrade, onDismiss: { appState.health.deferExpandedAccess(); appState.offerForegroundMoments() }) { HealthPermissionsUpgradeView() }
             .sheet(isPresented: $state.showingSleepIntro, onDismiss: { appState.offerForegroundMoments() }) { SleepIntroSheet() }
+            .sheet(isPresented: $state.showingHomeIntro, onDismiss: { appState.offerForegroundMoments() }) { HomeIntroSheet() }
             .sheet(isPresented: $state.showingDiagnosis) { NavigationStack { PhoneDiagnosisView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { state.showingDiagnosis = false } } } } }
             .sheet(isPresented: $state.showingPermissionReminder, onDismiss: { appState.offerForegroundMoments() }) { PermissionReminderView() }
             .sheet(isPresented: $state.showingInvite, onDismiss: { appState.offerForegroundMoments() }) { SurroundingsInvite() }

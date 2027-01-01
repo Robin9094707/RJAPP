@@ -523,14 +523,14 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     /// From 13.9.0: which song the other one is playing, and the collection of stickers.
     var hearingEnabled: Bool? = nil, stickersEnabled: Bool? = nil
     /// From 13.10.0: voice calls, protected pictures, and dictating shown as such.
-    var callsEnabled: Bool? = nil, guardedEnabled: Bool? = nil, dictatingEnabled: Bool? = nil, formatsEnabled: Bool? = nil, napEnabled: Bool? = nil, sleepEnabled: Bool? = nil
+    var callsEnabled: Bool? = nil, guardedEnabled: Bool? = nil, dictatingEnabled: Bool? = nil, formatsEnabled: Bool? = nil, napEnabled: Bool? = nil, sleepEnabled: Bool? = nil, homeShareEnabled: Bool? = nil
     /// From 13.13.0: notes that open over the chat, topics that can be renamed and deleted, the album page by page.
     var noticeEnabled: Bool? = nil, topicsEditable: Bool? = nil, loveNotesPaged: Bool? = nil, effectsEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", formatsEnabled = "formats_enabled", napEnabled = "nap_enabled", sleepEnabled = "sleep_enabled", nicknameEnabled = "nickname_enabled"
+        case superReactionsEnabled = "super_reactions_enabled", messageColorEnabled = "message_color_enabled", formatsEnabled = "formats_enabled", napEnabled = "nap_enabled", sleepEnabled = "sleep_enabled", homeShareEnabled = "home_share_enabled", nicknameEnabled = "nickname_enabled"
         case liveEnabled = "live_enabled", silentEnabled = "silent_enabled", scheduledEnabled = "scheduled_enabled", surprisesEnabled = "surprises_enabled"
         case fartStatusEnabled = "fart_status_enabled", storageEnabled = "storage_enabled", localTranscriptEnabled = "local_transcript_enabled"
         case quietEnabled = "quiet_enabled", surroundingsEnabled = "surroundings_enabled"

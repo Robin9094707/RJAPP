@@ -66,7 +66,7 @@
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>RJ Love liest Health-Daten nur und schreibt oder ändert dort nichts.</string>
 	<key>NSHomeKitUsageDescription</key>
-	<string>Auf deinen Wunsch zeigt RJ Love Kameras aus deinem oder einem mit dir geteilten Apple-Home-Zuhause. Es werden keine Kameraaufnahmen auf den RJ-Server geladen.</string>
+	<string>Auf deinen Wunsch zeigt und steuert RJ Love Kameras und Geräte aus deinem oder einem mit dir geteilten Apple-Home-Zuhause. Es werden keine Kameraaufnahmen auf den RJ-Server geladen.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Wenn du es im Vergleich einschaltest, sieht dein Lieblingsmensch, welche Bluetooth-Geräte gerade in deiner Nähe sind. Freiwillig und jederzeit abschaltbar.</string>
 	<key>NSBonjourServices</key>

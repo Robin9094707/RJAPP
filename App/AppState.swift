@@ -69,6 +69,8 @@ final class AppState {
     var showingHealthUpgrade = false
     /// What is new about sleep, shown once on every device.
     var showingSleepIntro = false
+    /// Asked once about the two homes of Apple Home.
+    var showingHomeIntro = false
     var showingDiagnosis = false
     var push: ExternalPushStatus?
     var showingPermissionReminder = false
@@ -317,6 +319,7 @@ final class AppState {
         SettingsBackup.shared.reset()
         await CinemaCoordinator.shared.leave()
         CinemaCoordinator.shared.reset()
+        HomeShareCenter.shared.reset()
         EveningPlaylistService.shared.stop()
         await RadioService.shared.reset()
         WalkieService.shared.reset()
@@ -373,6 +376,7 @@ final class AppState {
         if let value = live.storage { keep(\.storageByUser, value) }
         if let value = live.care { CareCenter.shared.adopt(value) }
         if let value = live.sleep { SleepCenter.shared.app = self; SleepCenter.shared.adopt(value) }
+        if let value = live.homes { HomeShareCenter.shared.app = self; HomeShareCenter.shared.adopt(value) }
         if let value = live.duet { DuetCenter.shared.adopt(value) }
         if let value = live.effects { EffectCenter.shared.app = self; EffectCenter.shared.adopt(value) }
         if let value = live.notice { NoticeCenter.shared.app = self; NoticeCenter.shared.adopt(value) }
@@ -772,7 +776,7 @@ final class AppState {
     /// Nothing else lies over the chat and nobody wants to be left alone.
     private var nothingAbove: Bool {
         notificationDestination == nil && pendingNotificationRoute == nil && UIApplication.shared.applicationState == .active && !showingChangelog && !showingSearch && !showingWake
-            && !showingStatus && !showingHealthUpgrade && !showingSleepIntro && !showingDiagnosis && !showingPermissionReminder && !showingUpdate && !showingInvite && !showingEvening
+            && !showingStatus && !showingHealthUpgrade && !showingSleepIntro && !showingHomeIntro && !showingDiagnosis && !showingPermissionReminder && !showingUpdate && !showingInvite && !showingEvening
             && myStatus?.isQuiet != true && !setupJourney.presented && !showingFartRecorder && pendingSweet == nil && pendingPhotoRequest == nil
     }
     private var openPhotoWish: SharedRecord? {
@@ -815,6 +819,7 @@ final class AppState {
         if defaults.string(forKey:"rjlove.changelog-seen") != RJVersion.app {showingChangelog=true;return}
         if updateDue {showingUpdate=true;return}
         if SleepCenter.shared.introDue {showingSleepIntro=true;return}
+        if HomeShareCenter.shared.introDue {showingHomeIntro=true;return}
         // Asked once, and only when the server can keep the answer. iOS itself asks only after a yes here.
         if features?.surroundingsEnabled == true, !SurroundingsService.asked, partner != nil {showingInvite=true;return}
         CelebrationStage.shared.look()
@@ -1071,7 +1076,7 @@ final class AppState {
             return
         }
         
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingSleepIntro=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingInvite=false; showingSearch=false
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingSleepIntro=false; showingHomeIntro=false; showingDiagnosis=false; showingPermissionReminder=false; showingUpdate=false; showingInvite=false; showingSearch=false
         notificationDestination=nil; pendingSweet=nil; pendingPhotoRequest=nil
         alert=nil
         // Wait for actual sheet dismissal instead of presenting two sheets in one frame.
@@ -1222,7 +1227,7 @@ final class AppState {
             return
         }
         
-        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingSleepIntro=false; showingDiagnosis=false; showingPermissionReminder=false
+        showingStatus=false; showingEvening=false; showingChangelog=false; showingHealthUpgrade=false; showingSleepIntro=false; showingHomeIntro=false; showingDiagnosis=false; showingPermissionReminder=false
         pendingSweet=nil; pendingPhotoRequest=nil
         showingSearch=false; showingUpdate=false; showingInvite=false; showingRadio=false
         // Whole pages open in the stack, a single post lies above it.

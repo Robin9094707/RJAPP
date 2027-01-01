@@ -116,6 +116,12 @@ for item in json.loads((icons / "Contents.json").read_text())["images"]:
         fail("incorrect app icon dimensions " + path.name)
 if {tuple(a["value"] for a in item.get("appearances", [])) for item in json.loads((icons / "Contents.json").read_text())["images"]} != {(), ("dark",), ("tinted",)}:
     fail("app icon needs a normal, a dark and a tinted version")
+# Every picture of the page "App-Symbol" has to be drawn, previewed and named in the project.
+named = set(project.split("ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES:")[1].split('"')[1].split())
+offered = {"Icon-" + part.split('"')[0] for part in (ROOT / "App/Views/AppIconPage.swift").read_text().split('.init(id: "')[1:]}
+assets = icons.parent
+if named != offered or named != {p.stem for p in assets.glob("Icon-*.appiconset")} or any(not (assets / f"IconPreview-{name[5:]}.imageset").is_dir() for name in named):
+    fail("alternate app icons differ between page, assets and project.yml")
 if "buildPhase: resources" not in project:
     fail("App resources must be an explicit source with resource build phase")
 with (ROOT / "App/Info.plist").open("rb") as handle:

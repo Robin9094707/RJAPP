@@ -12,8 +12,8 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.1"
     TARGETED_DEVICE_FAMILY: "1,2"
-    MARKETING_VERSION: "13.18.0"
-    CURRENT_PROJECT_VERSION: "1480"
+    MARKETING_VERSION: "13.19.0"
+    CURRENT_PROJECT_VERSION: "1490"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -50,6 +50,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/RJLove.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: App/ObjC/RJLove-Bridging-Header.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Icon-Heart Icon-Pair Icon-Letter Icon-Premium Icon-Talk Icon-GlassHeart Icon-GlassRings Icon-SoapBubble Icon-Neon Icon-RoseGold Icon-Constellation Icon-Spring Icon-Summer Icon-Autumn Icon-Winter Icon-Cloud Icon-Pixel"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     dependencies:
       - package: YouTubeKit

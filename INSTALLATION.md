@@ -1,6 +1,6 @@
 # RJ Love installieren und aktualisieren
 
-**Aktuell:** App **13.18.0 (Build 1480)** mit Python-Server **13.18.0** und Protokoll **5**. Das Serverupdate bringt pausierende Fahrten, die Schienenkarte, Akkuverlauf und Chat-Zahlen. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.18.0.md](RELEASE-13.18.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
+**Aktuell:** App **13.19.0 (Build 1490)** mit Python-Server **13.19.0** und Protokoll **5**. Das Serverupdate bringt die Freigaben für das gemeinsame Zuhause. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.19.0.md](RELEASE-13.19.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
 
 ## Bestehende Installation aktualisieren
 

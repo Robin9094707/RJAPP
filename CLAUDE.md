@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `DriveProofSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`, `ChatSpansSmoke`, `NapSenseSmoke`, `SleepScoreSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `DriveProofSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`, `ChatSpansSmoke`, `NapSenseSmoke`, `SleepScoreSmoke`, `HomeRulesSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -120,3 +120,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Wer ein Nickerchen begann oder beendete (`hand`, `wrist`, `watch`, `phone`, `app`, `health`, `time`), steht in `nap_log`. Neue Wege, es zu beenden, geben `by` an.
 - `DayStrip`: Gezeichnet wird der Tag einmal (`StripDrawing`, `Equatable`), beim Ziehen wird nur nachgeschlagen.
 - GitHub baut mit Xcode 26, dessen Compiler gibt bei langen Ausdrücken auf („unable to type-check“), auch wenn es auf dem Mac klappt. Lange Ketten in Schritte mit Typen teilen.
+- Zuhause: `App/Home/` und `App/HomeKitDashboard.swift`, Server `HomeShareService` (Live-Teil `homes`). HomeKit gibt jedem iPhone andere Gerätenummern; verglichen wird nur der Fingerabdruck `HomePrint` (Test `HomeRulesSmoke`). Im Zweifel gilt immer weniger. Bilder, Ton, Codes und Gerätenamen gehen nie an den Server.
+- Was vom Zuhause des anderen gezeigt oder geschaltet wird, entscheidet nur `HomeShareCenter` (`sees`, `may`, `shown`), auch für Kamera, Szenen und AirPlay. Nie direkt `HMAccessory` aus `homes` nehmen.
+- Schlösser, Tore und Alarmanlagen öffnet im Server nur `mode`, nie die Geräteliste (`devices`). Eine leere Geräteliste nie senden, Apple Home lädt dann noch.
+- HomeKit-Kameras geben keine Einzelbilder heraus, deshalb kein System-Bild-in-Bild, sondern `HomeFloat` in der App. Ansehen mit `--preview --chat-show=home-panel` (auch `home-strip`, `home-float`, `home-settings`, `home-page`, `home-intro`, `icons`).
+- App-Symbole zeichnet `Scripts/draw_app_icons.swift`. Neue an drei Stellen eintragen: dort, in `AppIcon.groups` und in `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` (`project.yml`).

@@ -40,10 +40,13 @@ extension APIClient {
     private static let newestKeys=["rjlove.voice-haptic","rjlove.header-overlap","rjlove.header-sky"]
     /// And from 13.3.0 on.
     private static let latestKeys=[SpeechEngine.key,VideoStreaming.key,"rjlove.ai.model","rjlove.ai.effort","rjlove.ai.context-days","rjlove.ai.include-farts","rjlove.ai.include-chats","rjlove.ai.include-health","rjlove.ai.personality","rjlove.ai.allow-web","rjlove.ai.diary-questions","rjlove.ai.diary-mood","rjlove.diary.capture-location","rjlove.diary.private-lock","rjlove.documents-grid","rjlove.chat-emoji","rjlove.super-learned","rjlove.status-hours","rjlove.status-recent","rjlove.timeline-span","rjlove.timeline-columns","rjlove.timeline-times","rjlove.radio-case","rjlove.radio-always-open","rjlove.radio-tone-press","rjlove.radio-tone-release","rjlove.radio-tone-incoming","rjlove.radio-tone-over"]
+    /// And from 13.19.0 on.
+    private static let homeKeys=["rjlove.app-icon",HomeShareCenter.stripKey,HomeShareCenter.sideKey,HomeShareCenter.heightKey]
+    private var homely=false
     private var latest=false
     private var modern=false
     private var newest=false
-    private var allKeys:[String] {Self.keys+["tv.layout","cinema.autoJoin"]+(modern ? Self.newKeys:[])+(newest ? Self.newestKeys:[])+(latest ? Self.latestKeys:[])}
+    private var allKeys:[String] {Self.keys+["tv.layout","cinema.autoJoin"]+(modern ? Self.newKeys:[])+(newest ? Self.newestKeys:[])+(latest ? Self.latestKeys:[])+(homely ? Self.homeKeys:[])}
     private func capture()->[String:String] {
         var result:[String:String]=[:]
         for key in allKeys {
@@ -64,12 +67,13 @@ extension APIClient {
             scope=account;ready=false;baseline=[:];generation=UUID()
             if let owner=UserDefaults.standard.string(forKey:"rjlove.settings.owner"),owner != account {
                 let saved=UserDefaults.standard.data(forKey:"rjlove.settings.local."+account).flatMap {try? JSONDecoder().decode(AppSettingsEnvelope.self,from:$0)}
-                modern=true;newest=true;latest=true;restore(saved?.values ?? [:],app:app);newest=app.features?.avatarEnabled == true;latest=app.features?.localTranscriptEnabled == true;modern=app.features?.searchEnabled == true
+                modern=true;newest=true;latest=true;homely=true;restore(saved?.values ?? [:],app:app);homely=app.features?.homeShareEnabled == true;newest=app.features?.avatarEnabled == true;latest=app.features?.localTranscriptEnabled == true;modern=app.features?.searchEnabled == true
             }
             UserDefaults.standard.set(account,forKey:"rjlove.settings.owner")
             if let data=UserDefaults.standard.data(forKey:"rjlove.settings.baseline."+scope),let saved=try? JSONDecoder().decode(AppSettingsEnvelope.self,from:data) {baseline=saved.values;ready=true;lastSaved=saved.updatedAt}
         }
         modern=app.features?.searchEnabled == true;newest=app.features?.avatarEnabled == true;latest=app.features?.localTranscriptEnabled == true
+        homely=app.features?.homeShareEnabled == true
         let operation=generation
         let local=capture()
         if let data=try? JSONEncoder().encode(AppSettingsEnvelope(values:local,revision:0,updatedAt:nil)) {UserDefaults.standard.set(data,forKey:"rjlove.settings.local."+scope)}
@@ -129,6 +133,7 @@ extension APIClient {
         live.showStatus=defaults.object(forKey:"rjlove.live-status") as? Bool ?? true
         live.showQuickAction=defaults.object(forKey:"rjlove.live-action") as? Bool ?? true
         HomeKitDashboard.shared.restorePreferences()
+        if homely {HomeShareCenter.shared.reloadPreferences();AppIcon.restore()}
         ChatStore.shared.reloadPreferences()
         AICompanion.shared.reloadPreferences()
         let open=defaults.bool(forKey:"rjlove.radio-always-open");if RadioService.shared.alwaysOpen != open {RadioService.shared.alwaysOpen=open}
@@ -148,6 +153,7 @@ struct SettingsBackupView:View {
                 if let error=backup.error {Text(error).font(.caption).foregroundStyle(.orange)}
             }
             Section("In deiner Sicherung") {
+                Label("App-Symbol & Seitenleiste",systemImage:"app.badge.checkmark")
                 Label("Startseite, Karten & Schnellzugriffe",systemImage:"square.grid.2x2")
                 Label("Persönliche Navigation",systemImage:"rectangle.bottomthird.inset.filled")
                 Label("AirPlay, TV-Widgets & Kameraauswahl",systemImage:"airplay.video")

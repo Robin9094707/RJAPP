@@ -13,6 +13,12 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "hush", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Ruhezeit im Blick",
+                        detail: "Hat dein Schatz Ruhe, steht das direkt im Textfeld. Vor dem Senden fragt die App kurz nach, danach schreibst du fünf Minuten einfach weiter. „Dringend“ kommt mit Ton durch."),
+        WhatsNewFeature(id: "watch-place", symbol: "location.fill", tint: LovePalette.cyan, title: "Standort denkt mit",
+                        detail: "Ist das iPhone leer oder liegt es zu Hause, zählt die Apple Watch. Sind beide wieder zusammen, zählt das iPhone. Die Uhr kannst du auf der Karte auch direkt fragen."),
+        WhatsNewFeature(id: "depth", symbol: "faceid", tint: LovePalette.blue, title: "Geschützte Bilder, noch sicherer",
+                        detail: "Die Face-ID-Kamera prüft, ob wirklich ein Gesicht nah davor ist. Fotos, Bildschirme und Handys zählen nicht."),
         WhatsNewFeature(id: "calls", symbol: "phone.fill", tint: .green, title: "Ruf doch mal an",
                         detail: "Richtige Sprachanrufe, auch wenn das iPhone gesperrt ist. Der Hörer steht oben im Chat, und während ihr sprecht, könnt ihr euch Herzen und mehr schicken."),
         WhatsNewFeature(id: "guarded", symbol: "lock.shield.fill", tint: LovePalette.violet, title: "Geschützte Fotos und Videos",
@@ -202,7 +208,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.10.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.10.1").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

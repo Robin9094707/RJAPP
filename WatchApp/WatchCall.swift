@@ -1,12 +1,12 @@
 import AVFoundation
-import CallKit
-import PushKit
 import SwiftUI
+import UserNotifications
 import WatchKit
 
-/// Voice calls on the wrist, also without the iPhone. watchOS shows them like any other call, the voice takes the same way as on the iPhone.
+/// Voice calls on the wrist, also without the iPhone. The voice takes the same way as on the iPhone.
 /// The iPhone always rings first. The watch only rings on its own when the iPhone is not there or does not answer.
-@MainActor @Observable final class WatchCall: NSObject {
+/// It rings with ordinary notifications and this screen, on purpose without CallKit: on a real watch that took the whole clock down with it.
+@MainActor @Observable final class WatchCall {
     static let shared = WatchCall()
     enum Phase: Equatable { case idle, starting, ringing, incoming, joining, active, over(String) }
     private(set) var phase = Phase.idle
@@ -28,37 +28,15 @@ import WatchKit
     @ObservationIgnored private var version = -1
     @ObservationIgnored private var effects = 0
     @ObservationIgnored private var closed: [String] = []
-    @ObservationIgnored private var token: String?
     @ObservationIgnored private var told: String?
-    @ObservationIgnored private var registry: PKPushRegistry?
-    @ObservationIgnored private let controller = CXCallController()
-    #if targetEnvironment(simulator)
-    static let system = false
-    #else
-    static let system = true
-    #endif
-    @ObservationIgnored private lazy var provider: CXProvider = {
-        let setup = CXProviderConfiguration(); setup.supportsVideo = false; setup.maximumCallGroups = 1; setup.maximumCallsPerCallGroup = 1; setup.supportedHandleTypes = [.generic]
-        let value = CXProvider(configuration: setup); value.setDelegate(self, queue: .main); return value
-    }()
+    @ObservationIgnored private var bell: Task<Void, Never>?
     private var name: String { WatchModel.shared.name }
 
-    /// Right at the start, also when watchOS only wakes the app because it rings.
-    func begin() {
-        guard Self.system, registry == nil else { return }
-        _ = provider
-        let registry = PKPushRegistry(queue: .main); registry.delegate = self; registry.desiredPushTypes = [.voIP]; self.registry = registry
-        if let saved = registry.pushToken(for: .voIP) { token = saved.map { String(format: "%02x", $0) }.joined() }
-    }
+    /// Tells the server that calls reach this watch. Servers before 13.10.1 would wake it the old way: the empty token makes them stop.
     func attach() {
-        guard WatchModel.shared.features?.callsEnabled == true, let token, let account = WatchModel.shared.account, let api = WatchAPI(account), told != account.token + token else { return }
-        #if DEBUG
-        let place = "sandbox"
-        #else
-        let place = "production"
-        #endif
-        let state = account.token + token; told = state
-        Task { do { try await api.post("/v1/call/token", ["token": token, "environment": place]) } catch { told = nil } }
+        guard WatchModel.shared.features?.callsEnabled == true, let account = WatchModel.shared.account, let api = WatchAPI(account), told != account.token else { return }
+        told = account.token
+        Task { do { try await api.post("/v1/call/token", ["token": String(repeating: "0", count: 64), "environment": "production"]) } catch { told = nil } }
     }
     @discardableResult private func ask(_ what: String, _ body: [String: Any]) async throws -> CallWire {
         guard let api = WatchAPI() else { throw ChatSendError.signedOut }
@@ -78,85 +56,91 @@ import WatchKit
                 let wire = try await ask("start", ["id": call, "force": force])
                 guard id == call else { _ = try? await ask("end", ["id": call]); return }
                 follow(wire)
-                guard Self.system else { take(); return }
-                do { try await controller.request(CXTransaction(action: CXStartCallAction(call: UUID(uuidString: call)!, handle: CXHandle(type: .generic, value: name)))) }
-                catch { _ = try? await ask("end", ["id": call]); fail(call, "Die Uhr lässt gerade keinen Anruf zu. Läuft schon ein anderer?") }
+                take()
             } catch let ChatSendError.refused(status, words) {
                 guard id == call else { return }
                 if status == 409, words.hasPrefix("Gerade ist Ruhezeit") { clear(); quiet = words } else { fail(call, words) }
             } catch { if id == call { fail(call, "Keine Verbindung zu eurem Server.") } }
         }
     }
-    private func fail(_ call: String, _ words: String) { if Self.system, let uuid = UUID(uuidString: call) { provider.reportCall(with: uuid, endedAt: .now, reason: .failed) }; finish("failed"); clear(); WatchModel.shared.notice = words }
+    private func fail(_ call: String, _ words: String) { finish("failed"); clear(); WatchModel.shared.notice = words }
 
-    /// Every wake-up has to become a call for watchOS at once, even when it is long over.
-    private func ring(_ call: String, _ from: String?, done: (() -> Void)? = nil) {
-        guard let uuid = UUID(uuidString: call) else { done?(); return }
-        let known = id == call, over = closed.contains(call), other = busy && !known
-        if !known, !over, !other { reset(); id = call; mine = false; phase = .incoming }
-        if Self.system {
-            let update = CXCallUpdate(); update.remoteHandle = CXHandle(type: .generic, value: from ?? name); update.localizedCallerName = from ?? name; plain(update)
-            provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
-                done?()
-                Task { @MainActor in
-                    guard let self else { return }
-                    if over || other { self.provider.reportCall(with: uuid, endedAt: .now, reason: other ? .unanswered : .remoteEnded); return }
-                    if let error = error as? CXErrorCodeIncomingCallError, error.code != .callUUIDAlreadyExists, self.phase == .incoming, self.id == call { self.finish("missed"); self.clear() }
-                }
-            }
-        } else { done?(); WKInterfaceDevice.current().play(.notification) }
-        if !known, !over, !other { follow(nil) }
+    private func ring(_ call: String) {
+        guard !busy, !closed.contains(call) else { return }
+        reset(); id = call; mine = false; phase = .incoming; follow(nil)
+        bell?.cancel(); bell = Task { [weak self] in
+            while !Task.isCancelled, let self, self.phase == .incoming, self.id == call { WKInterfaceDevice.current().play(.notification); try? await Task.sleep(for: .seconds(2)) }
+        }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--lab-answer") { Task { try? await Task.sleep(for: .seconds(2)); answer() } }
         #endif
     }
-    private func plain(_ update: CXCallUpdate) { update.supportsHolding = false; update.supportsGrouping = false; update.supportsUngrouping = false; update.supportsDTMF = false; update.hasVideo = false }
-    /// RJ Love is open on the watch while it rings. With the iPhone beside it, that one rings and watchOS shows it here anyway.
+    /// RJ Love is open on the watch while it rings. With the iPhone beside it, that one rings first.
     func hint(_ hint: CallHint?) {
         guard let hint, hint.state == "ringing", hint.callerID != WatchModel.shared.account?.userID, !busy, !closed.contains(hint.id), waiting != hint.id else { return }
         waiting = hint.id
         Task {
-            if Self.system { try? await Task.sleep(for: .seconds(WatchNet.shared.near ? 8 : 2)) }
-            guard waiting == hint.id, WatchModel.shared.ringing == hint.id, !busy, !closed.contains(hint.id) else { return }
-            ring(hint.id, name)
+            if WatchNet.shared.near { try? await Task.sleep(for: .seconds(6)) }
+            defer { if waiting == hint.id { waiting = nil } }
+            guard waiting == hint.id, WatchModel.shared.ringing == hint.id else { return }
+            ring(hint.id)
         }
     }
     @ObservationIgnored private var waiting: String?
+    /// The ringing notification: tapped, answered there, or it came while RJ Love is open.
+    func open(_ text: String, answering: Bool = false) {
+        guard let call = UUID(uuidString: text)?.uuidString else { return }
+        Self.tidy()
+        if closed.contains(call) { WatchModel.shared.notice = "Der Anruf ist schon vorbei."; return }
+        ring(call); if answering, id == call { answer() }
+    }
+    /// Declined on the notification, without opening anything.
+    func decline(_ text: String) async {
+        guard let call = UUID(uuidString: text)?.uuidString else { return }
+        Self.tidy(); if id == call, busy { leave(); return }
+        closed = (closed + [call]).suffix(20)
+        for _ in 0..<3 { do { try await ask("end", ["id": call]); return } catch ChatSendError.refused { return } catch { try? await Task.sleep(for: .seconds(1)) } }
+    }
+    /// A notification about a call that no longer rings only confuses.
+    static func tidy() {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { all in
+            let old = all.filter { $0.request.content.categoryIdentifier == "RJ_CALL" }.map(\.request.identifier)
+            if !old.isEmpty { center.removeDeliveredNotifications(withIdentifiers: old) }
+        }
+    }
     func answer() {
-        guard phase == .incoming, let id, let uuid = UUID(uuidString: id) else { return }
-        guard Self.system else { join(); take(); return }
-        controller.request(CXTransaction(action: CXAnswerCallAction(call: uuid))) { _ in }
+        guard phase == .incoming, let call = id else { return }
+        phase = .joining
+        Task {
+            // Never asked before: now is the moment, otherwise nobody would hear this side.
+            let allowed = await AVAudioApplication.requestRecordPermission()
+            guard id == call, phase == .joining else { return }
+            if !allowed { WatchModel.shared.notice = "RJ Love darf das Mikrofon der Uhr nicht benutzen, du bist deshalb nicht zu hören." }
+            join(); take()
+        }
     }
     private func join() {
         guard let call = id else { return }
-        phase = .joining; prepareSound()
         Task {
             for attempt in 0..<4 {
                 do { let wire = try await ask("answer", ["id": call]); if id == call { adopt(wire) }; return }
-                catch let ChatSendError.refused(status, _) where [404, 409, 410].contains(status) { if id == call { end(status == 409 ? .answeredElsewhere : .remoteEnded, status == 409 ? "elsewhere" : "cancelled") }; return }
+                catch let ChatSendError.refused(status, _) where [404, 409, 410].contains(status) { if id == call { end(status == 409 ? "elsewhere" : "cancelled") }; return }
                 catch { if id != call { return }; try? await Task.sleep(for: .milliseconds(400 * (attempt + 1))) }
             }
-            if id == call { _ = try? await ask("end", ["id": call]); end(.failed, "lost") }
+            if id == call { _ = try? await ask("end", ["id": call]); end("lost") }
         }
     }
 
     // MARK: During the call
 
-    func hangUp() {
-        guard busy, let id, let uuid = UUID(uuidString: id) else { return }
-        guard Self.system, phase != .starting else { leave(); return }
-        controller.request(CXTransaction(action: CXEndCallAction(call: uuid))) { error in if error != nil { Task { @MainActor in self.leave() } } }
-    }
+    func hangUp() { if busy { leave() } }
     private func leave() {
         guard let call = id else { return }
         finish(phase == .active ? "ended" : mine ? "cancelled" : "declined")
         Task { for _ in 0..<3 { do { try await ask("end", ["id": call]); break } catch ChatSendError.refused { break } catch { try? await Task.sleep(for: .seconds(1)) } } }
     }
-    func toggleMute() {
-        guard busy, let id, let uuid = UUID(uuidString: id) else { return }
-        guard Self.system else { mute(!muted); return }
-        controller.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: !muted))) { _ in }
-    }
+    func toggleMute() { if busy { mute(!muted) } }
     private func mute(_ value: Bool) { muted = value; audio.muted = value; guard let id else { return }; Task { _ = try? await ask("signal", ["id": id, "muted": value]) } }
     func send(_ effect: CallEffect) {
         guard phase == .active, let id else { return }
@@ -180,8 +164,8 @@ import WatchKit
                     let wire = try await api.get("/v1/call/state", ["id": call, "version": String(self.version), "effect": String(self.effects), "wait": "8"], as: CallWire.self); failures = 0
                     guard !Task.isCancelled, self.id == call else { return }
                     self.adopt(wire)
-                } catch ChatSendError.refused(let status, _) where status == 404 || status == 410 { if self.id == call { self.end(.remoteEnded, self.phase == .active ? "lost" : "cancelled") }; return }
-                catch { failures += 1; if failures > 14 { if self.id == call { self.end(.failed, "lost") }; return }; try? await Task.sleep(for: .seconds(failures > 3 ? 2 : 0.6)) }
+                } catch ChatSendError.refused(let status, _) where status == 404 || status == 410 { if self.id == call { self.end(self.phase == .active ? "lost" : "cancelled") }; return }
+                catch { failures += 1; if failures > 14 { if self.id == call { self.end("lost") }; return }; try? await Task.sleep(for: .seconds(failures > 3 ? 2 : 0.6)) }
             }
         }
     }
@@ -192,37 +176,47 @@ import WatchKit
         switch wire.state {
         case "ringing": if mine { if phase == .starting { phase = .ringing }; audio.play(.ringback) }
         case "active":
-            if !mine, let device = wire.device, device != "watch" { end(.answeredElsewhere, "elsewhere"); return }
+            if !mine, let device = wire.device, device != "watch" { end("elsewhere"); return }
             guard phase != .active, let key = wire.key, let account = ChatAccess.load(), let url = URL(string: (account.base.hasSuffix("/") ? String(account.base.dropLast()) : account.base) + "/v1/call/audio") else { return }
             audio.play(.none); begun = Date.now.addingTimeInterval(-wire.seconds); phase = .active; WKInterfaceDevice.current().play(.start)
-            if Self.system, mine, let uuid = UUID(uuidString: wire.id) { provider.reportOutgoingCall(with: uuid, connectedAt: .now) }
             var base = URLRequest(url: url); base.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, forHTTPHeaderField: "X-RJ-App-Version"); base.setValue("5", forHTTPHeaderField: "X-RJ-Protocol"); base.setValue("watch", forHTTPHeaderField: "X-RJ-Device")
             line?.close(); line = CallLine(audio: audio, base: base, call: wire.id, key: key); line?.open()
-        default: end(wire.reason == "missed" ? .unanswered : wire.reason == "lost" ? .failed : wire.reason == "declined" && !mine ? .declinedElsewhere : .remoteEnded, wire.reason)
+        default: end(wire.reason)
         }
     }
     /// Over without a tap here.
-    private func end(_ reason: CXCallEndedReason, _ words: String) {
-        guard busy, let id, let uuid = UUID(uuidString: id) else { return }
-        if Self.system { provider.reportCall(with: uuid, endedAt: .now, reason: reason) }
-        finish(words)
-    }
+    private func end(_ words: String) { finish(words) }
     private func finish(_ words: String) {
         guard busy else { return }
         if let id { closed = (closed + [id]).suffix(20) }
-        follower?.cancel(); follower = nil; line?.close(); line = nil; audio.stop()
+        bell?.cancel(); bell = nil; follower?.cancel(); follower = nil; line?.close(); line = nil; Self.tidy()
+        // The session may only be given back once the engine stands still.
+        audio.stop { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         length = begun.map { Date.now.timeIntervalSince($0) } ?? 0; phase = .over(words); WKInterfaceDevice.current().play(.stop)
         closing?.cancel(); closing = Task { [weak self] in try? await Task.sleep(for: .seconds(words == "elsewhere" ? 0.6 : 1.8)); if !Task.isCancelled { self?.clear() } }
-        if !Self.system { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
     private func clear() { closing?.cancel(); audio.stop(); phase = .idle; id = nil; begun = nil; burst = nil }
     private func reset() { closing?.cancel(); audio.stop(); version = -1; effects = 0; muted = false; partnerMuted = false; burst = nil; begun = nil; length = 0 }
 
     // MARK: Sound
 
-    private func prepareSound() { WatchPlayer.shared.stop(); WatchRecorder.shared.cancel(); try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat) }
-    private func take() { prepareSound(); try? AVAudioSession.sharedInstance().setActive(true); sound() }
-    private func sound() { guard busy, phase != .incoming else { return }; audio.muted = muted; audio.start(); if mine, phase == .ringing || phase == .starting { audio.play(.ringback) } }
+    /// Waking the sound takes a watch up to a second. Nothing of that may hold up the screen, and right after a tap on the notification it can need a second try.
+    private func take() {
+        WatchPlayer.shared.stop(); if WatchRecorder.shared.recording { WatchRecorder.shared.cancel() }
+        guard let call = id else { return }
+        Task {
+            for attempt in 0..<12 {
+                let ready = await Task.detached { () -> Bool in
+                    let session = AVAudioSession.sharedInstance()
+                    do { try session.setCategory(.playAndRecord, mode: .voiceChat); try session.setActive(true); return true } catch { return false }
+                }.value
+                guard busy, id == call else { if ready, !busy { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }; return }
+                if ready { audio.muted = muted; audio.start(); if mine, phase == .ringing || phase == .starting { audio.play(.ringback) }; return }
+                try? await Task.sleep(for: .milliseconds(200 + attempt * 50))
+            }
+            if id == call, busy { WatchModel.shared.notice = "Der Ton der Uhr ist gerade nicht frei. Läuft noch etwas anderes?"; leave() }
+        }
+    }
     #if DEBUG
     func pretend(_ what: String) {
         id = "PREVIEW"; mine = what != "incoming"; phase = what == "incoming" ? .incoming : what == "ringing" ? .ringing : .active; begun = .now.addingTimeInterval(-83)
@@ -231,38 +225,12 @@ import WatchKit
     #endif
 }
 
-extension WatchCall: PKPushRegistryDelegate {
-    nonisolated func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {
-        let text = credentials.token.map { String(format: "%02x", $0) }.joined()
-        MainActor.assumeIsolated { token = text; attach() }
-    }
-    nonisolated func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) { MainActor.assumeIsolated { token = nil } }
-    nonisolated func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload, for type: PKPushType, completion: @escaping () -> Void) {
-        let call = payload.dictionaryPayload["rj_call"] as? String, from = payload.dictionaryPayload["rj_name"] as? String
-        MainActor.assumeIsolated { ring(call.flatMap { UUID(uuidString: $0)?.uuidString } ?? UUID().uuidString, from, done: completion) }
-    }
-}
-
-extension WatchCall: CXProviderDelegate {
-    nonisolated func providerDidReset(_ provider: CXProvider) { MainActor.assumeIsolated { if busy { leave() } } }
-    nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
-        MainActor.assumeIsolated {
-            guard id == action.callUUID.uuidString else { action.fail(); return }
-            prepareSound(); action.fulfill(); provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: .now)
-            let update = CXCallUpdate(); update.localizedCallerName = name; plain(update); provider.reportCall(with: action.callUUID, updated: update)
-        }
-    }
-    nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) { MainActor.assumeIsolated { guard id == action.callUUID.uuidString, phase == .incoming else { action.fail(); return }; join(); action.fulfill() } }
-    nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) { MainActor.assumeIsolated { if id == action.callUUID.uuidString, busy { leave() }; action.fulfill() } }
-    nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) { MainActor.assumeIsolated { mute(action.isMuted); action.fulfill() } }
-    nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) { MainActor.assumeIsolated { sound() } }
-    nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) { MainActor.assumeIsolated { if !busy { audio.stop() } } }
-}
-
 /// The whole screen while talking. The voice of the other one makes the ring around the picture breathe.
 struct WatchCallScreen: View {
     @Environment(WatchModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.isLuminanceReduced) private var dim
     @State private var picking = false
     var body: some View {
         let call = WatchCall.shared
@@ -270,7 +238,7 @@ struct WatchCallScreen: View {
             LinearGradient(colors: [LovePalette.pink.opacity(0.6), LovePalette.violet.opacity(0.4), .black], startPoint: .top, endPoint: .bottom).background(.black).ignoresSafeArea()
             VStack(spacing: 3) {
                 Spacer(minLength: 0)
-                TimelineView(.animation(minimumInterval: 1 / 20, paused: calm || !call.busy)) { line in
+                TimelineView(.animation(minimumInterval: 1 / 20, paused: calm || !call.busy || dim || phase != .active)) { line in
                     let t = line.date.timeIntervalSinceReferenceDate, loud = call.phase == .active ? call.audio.levels.theirs : 0.25 + 0.25 * sin(t * 3)
                     WatchFace(size: 62).background { Circle().fill(.white.opacity(0.14)).scaleEffect(1.12 + 0.4 * loud); Circle().fill(.white.opacity(0.2)).scaleEffect(1.08 + 0.2 * loud) }
                 }.frame(height: 76)

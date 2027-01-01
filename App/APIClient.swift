@@ -215,7 +215,8 @@ final class APIClient: @unchecked Sendable {
         let data = try encoder.encode(payload)
         return try await execute(try request(path: "/v1/presence", method: "POST", body: data), as: PresenceAnswer.self)
     }
-    struct LiveLocation: Decodable { let active: Bool; let expiresAt: String?; enum CodingKeys: String, CodingKey { case active; case expiresAt = "expires_at" } }
+    /// `asked`: who the server asked, "phone", "watch" or "both". Only from 13.10.1 on.
+    struct LiveLocation: Decodable { let active: Bool; let expiresAt: String?; let asked: String?; enum CodingKeys: String, CodingKey { case active, asked; case expiresAt = "expires_at" } }
     /// `once` asks for a single fresh position instead of a live view.
     func liveLocation(_ active: Bool, once: Bool = false) async throws -> LiveLocation {
         try await execute(try request(path: "/v1/live-location", method: "POST", body: encoder.encode(["active": active, "once": once])), as: LiveLocation.self)

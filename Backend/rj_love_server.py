@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.10.0"
+APP_VERSION = "13.10.1"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -854,7 +854,7 @@ class APNSProvider:
             raise RuntimeError(f"OpenSSL konnte APNs JWT nicht signieren: {result.stderr.decode(errors='replace')}")
         return f"{header}.{claims}.{b64url(self._der_to_raw(result.stdout))}"
 
-    def _post(self, bearer: str, device_token: str, environment: str, payload: dict[str, Any], *, topic: str, push_type: str, expiration: int = 0) -> tuple[str, str]:
+    def _post(self, bearer: str, device_token: str, environment: str, payload: dict[str, Any], *, topic: str, push_type: str, expiration: int = 0, collapse: str = "") -> tuple[str, str]:
         """One request to Apple. If port 443 or IPv6 is blocked, Apple's second port 2197 over IPv4 is tried."""
         host = "api.push.apple.com" if environment == "production" else "api.sandbox.push.apple.com"
         routes = [(), ("--ipv4",), ("--ipv4", "2197")]
@@ -865,7 +865,7 @@ class APNSProvider:
             command = ["curl", "--silent", "--show-error", "--http2", "--connect-timeout", "5", "--max-time", "12", "--write-out", "\n%{http_code}", *[r for r in route if r != "2197"],
                        "--header", "authorization: bearer " + bearer, "--header", "apns-topic: " + topic,
                        "--header", "apns-push-type: " + push_type, "--header", "apns-priority: " + ("5" if push_type == "background" else "10"),
-                       "--header", "apns-expiration: " + str(expiration), "--data-binary", "@-", f"https://{host}{port}/3/device/{device_token}"]
+                       "--header", "apns-expiration: " + str(expiration), *(("--header", "apns-collapse-id: " + collapse) if collapse else ()), "--data-binary", "@-", f"https://{host}{port}/3/device/{device_token}"]
             result = subprocess.run(command, input=json_bytes(payload), capture_output=True, timeout=16)
             if result.returncode:
                 failure = "Netzwerk/TLS: " + result.stderr.decode(errors="replace").strip()[:500]
@@ -942,14 +942,15 @@ class APNSProvider:
         with self.app.database.connect() as db:
             db.execute("INSERT INTO push_deliveries VALUES(?,?,?,?,?,?)", (str(uuid.uuid4()),user_id,kind,status,reason[:1200],iso_now()))
 
-    def deliver(self, user_id: str, device_token: str, environment: str, payload: dict[str, Any], *, topic: str, push_type: str, expiration: int = 0) -> tuple[str, str]:
+    def deliver(self, user_id: str, device_token: str, environment: str, payload: dict[str, Any], *, topic: str, push_type: str, expiration: int = 0, collapse: str = "") -> tuple[str, str]:
+        more = {"collapse": collapse} if collapse else {}
         try:
             bearer = self.provider_token()
-            status, reason = self._post(bearer, device_token, environment, payload, topic=topic, push_type=push_type, expiration=expiration)
+            status, reason = self._post(bearer, device_token, environment, payload, topic=topic, push_type=push_type, expiration=expiration, **more)
             if reason in {"BadDeviceToken", "BadEnvironmentKeyInToken"}:
                 # The iPhone named the wrong Apple environment: use the right one from now on instead of forgetting it.
                 other = "sandbox" if environment == "production" else "production"
-                second = self._post(bearer, device_token, other, payload, topic=topic, push_type=push_type, expiration=expiration)
+                second = self._post(bearer, device_token, other, payload, topic=topic, push_type=push_type, expiration=expiration, **more)
                 if second[0] == "200":
                     status, reason = second
                     with self.app.database.connect() as db:
@@ -4203,8 +4204,7 @@ class RJLoveApplication:
         cards = ["question", "walkie", "shortcuts", "cinema", "homeKit", "eveningPlayer", "dailyJournal", "companion", "documents", "heart", "partner", "quickActions", "studio", "messenger", "history", "planner", "instant", "milestone", "health", "live", "delivery"]
         return {"dashboard": {"cards": [{"kind": k, "size": "large"} for k in cards], "theme": "rose", "title": "Euer kleines Wir.","shortcuts":default_shortcuts(),"tabs":default_tabs(),"layoutVersion":4,"actions":default_actions()}, "revision": 0}
 
-    @staticmethod
-    def presences(db: sqlite3.Connection, viewer: str | None = None) -> dict[str, Any]:
+    def presences(self, db: sqlite3.Connection, viewer: str | None = None) -> dict[str, Any]:
         presences = {row["user_id"]: json.loads(row["payload"]) | {"updated_at": row["updated_at"]}
                      for row in db.execute("SELECT * FROM presence")}
         for row in db.execute("SELECT user_id,payload FROM user_status"):
@@ -4222,12 +4222,13 @@ class RJLoveApplication:
             # Registered for notifications: it is there until Apple says otherwise. Without that, a week of silence ends it.
             if not device and utc_now() - seen > dt.timedelta(days=7): continue
             value = presences.setdefault(user, {})
-            RJLoveApplication.add_watch(value, json.loads(state["payload"]) if state else {"apart": False}, parse_iso(state["updated_at"]) if state else None, choice[0] if choice and user != viewer else "auto")
+            RJLoveApplication.add_watch(value, json.loads(state["payload"]) if state else {"apart": False}, parse_iso(state["updated_at"]) if state else None, choice[0] if choice and user != viewer else "auto", self.silent_since(user))
             value["watch"] |= {"seen": iso(seen)} | ({"check": json.loads(check["payload"])} if check else {})
         return presences
 
     WATCH_HOURS = 2  # without news for so long nobody claims anymore that watch and iPhone are apart
     WORN_MINUTES = 90
+    ASKED_MINUTES = 30  # a place the watch gave because somebody asked for it
     PLACE_SOURCES = ("auto", "watch", "phone")
 
     @staticmethod
@@ -4236,26 +4237,48 @@ class RJLoveApplication:
         used = parse_iso(state.get("worn_at"))
         return not state.get("charging") and (bool(state.get("travelled")) or used is not None and utc_now() - used <= dt.timedelta(minutes=RJLoveApplication.WORN_MINUTES))
 
+    def silent_since(self, user_id: str) -> tuple[Any, bool]:
+        """When the iPhone was last heard, and whether it is off or without any connection."""
+        life = getattr(self, "life", None)
+        return (life.last_heard(user_id), bool(life.offline(user_id))) if life else (None, False)
+
     @staticmethod
-    def add_watch(value: dict[str, Any], state: dict[str, Any], updated, choice: str = "auto") -> None:
-        """What the watch says is kept beside the report of the iPhone, never written over it. Whoever looks may choose between the two."""
+    def add_watch(value: dict[str, Any], state: dict[str, Any], updated, choice: str = "auto", phone: tuple[Any, bool] = (None, False)) -> None:
+        """What the watch says is kept beside the report of the iPhone, never written over it. Whoever looks may choose between the two.
+
+        By itself it goes like this. Side by side the iPhone counts. The iPhone is off: the watch counts. The two are apart: the one that is being carried counts.
+        As soon as the iPhone is back with a newer place close to the watch, or has clearly moved, it counts again."""
         age = utc_now() - updated if updated else dt.timedelta(days=99)
         hours = lambda n: dt.timedelta(hours=n)
         apart, worn = bool(state.get("apart")) and age <= hours(RJLoveApplication.WATCH_HOURS), RJLoveApplication.watch_worn(state)
         value["watch"] = {"apart": apart, "source": "phone", "choice": choice} | ({"worn": worn, "since": state.get("since")} if apart else {}) | ({"battery": state["battery"]} if apart and "battery" in state else {})
         spot, at = state.get("place"), parse_iso((state.get("place") or {}).get("location_timestamp"))
-        if not state.get("apart") or value.get("location_sharing") is not True or not spot or at is None or choice == "phone": return
-        if choice == "auto":
-            if not apart or not worn or utc_now() - at > hours(RJLoveApplication.WATCH_HOURS): return
+        if value.get("location_sharing") is not True or not spot or at is None or choice == "phone": return
+        there, heard, off = parse_iso(value.get("location_timestamp")), *phone
+        newer, asked = there is None or at > there, parse_iso(state.get("asked_at"))
+        recent = asked is not None and utc_now() - asked <= dt.timedelta(minutes=RJLoveApplication.ASKED_MINUTES)
+        if utc_now() - at > hours(24): return
+        if choice == "watch":
+            if not state.get("apart") and not recent and not (off and newer): return
+        elif off:
+            if not newer: return
+        elif apart and worn and utc_now() - at <= hours(RJLoveApplication.WATCH_HOURS):
             # An iPhone that has moved since the two were separated is being carried, so its newer position counts.
-            home, there = state.get("phone"), parse_iso(value.get("location_timestamp"))
-            if home and there and there > at and "latitude" in value and RJLoveApplication.far(home, value): return
-        elif utc_now() - at > hours(24): return
+            # The same when it is back right beside the watch: then they are together, even if the watch has not noticed yet.
+            home = state.get("phone")
+            if not newer and "latitude" in value and (home and RJLoveApplication.far(home, value) or RJLoveApplication.beside(spot, value)): return
+        # Somebody asked both. Only the watch answered, and it is on a wrist.
+        elif not (recent and newer and worn and heard is not None and asked - heard > dt.timedelta(seconds=90)): return
         for key in ("altitude", "speed", "course", "horizontal_accuracy"): value.pop(key, None)
         value.update(spot); value["watch"]["source"] = "watch"
 
     @staticmethod
     def far(a, b) -> bool: return distance_m(a["latitude"], a["longitude"], b["latitude"], b["longitude"]) > 300
+
+    @staticmethod
+    def beside(a, b) -> bool:
+        blur = sum(min(100, max(0, v.get("horizontal_accuracy") or 0)) for v in (a, b))
+        return distance_m(a["latitude"], a["longitude"], b["latitude"], b["longitude"]) <= 60 + blur
 
     def choose_place(self, user_id: str, source: Any) -> dict[str, Any]:
         if source not in self.PLACE_SOURCES: raise APIError(400, "invalid_source", "Diese Auswahl gibt es nicht.")
@@ -4291,12 +4314,21 @@ class RJLoveApplication:
             phone = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone()
             phone = json.loads(phone[0]) if phone else {}
             sharing, state = phone.get("location_sharing") is True, {"apart": body["apart"]}
+            asked = body.get("asked") is True
+            if state["apart"] or asked:
+                if body.get("charging") is True: state["charging"] = True
+                if body.get("worn") is True: state["worn_at"] = iso_now()
+                elif "worn_at" in old and (old.get("apart") or asked): state["worn_at"] = old["worn_at"]
+            if asked and sharing:
+                if spot: state["place"] = spot
+                elif "place" in old: state["place"] = old["place"]
+                state["asked_at"] = iso_now()
+            elif sharing and "asked_at" in old and utc_now() - (parse_iso(old["asked_at"]) or utc_now()) <= dt.timedelta(minutes=self.ASKED_MINUTES):
+                # An ordinary report a moment later does not take away what was asked for.
+                state |= {k: old[k] for k in ("asked_at", "place", "worn_at") if k in old and k not in state}
             if state["apart"]:
                 state["since"] = old["since"] if old.get("apart") and old.get("since") else iso_now()
                 if type(body.get("battery_level")) is int and 0 <= body["battery_level"] <= 100: state["battery"] = body["battery_level"]
-                if body.get("charging") is True: state["charging"] = True
-                if body.get("worn") is True: state["worn_at"] = iso_now()
-                elif old.get("apart") and "worn_at" in old: state["worn_at"] = old["worn_at"]
                 if sharing:
                     state |= {k: old[k] for k in ("place", "phone", "first", "travelled") if old.get("apart") and k in old}
                     if spot:
@@ -4314,10 +4346,12 @@ class RJLoveApplication:
             if check: db.execute("INSERT INTO watch_check VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at", (user_id, json.dumps(check), iso_now()))
             db.execute("COMMIT")
         self.life.parted(user_id, state["apart"])
-        if spot and sharing:
+        if spot and sharing and state["apart"]:
             try: self.care.from_watch(user_id, state.get("place") or {})
             except Exception: self.logger.exception("Ortsmitteilung konnte nicht geprüft werden")
-        if state != old or check and (not before or json.loads(before[0]) != check): self.chat.wake()
+        if state != old or check and (not before or json.loads(before[0]) != check):
+            self.chat.wake()
+            with self.presence_condition: self.presence_condition.notify_all()
         return {"sharing": sharing, "check": bool(check), "pulse": open_pulse}
 
     def add_quiet(self, presences: dict[str, Any]) -> None:
@@ -4339,6 +4373,10 @@ class RJLoveApplication:
             if running and not ride: presences.setdefault(user["id"], {})["run"] = running
             quiet = self.notification_hub.quiet(user["id"])
             if quiet["active"]: presences.setdefault(user["id"], {})["quiet"] = {"label": quiet["label"], "until": quiet["until"]}
+            # Said before somebody writes: does a message make a sound over there, and does an urgent one?
+            if quiet["active"] or (presences.get(user["id"]) or {}).get("focused") is True:
+                settings = self.notification_hub.settings(user["id"])
+                if quiet["active"] or not settings["break_focus"]: presences[user["id"]]["hush"] = {"by": "quiet" if quiet["active"] else "focus", "urgent": not quiet["active"] or bool(settings["urgent_breaks_quiet"])}
 
     RUN_MINUTES, PULSE_MINUTES = 6, 12
 
@@ -4354,6 +4392,47 @@ class RJLoveApplication:
         beats = [(b, at) for b, at in ((raw.get("pulse"), raw.get("pulse_at")), (wrist.get("pulse"), wrist.get("pulse_at"))) if b and young(at, self.PULSE_MINUTES)]
         if beats and (raw.get("shared") or not phone and wrist.get("shared")): found["pulse"], found["pulse_at"] = max(beats, key=lambda b: parse_iso(b[1]))
         return found
+
+    def ask_watch(self, user_id: str) -> bool:
+        """Wakes the watch for one fresh place. watchOS may hold such a wake-up back for a while."""
+        if not self.apns.enabled: return False
+        with self.database.connect() as db: watch = db.execute("SELECT * FROM watch_devices WHERE user_id=?", (user_id,)).fetchone()
+        if not watch: return False
+        with self.live_push_lock:
+            clock = time.monotonic()
+            if clock - self.last_live_push.get("locate-watch-" + user_id, -1000) < 20: return True
+            self.last_live_push["locate-watch-" + user_id] = clock
+        def work():
+            answer = self.apns.deliver(user_id, watch["device_token"], watch["environment"], {"aps": {"content-available": 1}, "rj_locate": 1}, topic=WATCH_BUNDLE_ID, push_type="background", expiration=int(time.time()) + 120)
+            self.notification_hub.forget_watch(user_id, watch, *answer)
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def place_target(self, viewer: str, partner: str) -> str:
+        """Who is asked for a place: what the one who looks has chosen, otherwise the device that is really there."""
+        with self.database.connect() as db:
+            if not db.execute("SELECT 1 FROM watch_devices WHERE user_id=?", (partner,)).fetchone(): return "phone"
+            choice = db.execute("SELECT source FROM place_choice WHERE user_id=?", (viewer,)).fetchone()
+        if choice and choice[0] != "auto": return choice[0]
+        return "both" if self.notification_hub.watch_alone(partner) or self.life.offline(partner) else "phone"
+
+    def place_fixed(self, viewer: str) -> bool:
+        with self.database.connect() as db: choice = db.execute("SELECT source FROM place_choice WHERE user_id=?", (viewer,)).fetchone()
+        return bool(choice and choice[0] == "phone")
+
+    PHONE_PATIENCE = 8
+
+    def watch_if_silent(self, user_id: str) -> None:
+        """The iPhone did not answer within a few seconds: then the watch is asked as well."""
+        begun = time.monotonic()
+        def work():
+            if self.notification_hub.iphone_seen.get(user_id, 0) <= begun: self.ask_watch(user_id)
+        timer = threading.Timer(self.PHONE_PATIENCE, work); timer.daemon = True; timer.start()
+
+    def presence_mark(self, db, user_id: str):
+        """Changes with every report of the iPhone and of the watch."""
+        rows = [db.execute(f"SELECT updated_at FROM {table} WHERE user_id=?", (user_id,)).fetchone() for table in ("presence", "watch_state")]
+        return rows[0][0] + ("|" + rows[1][0] if rows[1] else "") if rows[0] else None
 
     def wake_for_run(self, user_id, before, merged):
         """The iPhone in the pocket is locked and cannot read the pulse. The watch can, so it is woken now and then."""
@@ -4465,7 +4544,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -5137,6 +5216,9 @@ class LifeSigns:
             if begun and state["seen"] and state["seen"] > begun: return
             if state["message"] is None: state["message"] = self.now()
             elif state["again"] is None and (self.now() - state["message"]).total_seconds() >= self.MESSAGE_APART: state["again"] = self.now()
+
+    def last_heard(self, user_id):
+        with self.lock: return self.state(user_id)["seen"]
 
     def offline(self, user_id):
         """None, or since when and how sure."""
@@ -6378,7 +6460,8 @@ class CallService:
     LOST_SECONDS = 25        # nothing heard from one side for so long: the call is over
     KEEP_SECONDS = 2.5       # older sound is of no use to anybody
     REPEAT = (6, 16)         # a wake-up nobody answered is repeated
-    WATCH_AFTER = 8          # the iPhone did not report: the watch rings
+    WATCH_REPEAT = 6
+    WATCH_AFTER = 5          # the iPhone did not report: the watch rings
     MAX_PACKET = 24 * 1024
     EFFECTS = {"heart", "kiss", "confetti", "laugh", "fireworks", "hug", "stars"}
 
@@ -6476,6 +6559,7 @@ class CallService:
     def register(self, user_id, device, body):
         token, environment = safe_text(body.get("token", ""), 256).lower(), body.get("environment", "production")
         if environment not in {"sandbox", "production"} or token and not re.fullmatch(r"[0-9a-f]{32,256}", token): raise APIError(400, "invalid_call_token", "Der Anruf-Token ist ungültig.")
+        if device == "watch": token = ""  # it rings with notifications and needs none
         with self.app.database.connect() as db: db.execute("INSERT INTO call_tokens VALUES(?,?,?,?,?) ON CONFLICT(user_id,device) DO UPDATE SET token=CASE WHEN excluded.token='' THEN call_tokens.token ELSE excluded.token END,environment=excluded.environment,updated_at=excluded.updated_at", (user_id, device, token, environment, iso_now()))
         return {"push_ready": self.app.apns.enabled}
 
@@ -6512,9 +6596,10 @@ class CallService:
 
     def ring(self, call, device):
         """One wake-up from Apple. iOS shows the call before the app has said a word."""
+        if device == "watch": self.ring_watch(call); return
         entry = self.tokens(call["callee"]).get(device)
         if not entry or not entry["token"] or not self.app.apns.enabled: return
-        topic = (WATCH_BUNDLE_ID if device == "watch" else APP_BUNDLE_ID) + ".voip"
+        topic = APP_BUNDLE_ID + ".voip"
         payload = {"aps": {}, "rj_call": call["id"], "rj_name": self.app.name_for(call["callee"], call["caller"]), "rj_at": call["created_at"]}
         def work():
             status, reason = self.app.apns.deliver(call["callee"], entry["token"], entry["environment"], payload, topic=topic, push_type="voip", expiration=int(time.time()) + self.RING_SECONDS)
@@ -6523,11 +6608,29 @@ class CallService:
                 with self.app.database.connect() as db: db.execute("UPDATE call_tokens SET token='' WHERE token=?", (entry["token"],))
         threading.Thread(target=work, daemon=True).start()
 
+    def ring_watch(self, call, over=False):
+        """The watch rings with an ordinary notification that replaces itself. The way over CallKit made a real Apple Watch crash, so no version gets it anymore."""
+        callee = call["callee"]
+        with self.app.database.connect() as db: watch = db.execute("SELECT * FROM watch_devices WHERE user_id=?", (callee,)).fetchone()
+        if not watch or not self.app.apns.enabled: return
+        name = self.app.name_for(callee, call["caller"])
+        if over: payload, kind, left = {"aps": {"content-available": 1}, "rj_call_over": call["id"]}, "background", 120
+        else:
+            payload = {"aps": {"alert": {"title": name, "body": "📞 Ruft dich an. Zum Annehmen tippen."}, "sound": "rj-ring.caf", "category": "RJ_CALL", "thread-id": "rjlove.call", "interruption-level": "time-sensitive"},
+                       "rj_event_kind": "call", "rj_call": call["id"], "rj_name": name, "rj_url": "rjlove://open?target=chat"}
+            kind, left = "alert", max(5, int(self.RING_SECONDS - (time.monotonic() - call["created"])))
+        def work():
+            answer = self.app.apns.deliver(callee, watch["device_token"], watch["environment"], payload, topic=WATCH_BUNDLE_ID, push_type=kind, expiration=int(time.time()) + left, **({} if over else {"collapse": "call-" + call["id"]}))
+            self.app.logger.info("Anruf auf der Uhr (%s): %s %s", "vorbei" if over else "klingelt", answer[0] or "keine Antwort", answer[1])
+            self.app.notification_hub.forget_watch(callee, watch, *answer)
+        threading.Thread(target=work, daemon=True).start()
+
     def watch(self, call):
         """Looks after one call from the first ring to the end."""
+        wrist = 0.0  # when the watch rang last
         try:
-            callee = call["callee"]; self.ring(call, "phone"); repeats, wrist = 0, False
-            if self.app.notification_hub.watch_alone(callee) or self.app.life.offline(callee): self.ring(call, "watch"); wrist = True
+            callee = call["callee"]; self.ring(call, "phone"); repeats = 0
+            if self.app.notification_hub.watch_alone(callee) or self.app.life.offline(callee): self.ring(call, "watch"); wrist = time.monotonic()
             while True:
                 again = watch = False
                 with self.condition:
@@ -6538,14 +6641,16 @@ class CallService:
                         elif now - call["seen"][call["caller"]] > self.LOST_SECONDS: self.finish(call, "cancelled")
                         elif not call["ringing"]:
                             if repeats < len(self.REPEAT) and age > self.REPEAT[repeats]: repeats += 1; again = True
-                            if not wrist and age > self.WATCH_AFTER: wrist = watch = True
+                            if now - wrist > self.WATCH_REPEAT if wrist else age > self.WATCH_AFTER: watch, wrist = True, now
                     elif any(now - call["seen"].get(k, call["answered"]) > self.LOST_SECONDS for k in (call["caller"], callee)): self.finish(call, "lost")
                 if again: self.ring(call, "phone")
                 if watch: self.ring(call, "watch")
+                if wrist and call["state"] == "active": self.ring_watch(call, over=True); wrist = 0.0
         except Exception: self.app.logger.exception("Anruf konnte nicht begleitet werden")
         finally:
             with self.condition:
                 if call["state"] != "ended": self.finish(call, "lost")
+            if wrist: self.ring_watch(call, over=True)
             self.settle(call)
 
     def finish(self, call, reason):
@@ -9514,8 +9619,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             due=clock-self.app.last_live_push.get("profile-"+partner,-1000)>=PROFILE_REFRESH_SECONDS
             if due:self.app.last_live_push["profile-"+partner]=clock
         if due:self.app.apns.background(partner,{"rj_event_kind":"profile_refresh"})
-        with self.app.database.connect() as db:row=db.execute("SELECT updated_at FROM presence WHERE user_id=?",(partner,)).fetchone()
-        self.send_json(200,{"asked":due,"cursor":row[0] if row else None,"reachable":self.app.apns.enabled})
+        with self.app.database.connect() as db:mark=self.app.presence_mark(db,partner)
+        self.send_json(200,{"asked":due,"cursor":mark,"reachable":self.app.apns.enabled})
 
     def _journey_get(self,user_id,query):
         owner=query.get("user",[user_id])[0]
@@ -9572,9 +9677,12 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             due = clock - self.app.last_live_push.get("locate-" + partner, -1000) >= 30
             wake = not running or ((once or not fresh) and due)
             if wake: self.app.last_live_push["locate-" + partner] = clock
-        if wake:
+        target = self.app.place_target(user_id, partner)
+        if wake and target != "watch":
             self.app.apns.background(partner, {"rj_event_kind": "live_location", "rj_live_until": expires})
-        self.send_json(200, {"active": True, "expires_at": expires})
+        if target in ("watch", "both") and not self.app.ask_watch(partner): target = "phone"
+        elif target == "phone" and wake and not self.app.place_fixed(user_id): self.app.watch_if_silent(partner)
+        self.send_json(200, {"active": True, "expires_at": expires, "asked": target})
 
     def _partner_presence(self, user_id, query):
         partner = self._partner(user_id)
@@ -9583,15 +9691,15 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         while True:
             with self.app.presence_condition:
                 with self.app.database.connect() as db:
-                    row = db.execute("SELECT payload,updated_at FROM presence WHERE user_id=?", (partner,)).fetchone()
+                    mark = self.app.presence_mark(db, partner)
                     live = self.app.live_location_until(partner, db)
                 remaining = deadline - time.monotonic()
-                if not after or (row and row["updated_at"] != after) or remaining <= 0: break
+                if not after or (mark and mark != after) or remaining <= 0: break
                 self.app.presence_condition.wait(min(5, remaining))
         with self.app.database.connect() as db:
             presences = self.app.presences(db, user_id)
         self.app.add_quiet(presences); presence = presences.get(partner)
-        self.send_json(200, {"presence": presence, "cursor": row["updated_at"] if row else None, "live_until": live})
+        self.send_json(200, {"presence": presence, "cursor": mark, "live_until": live})
 
     @staticmethod
     def _radio_id(value):

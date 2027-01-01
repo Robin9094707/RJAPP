@@ -183,11 +183,11 @@ class Server1310Tests(unittest.TestCase):
     def test_apple_wakes_the_right_device(self):
         self.enable_apns(); sent = []
         self.call('/v1/call/token', 1, 'POST', {'token': 'ab' * 32, 'environment': 'production'})
-        self.raw('/v1/call/token', 1, json.dumps({'token': 'cd' * 32}).encode(), 'POST', headers={'X-RJ-Device': 'watch'})
+        self.register(1, 'de.rj.love.watchkitapp', 'cd' * 32); self.raw('/v1/call/token', 1, json.dumps({'token': 'cd' * 32}).encode(), 'POST', headers={'X-RJ-Device': 'watch'})
         def deliver(user, token, environment, payload, **more): sent.append((token[:2], more.get('topic'), more.get('push_type'), payload)); return '200', ''
         with patch.object(self.app.apns, 'deliver', deliver), patch.object(server.CallService, 'WATCH_AFTER', 0.5):
-            call = self.dial(); time.sleep(2.6); rung = [s for s in sent if s[2] == 'voip']; self.act('end', 0, call)
-        self.assertEqual([s[:3] for s in rung], [('ab', 'de.rj.love.voip', 'voip'), ('cd', 'de.rj.love.watchkitapp.voip', 'voip')]); self.assertEqual(rung[0][3]['rj_call'], call['id'])
+            call = self.dial(); time.sleep(2.6); rung = [s for s in sent if 'rj_call' in s[3]]; self.act('end', 0, call)
+        self.assertEqual([s[:3] for s in rung], [('ab', 'de.rj.love.voip', 'voip'), ('cd', 'de.rj.love.watchkitapp', 'alert')]); self.assertEqual({s[3]['rj_call'] for s in rung}, {call['id']}); self.assertEqual(rung[1][3]['aps']['category'], 'RJ_CALL')
 
 
 if __name__ == '__main__': unittest.main()

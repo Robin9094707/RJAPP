@@ -61,6 +61,9 @@ struct PartnerMapView: View {
         .task { await care.refresh() }
         .task(id: ride?.tripID) { await followTrack() }
         .onAppear { resolveAddress() }
+        #if DEBUG
+        .task { if ProcessInfo.processInfo.arguments.contains("--lab-watch") { try? await Task.sleep(for: .seconds(1)); locateNote = asking("watch"); refreshing = true } }
+        #endif
         .onChange(of: appState.partner?.presence?.locationTimestamp) { _, _ in resolveAddress(); if ride != nil, let spot = partnerCoordinate, !track.isEmpty { track.append(spot) } }
         .onChange(of: appState.partner?.presence?.locationSharing) { _,_ in resolveAddress() }
         .onDisappear {geocodeTask?.cancel();locateTask?.cancel();stopLive()}
@@ -194,7 +197,7 @@ struct PartnerMapView: View {
             liveButton
             PartnerNotice(only:["location","background-location","precise","refresh","closed"])
             LoveGroup("Standort") {
-                line("Ort aktualisieren", locateNote ?? "Fragt das iPhone nach der genauen Position", "arrow.clockwise", LovePalette.violet, busy: refreshing) { locate() }.disabled(refreshing)
+                line("Ort aktualisieren", locateNote ?? (watchAsked ? "Fragt die Apple Watch nach der genauen Position" : "Fragt das iPhone nach der genauen Position"), "arrow.clockwise", LovePalette.violet, busy: refreshing) { locate() }.disabled(refreshing)
                 if canNudge {Button("Mitteilung schicken",systemImage:"bell.badge.fill"){nudge()}.buttonStyle(.glass).tint(LovePalette.pink).font(.subheadline.weight(.semibold))}
                 LoveRowDivider()
                 line("Ort dauerhaft merken", "Meldet jede Ankunft und jedes Losgehen", "mappin.and.ellipse", LovePalette.pink) { showingPlaceEditor = true }.disabled(partnerCoordinate == nil)
@@ -353,14 +356,17 @@ struct PartnerMapView: View {
     /// Asks the other iPhone for a position now and shows it as soon as it arrives.
     private func locate() {
         guard !refreshing else {return}
-        refreshing=true;canNudge=false;liveError=nil;locateNote="Das iPhone von \(partnerName) wird gefragt …"
+        refreshing=true;canNudge=false;liveError=nil;var wrist=watchAsked
+        locateNote=asking(wrist ? "watch":"phone")
         locateTask=Task {
             defer {refreshing=false}
             let asked=Date.now
             do {
-                _ = try await appState.api.liveLocation(true,once:true)
+                let answer=try await appState.api.liveLocation(true,once:true)
+                wrist=answer.asked == "watch" || answer.asked == "both"
+                locateNote=asking(answer.asked)
                 var cursor:String?
-                while Date.now.timeIntervalSince(asked)<25 {
+                while Date.now.timeIntervalSince(asked)<(wrist ? 45:25) {
                     let answer=try await appState.api.partnerPresence(after:cursor,wait:cursor == nil ? 0:8)
                     try Task.checkCancellation()
                     cursor=answer.cursor ?? cursor
@@ -373,10 +379,22 @@ struct PartnerMapView: View {
                         }
                     }
                     if cursor == nil {try await Task.sleep(for:.seconds(2))}
+                    // By itself the server asks the watch as soon as the iPhone stays silent.
+                    if !wrist,Date.now.timeIntervalSince(asked)>9,appState.features?.watchLocateEnabled == true,watch?.choice == "auto" {wrist=true;locateNote=asking("late")}
                 }
-                locateNote="Noch keine Antwort. Das iPhone ist vielleicht offline, oder RJ Love wurde dort weggewischt. Du siehst die letzte Position."
+                locateNote=wrist ? "Noch keine Antwort. Eine Uhr schläft oft und meldet sich manchmal erst nach ein paar Minuten. Du siehst die letzte Position.":"Noch keine Antwort. Das iPhone ist vielleicht offline, oder RJ Love wurde dort weggewischt. Du siehst die letzte Position."
                 canNudge=true
             } catch {if !Task.isCancelled {locateNote=nil;liveError=error.localizedDescription}}
+        }
+    }
+    private var watch:PresencePayload.Watch? {appState.partner?.presence?.watch}
+    private var watchAsked:Bool {appState.features?.watchLocateEnabled == true && (watch?.choice == "watch" || watch?.choice != "phone" && (watch?.alone == true || watch?.only == true))}
+    private func asking(_ who:String?)->String {
+        switch who {
+        case "watch":"Die Apple Watch von \(partnerName) wird gefragt …"
+        case "both":"Die Apple Watch von \(partnerName) wird gefragt, das iPhone auch …"
+        case "late":"Das iPhone antwortet nicht. Jetzt wird die Apple Watch von \(partnerName) gefragt …"
+        default:"Das iPhone von \(partnerName) wird gefragt …"
         }
     }
     private func nudge() {

@@ -11,4 +11,4 @@ Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.
 - `WatchReach` erkennt, ob Uhr und iPhone getrennt sind und ob die Uhr getragen wird. Der Server entscheidet in `add_watch`, welcher Ort gilt.
 
 ## Anrufe (ab 13.10.0)
-Die Uhr ruft an und nimmt an, auch ohne iPhone. Zuerst klingelt immer das iPhone; meldet es sich acht Sekunden lang nicht oder ist die Uhr allein unterwegs, klingelt die Uhr selbst. Geschützte Fotos und Videos zeigt sie nur als Hinweis.
+Die Uhr ruft an und nimmt an, auch ohne iPhone. Zuerst klingelt immer das iPhone; meldet es sich fünf Sekunden lang nicht oder ist die Uhr allein unterwegs, klingelt die Uhr selbst: mit einer Mitteilung (`RJ_CALL`, „Annehmen“ und „Ablehnen“) und dem eigenen `WatchCallScreen`, ohne CallKit. Geschützte Fotos und Videos zeigt sie nur als Hinweis.

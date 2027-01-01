@@ -37,12 +37,13 @@ import WatchKit
 
 final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching() {
-        WatchLink.shared.start(); WatchCall.shared.begin(); SiriMessageHandler.post = { await WatchPush.siri($0) }
+        WatchLink.shared.start(); SiriMessageHandler.post = { await WatchPush.siri($0) }
         let center = UNUserNotificationCenter.current(); center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")
         let heart = UNNotificationAction(identifier: "RJ_HEART", title: "❤️", options: [])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "RJ_CHAT", actions: [reply, heart], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "RJ_CALL", actions: [UNNotificationAction(identifier: "RJ_ANSWER", title: "Annehmen", options: [.foreground]), UNNotificationAction(identifier: "RJ_DECLINE", title: "Ablehnen", options: [.destructive])], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "RJ_WAKE", actions: [UNNotificationAction(identifier: "RJ_AWAKE", title: "Ich bin wach", options: [])], intentIdentifiers: [], options: [])
         ])
     }
@@ -59,6 +60,14 @@ final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCe
     /// A tapped notification opens what it is about. Nothing is ever sent or confirmed by that.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo, url = (info["rj_url"] as? String).flatMap(URL.init(string:))
+        if let call = info["rj_call"] as? String, response.notification.request.content.categoryIdentifier == "RJ_CALL" {
+            switch response.actionIdentifier {
+            case "RJ_DECLINE": await WatchCall.shared.decline(call)
+            case "RJ_ANSWER", UNNotificationDefaultActionIdentifier: await WatchCall.shared.open(call, answering: response.actionIdentifier == "RJ_ANSWER")
+            default: break
+            }
+            return
+        }
         let words = (response as? UNTextInputNotificationResponse)?.userText, job = info["rj_job_id"] as? String
         switch response.actionIdentifier {
         case "RJ_REPLY": await WatchPush.answer(words ?? ""); return
@@ -72,6 +81,8 @@ final class WatchDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCe
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let kind = notification.request.content.userInfo["rj_event_kind"] as? String ?? ""
         await WatchPush.confirm(notification.request.content.userInfo)
+        // The call screen rings by itself while RJ Love is open.
+        if kind == "call" { if let call = notification.request.content.userInfo["rj_call"] as? String { await WatchCall.shared.open(call) }; return [] }
         return await MainActor.run { WatchModel.shared.chatOpen } && ["record_chat", "chat_reaction"].contains(kind) ? [] : [.banner, .sound, .list]
     }
 }

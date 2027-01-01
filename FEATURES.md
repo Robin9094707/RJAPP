@@ -1,8 +1,14 @@
-# RJ Love – aktuelle Funktionen (App 13.10.0)
+# RJ Love – aktuelle Funktionen (App 13.10.1)
+
+## Stand 13.10.1
+- Ruhezeit und Fokus stehen direkt im Textfeld. Vor dem Senden kommt eine kurze Frage, danach fünf Minuten keine mehr. „Dringend“ kommt mit Ton durch.
+- Standort „Automatisch“: zusammen zählt das iPhone, getrennt das Gerät, das getragen wird, bei leerem iPhone die Uhr. Die Apple Watch lässt sich direkt nach ihrem Ort fragen.
+- Geschützte Bilder prüfen mit der Face-ID-Kamera, ob ein echtes Gesicht nah davor ist.
+- Anrufe auf der Uhr klingeln über Mitteilungen und einen eigenen Bildschirm.
 
 ## Stand 13.10.0
 
-- Sprachanrufe mit CallKit auf iPhone und Apple Watch, Effekte im Gespräch, Anrufkarte im Chat und Verlauf im Profil.
+- Sprachanrufe mit CallKit auf dem iPhone, mit eigenem Bildschirm auf der Apple Watch, Effekte im Gespräch, Anrufkarte im Chat und Verlauf im Profil.
 - Geschützte Fotos und Videos, einmal oder immer ansehen, nur mit genau einem Gesicht vor der Frontkamera.
 - Fotowunsch mit sofortiger Kamera, „diktiert einen Text …“, einheitliches Aussehen der älteren Seiten.
 - Der Chat ist die einzige Startseite; alle Funktionen der früheren Übersicht liegen im Profil.

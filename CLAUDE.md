@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und zwei Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -43,7 +43,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `ForEach($liste)` mit Schaltern stürzt ab, wenn ein Eintrag verschwindet oder die Liste neu geladen wird. Stattdessen `ForEach(liste)` und `$liste.element(eintrag)` (`DesignSystem.swift`).
 - „Offline“ (`LifeSigns` im Server) braucht immer einen Beleg: eine sichtbare Nachricht ohne Zustellbestätigung. Leise Fragen beweisen nichts (iOS stellt sie weggewischten Apps nicht zu), sie stützen nur. Sicher ist es erst nach zwei Nachrichten, und nur dann geht eine Mitteilung raus. Reines Schweigen ist bei iOS normal und darf nie als offline gelten.
 - Bildschirmzeit: Das Recht `…family-controls.app-and-website-usage` allein reicht auf echten iPhones nicht. Die Sandbox sperrt `com.apple.FamilyControlsAgent` (Fehler 4099/159), im Simulator fällt das nicht auf. Vermutlich braucht es zusätzlich `com.apple.developer.family-controls` für den Vertrieb, das Apple auf Antrag freigibt; vorher scheitert damit das Signieren. Nach der Freigabe: Recht in `RJLove.entitlements` eintragen und `ScreenTimeReader.unlocked = true`, dann fragt die App alle noch einmal.
-- Anrufe: `CallShared/` (iPhone und Uhr), `App/Calls/`, `WatchApp/WatchCall.swift`, `CallService` im Server. Der Ton läuft in kleinen Paketen über `/v1/call/audio`. Jeder Anruf-Push muss sofort einen CallKit-Anruf melden, sonst beendet iOS die App und stellt keine mehr zu. Im Simulator gibt es kein CallKit; zum Prüfen `--lab-call`, `--lab-answer`, `--lab-call-tone` (misst die Verzögerung).
+- Anrufe: `CallShared/` (iPhone und Uhr), `App/Calls/`, `WatchApp/WatchCall.swift`, `CallService` im Server. Der Ton läuft in kleinen Paketen über `/v1/call/audio`. Auf der Uhr gibt es bewusst kein CallKit und keinen Anruf-Push: Damit stürzte eine echte Uhr samt Zifferblatt ab. Sie klingelt über `ring_watch` (Mitteilung `RJ_CALL`, alle sechs Sekunden) und `WatchCallScreen`. Auf dem iPhone: Jeder Anruf-Push muss sofort einen CallKit-Anruf melden, sonst beendet iOS die App und stellt keine mehr zu. Im Simulator gibt es kein CallKit; zum Prüfen `--lab-call`, `--lab-answer`, `--lab-call-tone` (misst die Verzögerung).
 - `CallLine`: Die `URLSession` erst in `deinit` beenden, sonst stürzt die App beim Auflegen ab.
 - Geschützte Bilder (`guarded`) stehen nie in `attachments`; die Bytes gibt nur `/guarded` mit Freigabe heraus, nie an die Uhr oder Apps vor 13.10.0. Neue Wege, Nachrichten zu zeigen, müssen `summary` nehmen.
 - Neue Bonjour-Typen in `NetworkScan` müssen auch in `NSBonjourServices` stehen, sonst findet iOS nichts.
@@ -62,6 +62,9 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Modelle, die auch die Uhr braucht, gehören in eigene Dateien ohne UIKit und ActivityKit. Beim Bauen kein `-sdk iphoneos` angeben, sonst baut das Uhr-Ziel falsch.
 - Welcher Ort gilt (Uhr oder iPhone), entscheidet nur `add_watch` im Server; die Angaben des iPhones werden dabei nie überschrieben.
 - Marker in einer SwiftUI-`Map` bekommen auf der Uhr keine `@Environment`-Objekte, die App stürzt sonst ab. `WatchFace` nutzt deshalb `WatchModel.shared`.
+- Ort auf Wunsch von der Uhr: `ask_watch` (Push `rj_locate`), `WatchReach.asked`. Nur solche Orte (`asked_at`) gelten auch, wenn Uhr und iPhone zusammen sind. Die Marke zum Warten (`presence_mark`) ändert sich bei beiden Geräten.
+- Geschützte Bilder: `GuardDepth` urteilt über die Entfernungen der Face-ID-Kamera (Test `GuardDepthSmoke`). Fehlen sie dort, bleibt das Bild zu; nur iPhones ohne Face ID prüfen ohne Tiefe.
+- Was der andere gerade still bekommt, sagt `hush` im Server (Ruhezeit oder Fokus). Neue Wege, im Chat zu senden, durch `ChatDraftModel.gate` führen.
 - Was ins Chatfenster gelegt wird (Plus-Menü), nie nach fester Bildschirmhöhe auslegen: `ScrollView` mit gemessener Höhe, sonst liegt es bei manchen iPhones unter der Kopfzeile.
 - „Per Apple Watch gesendet“ (`sent_from`) setzt der Server anhand von `X-RJ-Device: watch`, nie die App im Inhalt.
 - Auf watchOS 26 (Ultra 1, dafür den Simulator 26.5 nehmen) verhält sich die Chatliste anders als auf 27: Leiste erst überlagern, dann `ignoresSafeArea` für beide; beim ersten Füllen nicht nachscrollen, sonst bleibt der Chat leer.

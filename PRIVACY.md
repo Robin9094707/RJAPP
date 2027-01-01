@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.10.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.10.1)
+
+**Neu in 13.10.1:** Beim Ansehen geschützter Bilder misst die Face-ID-Kamera zusätzlich Entfernungen. Diese Messwerte bleiben im Arbeitsspeicher, werden sofort verworfen und nie gespeichert oder gesendet. Fragt jemand nach dem Ort, kann auch die Apple Watch antworten, nur wenn der Standort geteilt wird; gespeichert wird immer nur ihr letzter Ort.
 
 **Neu in 13.10.0:** Sprachanrufe laufen über den eigenen Server, der den Ton nur wenige Sekunden im Arbeitsspeicher weiterreicht und nie speichert. Gespeichert wird, wer wann angerufen hat und wie lange. Das Klingeln geht über Apple und enthält den Anzeigenamen. Der Ton ist auf dem Weg nur durch HTTPS geschützt, nicht Ende zu Ende verschlüsselt. Bei geschützten Bildern wertet das iPhone die Frontkamera nur auf dem Gerät aus; kein Kamerabild wird gespeichert oder übertragen. „Einmal ansehen“ löscht der Server nach dem Ansehen.
 

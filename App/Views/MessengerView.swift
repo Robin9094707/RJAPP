@@ -243,6 +243,8 @@ struct MessengerView: View {
         switch show {
         case "hold": if let row = store.rows.last(where: { $0.id == "c17" }) { actions.hold(row, CGRect(x: 148, y: 700, width: 238, height: 38)) }
         case "send", "send-time": text = "Ich freu mich auf dich"; NotificationCenter.default.post(name: .init("rj-preview-paint"), object: nil)
+        case "hush": text = "Schläfst du schon?"; model.gate(app.partner?.presence) {}
+        case "hush-field": text = ""; focused = true
         case "surprise": model.surprise = .init(words: "Ich denk an dich, mein Schatz, ich liebe dich")
         case "keyboard": for _ in 0..<2 { focused = true; try? await Task.sleep(for: .seconds(1.5)); focused = false; try? await Task.sleep(for: .seconds(1.3)) }
         case "gap", "switch":
@@ -486,6 +488,11 @@ struct MessengerView: View {
             Task { if words == message.payload.words { model.editing = nil; text = "" } else if await store.edit(message, text: words) { model.editing = nil; text = "" } }
             return
         }
+        // Planned ones come later, silent ones were chosen that way: there is nothing to ask.
+        if model.time != nil || model.silent { deliver(effect) } else { model.gate(app.partner?.presence, after: effect == nil ? 0 : 0.5) { deliver(effect) } }
+    }
+    private func deliver(_ effect: ChatEffect?) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.color = store.colors ? model.color : nil; payload.silent = model.silent ? true : nil; payload.notificationPriority = model.urgent && !model.silent ? "urgent" : nil
         let time = model.time
         let drafts = model.drafts, compact = model.compact
@@ -529,6 +536,7 @@ private struct ChatSheets: ViewModifier {
     @Binding var selecting: ChatMessage?
     @Binding var forwarding: ChatMessage?
     let partner: String
+    @Environment(AppState.self) private var app
     let pictures: [ChatViewerItem]
     let done: (String) -> Void
     func body(content: Content) -> some View {
@@ -537,13 +545,14 @@ private struct ChatSheets: ViewModifier {
                 switch sheet {
                 case .photos: ChatPhotoPicker { results in model.sheet = nil; model.add(results) }.ignoresSafeArea()
                 case .camera: MomentCameraView { result in model.sheet = nil; switch result { case .success(let media): model.add(media); case .failure(let error): if !(error is CancellationError) { model.note = error.localizedDescription } } }.ignoresSafeArea()
-                case .place: ChatPlacePicker { place in var payload = ChatPayload(); payload.place = place; payload.answer(model.reply); model.reply = nil; ChatStore.shared.send(payload) }
-                case .stickers: ChatStickerSheet { payload, drafts in var payload = payload; payload.answer(model.reply); model.reply = nil; ChatStore.shared.send(payload, drafts: drafts) }
+                case .place: ChatPlacePicker { place in var payload = ChatPayload(); payload.place = place; payload.answer(model.reply); let ready = payload; model.gate(app.partner?.presence, after: 0.6) { var ready = ready; ready.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false; ChatStore.shared.send(ready) } }
+                case .stickers: ChatStickerSheet { payload, drafts in var payload = payload; payload.answer(model.reply); let ready = payload; model.gate(app.partner?.presence, after: 0.6) { var ready = ready; ready.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false; ChatStore.shared.send(ready, drafts: drafts) } }
                 case .voice: VoiceComposerView()
                 case .plan: PlannerEditor(initial: nil, initialDate: .now, onSaved: { record in var payload = ChatPayload(); payload.text = "Ein gemeinsamer Plan: " + (record.payload.title ?? "Unsere Zeit"); payload.referenceID = record.id; ChatStore.shared.send(payload) })
                 case .look: NavigationStack { ChatLookView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { model.sheet = nil } } } }
                 }
             }
+            .sheet(item: $model.asking) { ChatHushSheet(ask: $0, partner: partner, urgent: $model.urgent) }
             .sheet(item: $model.surprise) { wish in SurpriseEditor(words: wish.words, tint: wish.color, moment: wish.moment) { words in if !wish.words.isEmpty { UserDefaults.standard.set("", forKey: "rjlove.chat-draft") }; done(words) } }
             .fullScreenCover(item: $viewing) { item in ChatViewer(items: pictures.contains(item) ? pictures : [item], selection: item.id) }
             .sheet(item: $document) { ChatDocumentView(url: $0.url).ignoresSafeArea() }

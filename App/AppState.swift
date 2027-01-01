@@ -1377,6 +1377,7 @@ extension AppState {
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
         if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
         if ProcessInfo.processInfo.arguments.contains("--focus") { presence.focused = true }
+        if ProcessInfo.processInfo.arguments.contains("--lab-watch") { presence.locationSharing = true; presence.watch = .init(); presence.watch?.apart = true; presence.watch?.worn = true; presence.watch?.since = Date.now.addingTimeInterval(-900).rjISO8601; presence.watch?.battery = 64; presence.watch?.source = "watch"; presence.watch?.choice = "watch" }
         if let words = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--status=") }) { presence.statusMessage = String(words.dropFirst(9)) }
         if let value = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--offline") }) { presence.offline = .init(since: Date.now.addingTimeInterval(-1500).rjISO8601, sure: !value.hasSuffix("maybe")) }
         if !ProcessInfo.processInfo.arguments.contains("--no-compare") { PreviewFixtures.surroundings() }

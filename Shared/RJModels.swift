@@ -60,6 +60,9 @@ struct PresencePayload: Codable, Hashable, Sendable {
     /// A running quiet time, also one from a plan. Sent from server 13.0.3 on.
     var quiet: Quiet?
     struct Quiet: Codable, Hashable, Sendable { var label: String?; var until: String? }
+    /// Messages arrive without a sound right now: because of a quiet time or a Focus, and whether an urgent one rings. Sent from server 13.10.1 on.
+    var hush: Hush?
+    struct Hush: Codable, Hashable, Sendable { var by: String?; var urgent: Bool? }
     /// No connection at all, as far as the server can tell. Sent from server 13.1.0 on.
     var offline: Offline?
     struct Offline: Codable, Hashable, Sendable { var since: String?; var sure: Bool?; var reason: String?; var empty: Bool { reason == "battery" } }
@@ -154,7 +157,7 @@ struct PresencePayload: Codable, Hashable, Sendable {
         case locationSharing = "location_sharing", permissions
         case statusMessage = "status_message"
         case appState = "app_state"
-        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, offline, watch, driving, ride, run
+        case statusExpiresAt = "status_expires_at", dndUntil = "dnd_until", focused, audio, music, quiet, hush, offline, watch, driving, ride, run
         case radioPauseUntil = "radio_pause_until", radioPauseMessage = "radio_pause_message"
         case deviceName = "device_name"
         case appVersion = "app_version", iosVersion = "ios_version", thermal, linkQuality = "link_quality"
@@ -441,6 +444,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var fartStatusEnabled: Bool? = nil, storageEnabled: Bool? = nil, localTranscriptEnabled: Bool? = nil
     /// From 13.4.0: the watch without the iPhone.
     var watchEnabled: Bool? = nil
+    /// From server 13.10.1 on: the watch can be asked for its place.
+    var watchLocateEnabled: Bool? = nil
     /// From 13.6.0: bus and train, corrections, the ride as a Live Activity, and how far somebody listened.
     var rideEnabled: Bool? = nil, voiceHeardEnabled: Bool? = nil
     /// From 13.7.0: place alerts, rules, birthdays and the company on the way.
@@ -463,7 +468,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
-        case watchEnabled = "watch_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
+        case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"

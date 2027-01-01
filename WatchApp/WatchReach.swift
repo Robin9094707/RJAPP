@@ -87,6 +87,16 @@ import WidgetKit
     }
     /// The iPhone noticed a run and the server asks for the pulse.
     func tellRun() async { guard WatchModel.shared.account != nil else { return }; await report() }
+    /// Somebody wants to know where this is, right now. Answered also side by side with the iPhone: the server decides whose place counts.
+    func asked() async {
+        guard WatchModel.shared.account != nil else { return }
+        if WCSession.default.activationState == .activated {
+            if await ask() == true { WatchNet.shared.near = true; patience?.cancel(); pinged = nil; lost = false; apart = false }
+            else if WCSession.default.isCompanionAppInstalled { if lost { apart = true } else if let pinged, open { if Date.now.timeIntervalSince(pinged) > 120 { apart = true } } else { letter() } }
+        }
+        for _ in 0..<20 where busy { try? await Task.sleep(for: .seconds(1)) }
+        await report(asked: true)
+    }
     func check() async -> PresencePayload.Watch.Check {
         let device = WKInterfaceDevice.current(), notices = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         var value = PresencePayload.Watch.Check()
@@ -111,18 +121,19 @@ import WidgetKit
 
     // MARK: Telling the server
 
-    private func report() async {
+    private func report(asked: Bool = false) async {
         guard !busy, let api = WatchModel.shared.api else { return }
         busy = true; defer { busy = false }
         let state = apart, check = await check()
         var body: [String: Any] = ["apart": state]
         if let data = try? JSONEncoder().encode(check), let known = try? JSONSerialization.jsonObject(with: data) { body["check"] = known }
-        if state {
+        if asked { body["asked"] = true }
+        if state || asked {
             let device = WKInterfaceDevice.current(), loading = device.batteryState == .charging || device.batteryState == .full
             if device.batteryLevel >= 0 { body["battery_level"] = Int((device.batteryLevel * 100).rounded()) }
             body["charging"] = loading
             body["worn"] = loading ? false : await worn()
-            if sharing, let place = await locate() {
+            if sharing, let place = await locate(fresh: asked) {
                 body["latitude"] = place.coordinate.latitude; body["longitude"] = place.coordinate.longitude
                 body["horizontal_accuracy"] = place.horizontalAccuracy; body["location_timestamp"] = place.timestamp.rjISO8601
             }
@@ -153,14 +164,17 @@ import WidgetKit
         if sharing, places.authorizationStatus == .notDetermined { places.requestAlwaysAuthorization() }
         else if pulse { await WatchRun.shared.ask() }
     }
-    private func locate() async -> CLLocation? {
+    private func locate(fresh: Bool = false) async -> CLLocation? {
         guard places.authorizationStatus == .authorizedAlways || places.authorizationStatus == .authorizedWhenInUse else { return nil }
-        if let last = places.location, last.timestamp.timeIntervalSinceNow > -120, last.horizontalAccuracy >= 0, last.horizontalAccuracy < 200 { return last }
-        return await withCheckedContinuation { done in
+        if let last = places.location, last.timestamp.timeIntervalSinceNow > (fresh ? -10 : -120), last.horizontalAccuracy >= 0, last.horizontalAccuracy < (fresh ? 60 : 200) { return last }
+        places.desiredAccuracy = fresh ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
+        let found: CLLocation? = await withCheckedContinuation { done in
             waiting.append(done); guard waiting.count == 1 else { return }
             places.requestLocation()
             Task { try? await Task.sleep(for: .seconds(18)); self.found(nil) }
         }
+        // Better the last known place with its honest time than none at all.
+        return found ?? (fresh ? places.location.flatMap { $0.horizontalAccuracy >= 0 && $0.timestamp.timeIntervalSinceNow > -1800 ? $0 : nil } : nil)
     }
     private func found(_ place: CLLocation?) { let all = waiting; waiting = []; if !all.isEmpty, place == nil { places.stopUpdatingLocation() }; all.forEach { $0.resume(returning: place) } }
 }

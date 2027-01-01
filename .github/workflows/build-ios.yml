@@ -47,11 +47,13 @@ jobs:
           python3 -m py_compile Backend/rj_love_server.py
           python3 Scripts/validate_project.py
           python3 -m unittest -q Tests/test_widget_profiles.py
-          python3 -m unittest -q Tests/test_cinema42.py Tests/test_dashboard43.py Tests/test_documents431.py Tests/test_server60.py Tests/test_server70.py Tests/test_server80.py Tests/test_server90.py Tests/test_server100.py Tests/test_server110.py Tests/test_server120.py Tests/test_server121.py Tests/test_server130.py Tests/test_server131.py Tests/test_server132.py Tests/test_server133.py Tests/test_server134.py Tests/test_server135.py Tests/test_server136.py Tests/test_server137.py Tests/test_server138.py Tests/test_server139.py Tests/test_server1310.py
+          python3 -m unittest -q Tests/test_cinema42.py Tests/test_dashboard43.py Tests/test_documents431.py Tests/test_server60.py Tests/test_server70.py Tests/test_server80.py Tests/test_server90.py Tests/test_server100.py Tests/test_server110.py Tests/test_server120.py Tests/test_server121.py Tests/test_server130.py Tests/test_server131.py Tests/test_server132.py Tests/test_server133.py Tests/test_server134.py Tests/test_server135.py Tests/test_server136.py Tests/test_server137.py Tests/test_server138.py Tests/test_server139.py Tests/test_server1310.py Tests/test_server13101.py
           swiftc Shared/HomeShortcuts.swift Shared/HomeLayout.swift Tests/PreferencesSmoke.swift -o /tmp/rj-preferences-smoke
           /tmp/rj-preferences-smoke
           swiftc Shared/QuickCaptureRequest.swift Tests/QuickCaptureSmoke.swift -o /tmp/rj-quick-capture-smoke
           /tmp/rj-quick-capture-smoke
+          swiftc -parse-as-library App/Guard/GuardDepth.swift Tests/GuardDepthSmoke.swift -o /tmp/rj-guard-depth-smoke
+          /tmp/rj-guard-depth-smoke
           swiftc -parse-as-library CallShared/CallSound.swift Tests/CallAudioSmoke.swift -o /tmp/rj-call-audio-smoke
           /tmp/rj-call-audio-smoke
 
@@ -113,26 +115,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s RJ-Love-13.10.0-Komplettpaket.zip
-          unzip -t RJ-Love-13.10.0-Komplettpaket.zip
+          test -s RJ-Love-13.10.1-Komplettpaket.zip
+          unzip -t RJ-Love-13.10.1-Komplettpaket.zip
           python3 - <<'PY'
           import json, zipfile
-          archive = zipfile.ZipFile('RJ-Love-13.10.0-Komplettpaket.zip')
+          archive = zipfile.ZipFile('RJ-Love-13.10.1-Komplettpaket.zip')
           names = set(archive.namelist())
-          prefix = 'RJ-Love-13.10.0/'
+          prefix = 'RJ-Love-13.10.1/'
           required = {prefix + 'RJ-Love-unsigned.ipa', prefix + 'Backend/rj_love_server.py', prefix + 'manifest.json'}
           assert required <= names, 'Missing complete-package contents: ' + str(required - names)
           manifest = json.loads(archive.read(prefix + 'manifest.json'))
-          assert manifest['version'] == '13.10.0' and manifest['build'] == 1400
+          assert manifest['version'] == '13.10.1' and manifest['build'] == 1400
           PY
 
       - name: Upload complete package
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: RJ-Love-13.10.0-Komplettpaket
+          name: RJ-Love-13.10.1-Komplettpaket
           path: |
-            RJ-Love-13.10.0-Komplettpaket.zip
+            RJ-Love-13.10.1-Komplettpaket.zip
             Backend/rj_love_server.py
           if-no-files-found: error
           retention-days: 30

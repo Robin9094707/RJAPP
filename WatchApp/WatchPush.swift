@@ -32,8 +32,10 @@ import WidgetKit
         do { try await api.post("/v1/devices", ["device_token": token, "environment": place, "bundle_id": Bundle.main.bundleIdentifier ?? "", "device_id": "watch"]); told = account.token + token } catch {}
     }
     static func arrived(_ info: [AnyHashable: Any]) async -> WKBackgroundFetchResult {
+        if info["rj_call_over"] != nil || info["rj_event_kind"] as? String == "missed_call" { WatchCall.tidy() }
         async let told: Void = confirm(info)
         let value = try? await WatchAPI()?.glance(); await told
+        if info["rj_locate"] != nil || info["rj_event_kind"] as? String == "location_nudge" { await WatchReach.shared.asked() }
         if info["rj_run"] != nil { await WatchReach.shared.tellRun() }
         await WatchReach.shared.tick()
         guard let value else { return .failed }

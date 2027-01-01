@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
     var reply: ChatMessage?
     var editing: ChatMessage?
     var urgent = false
+    /// The question before something is sent into a quiet time.
+    var asking: Ask?
     /// "Mit Effekt antworten": the send button first asks for the effect.
     var withEffect = false
     /// The colour of the next message only.
@@ -57,6 +59,7 @@ struct ChatComposer: View {
     @Environment(AppState.self) private var app
     @AppStorage("rjlove.keyboard-dismiss-after-send") private var closeKeyboardAfterSend = false
     private var recording: Bool { voice.active }
+    private var hush: ChatHush? { ChatHush.of(app.partner?.presence) }
     private func add(_ words: String) { text += (text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " ") + words }
     private var ready: Bool { model.preparing == 0 && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.drafts.isEmpty) && text.count <= 4000 }
 
@@ -74,7 +77,8 @@ struct ChatComposer: View {
                 VStack(spacing: 0) {
                     if let message = model.editing { banner("Nachricht bearbeiten", message.payload.summary, "pencil") { model.editing = nil; text = "" } }
                     else if let message = model.reply { banner((model.withEffect ? "Effekt für " : "Antwort an ") + (message.ownerID == ChatStore.shared.me ? "dich selbst" : partner), message.payload.summary, model.withEffect ? "sparkles" : "arrowshape.turn.up.left.fill") { model.reply = nil; model.withEffect = false } }
-                    if model.urgent { banner("Wichtig", "Kommt auch bei Fokus und Ruhe an", "exclamationmark.bubble.fill", .orange) { model.urgent = false } }
+                    if let hush, model.editing == nil { ChatHushBanner(hush: hush, partner: partner, urgent: $model.urgent) }
+                    else if model.urgent { banner("Wichtig", "Kommt auch bei Fokus und Ruhe an", "exclamationmark.bubble.fill", .orange) { model.urgent = false } }
                     if !model.drafts.isEmpty || model.preparing > 0 { tray }
                     // The field stays underneath: the keyboard remains open and nothing jumps.
                     // Covered instead of switched off: a field that takes no touches closes the keyboard.
@@ -88,7 +92,7 @@ struct ChatComposer: View {
             }
         }
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
-        .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
+        .animation(.spring(duration: 0.32, bounce: 0.15), value: model.reply?.id).animation(.spring(duration: 0.32, bounce: 0.15), value: model.editing?.id).animation(.spring(duration: 0.3), value: model.urgent).animation(.spring(duration: 0.35, bounce: 0.1), value: hush).animation(.spring(duration: 0.28, bounce: 0.3), value: micVisible)
         .fileImporter(isPresented: $model.importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { if case .success(let files) = $0 { model.add(files: files) } }
         .fullScreenCover(isPresented: $effects) { picker }
         #if DEBUG
@@ -121,7 +125,7 @@ struct ChatComposer: View {
     private func togglePlus() { withAnimation(.spring(duration: 0.38, bounce: 0.22)) { model.menu.toggle() }; if model.menu { focused = false }; Haptics.impact(.light) }
     private var field: some View {
         HStack(alignment: .bottom, spacing: 2) {
-            ChatInput(text: $text, focused: $focused, placeholder: model.dictating ? "Wird zu Text …" : model.drafts.isEmpty ? "Nachricht" : "Etwas dazu schreiben", tint: theme.tint, received: { model.drafts.append($0) }, dropped: { model.take($0, words: add) }, hovering: { model.hovering = $0 }).transaction { $0.animation = nil }.padding(.leading, 9)
+            ChatInput(text: $text, focused: $focused, placeholder: model.dictating ? "Wird zu Text …" : model.drafts.isEmpty ? (hush != nil && !model.urgent && model.editing == nil ? "Stille Nachricht" : "Nachricht") : "Etwas dazu schreiben", tint: theme.tint, received: { model.drafts.append($0) }, dropped: { model.take($0, words: add) }, hovering: { model.hovering = $0 }).transaction { $0.animation = nil }.padding(.leading, 9)
             if focused, text.isEmpty { Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").font(.subheadline).foregroundStyle(.secondary).frame(width: 34, height: 40) }.buttonStyle(.plain).accessibilityLabel("Tastatur schließen").accessibilityIdentifier("chat-dismiss-keyboard").transition(.opacity) }
             if model.dictating { ProgressView().frame(width: 36, height: 40).accessibilityLabel("Wird in Text umgewandelt") }
             else if app.features?.speechReady == true || SpeechEngine.chosen == .device && LocalSpeech.shared.state == .ready, text.isEmpty, model.editing == nil { Button { voice.handsFree(dictating: true) } label: { Image(systemName: "text.bubble").font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diktieren").accessibilityIdentifier("chat-dictate").transition(.opacity) }
@@ -210,11 +214,15 @@ struct ChatComposer: View {
         }
     }
     /// The send button was held: the recording lies above the field and the choice opens.
-    private func prepare(_ clip: ChatVoiceModel.Clip) {
+    private func prepare(_ clip: ChatVoiceModel.Clip, choosing: Bool = true) {
         withAnimation(.spring(duration: 0.3)) { model.drafts.append(ChatDraft(kind: .audio, file: clip.file, mime: "audio/mp4", name: "Sprachnachricht.m4a", duration: clip.seconds, waveform: clip.wave)) }
+        guard choosing else { return }
         Haptics.impact(.medium); focused = false; Task { try? await Task.sleep(for: .milliseconds(250)); effects = true }
     }
     private func sendVoice(_ clip: ChatVoiceModel.Clip) {
+        model.gate(app.partner?.presence) { prepare(clip, choosing: false) } send: { deliver(clip) }
+    }
+    private func deliver(_ clip: ChatVoiceModel.Clip) {
         var payload = ChatPayload(); payload.answer(model.reply); payload.notificationPriority = model.urgent ? "urgent" : nil; model.reply = nil; model.urgent = false
         ChatStore.shared.send(payload, drafts: [ChatDraft(kind: .audio, file: clip.file, mime: "audio/mp4", name: "Sprachnachricht.m4a", duration: clip.seconds, waveform: clip.wave)])
     }

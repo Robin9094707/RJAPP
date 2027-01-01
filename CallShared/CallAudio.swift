@@ -38,10 +38,12 @@ final class CallAudio: @unchecked Sendable {
                          center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in self?.queue.async { if self?.wanted == true { self?.open() } } }]
         }
     }
-    func stop() {
-        queue.sync { [self] in
+    /// Never waits for the sound hardware: on a watch that can take a second, and the screen would stand still for it.
+    func stop(_ then: (@Sendable () -> Void)? = nil) {
+        lock.withLockUnchecked { letters = []; tone = .none; mine = 0; theirs = 0; silent = false }
+        queue.async { [self] in
             wanted = false; timer?.cancel(); timer = nil; observers.forEach { NotificationCenter.default.removeObserver($0) }; observers = []
-            close(); lock.withLockUnchecked { letters = []; tone = .none; mine = 0; theirs = 0; silent = false }
+            close(); then?()
         }
     }
     private func close() { guard let old = engine else { return }; engine = nil; attempt { old.stop() } }
@@ -54,7 +56,8 @@ final class CallAudio: @unchecked Sendable {
         close(); let fresh = AVAudioEngine(); var running = false
         let fine = attempt {
             #if !targetEnvironment(simulator)
-            try? fresh.inputNode.setVoiceProcessingEnabled(true)
+            // If the echo cancellation does not come up, a call without it is better than none.
+            if tries < 4 { try? fresh.inputNode.setVoiceProcessingEnabled(true) }
             #endif
             let input = fresh.inputNode, format = input.outputFormat(forBus: 0)
             let speaker = AVAudioSourceNode(format: CallCodec.pcm) { [weak self] _, _, frames, list -> OSStatus in self?.render(Int(frames), list); return noErr }

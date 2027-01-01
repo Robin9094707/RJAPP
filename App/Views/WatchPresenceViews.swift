@@ -40,14 +40,16 @@ struct PlaceSourcePicker: View {
             VStack(alignment: .leading, spacing: 7) {
                 Picker("Standort von", selection: Binding { chosen ?? known } set: { choose($0) }) {
                     Text("Automatisch").tag("auto")
-                    Label("Uhr", systemImage: "applewatch").tag("watch")
-                    Label("iPhone", systemImage: "iphone").tag("phone")
+                    Text("Apple Watch").tag("watch")
+                    Text("iPhone").tag("phone")
                 }.pickerStyle(.segmented).accessibilityIdentifier("place-source")
                 Label(problem ?? hint(watch, chosen ?? known), systemImage: watch.source == "watch" ? "applewatch" : "iphone").font(.caption).foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)).contentTransition(.opacity)
             }.onChange(of: known) { chosen = nil }
         }
     }
     private func hint(_ watch: PresencePayload.Watch, _ choice: String) -> String {
+        if watch.apart != true, watch.source == "watch" { return choice == "watch" ? "Ort der Apple Watch" : "Ort der Apple Watch, das iPhone antwortet gerade nicht" }
+        if watch.apart != true, choice == "watch", app.features?.watchLocateEnabled == true { return "Uhr und iPhone sind zusammen. Mit „Ort aktualisieren“ fragst du die Apple Watch" }
         if watch.apart != true { return "Uhr und iPhone sind zusammen" }
         if watch.source == "watch" { return choice == "watch" && watch.worn != true ? "Ort der Uhr, sie wird gerade nicht getragen" : "Ort der Uhr, sie meldet sich ab und zu" }
         return choice == "watch" ? "Von der Uhr gibt es noch keinen Ort, deshalb der vom iPhone" : "Ort des iPhones"

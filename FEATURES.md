@@ -1,4 +1,8 @@
-# RJ Love – aktuelle Funktionen (App 13.11.0)
+# RJ Love – aktuelle Funktionen (App 13.12.0)
+
+## Stand 13.12.0
+- Der Chat trennt Tastatureingaben vom Aufbau des Verlaufs. Die Bilderliste entsteht erst beim Öffnen.
+- Scrollen und gezielte Sprünge haben Vorrang vor automatischen Korrekturen am Chatende.
 
 ## Stand 13.11.0
 - „Unsere Orte“: Adresse suchen, Nadel und Radius ziehen, Name und Art wählen. Neue Orte melden sich erst, wenn jemand das einschaltet.

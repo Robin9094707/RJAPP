@@ -13,6 +13,8 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "chat-flow", symbol: "text.bubble.fill", tint: LovePalette.blue, title: "In Ruhe schreiben und lesen",
+                        detail: "Der Chat reagiert schneller beim Tippen. Liest du weiter oben, kannst du dort weiterlesen, auch wenn gerade eine Nachricht ankommt."),
         WhatsNewFeature(id: "places", symbol: "house.and.flag.fill", tint: LovePalette.pink, title: "Unsere Orte",
                         detail: "Adresse suchen, Nadel und Kreis ziehen, Namen geben. Dann steht oben „Zuhause“ statt der Straße. Neue Orte bleiben still, bis ihr Mitteilungen einschaltet."),
         WhatsNewFeature(id: "place-rules", symbol: "calendar.badge.clock", tint: LovePalette.blue, title: "Nur wenn es passt",
@@ -161,7 +163,7 @@ struct WhatsNewView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 26) {
+            LazyVStack(spacing: 26) {
                 hero
                 VStack(spacing: 10) {
                     ForEach(Self.features) { featureRow($0) }

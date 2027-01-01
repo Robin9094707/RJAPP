@@ -85,6 +85,11 @@ version_match = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', project)
 if version_match is None:
     fail("missing MARKETING_VERSION in project.yml")
 app_version = version_match.group(1)
+build_match = re.search(r'CURRENT_PROJECT_VERSION:\s*"(\d+)"', project)
+if not build_match or f"manifest['build'] == {build_match.group(1)}" not in workflow:
+    fail("workflow build number does not match project.yml")
+if not (ROOT / f"RELEASE-{app_version}.md").is_file():
+    fail("release notes are missing")
 package_name = f"RJ-Love-{app_version}-Komplettpaket.zip"
 packager = (ROOT / "Scripts/package_release.py").read_text()
 if package_name not in packager or package_name not in workflow:

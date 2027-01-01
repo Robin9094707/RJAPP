@@ -48,7 +48,13 @@ import UniformTypeIdentifiers
 
 struct ChatComposer: View {
     @Bindable var model: ChatDraftModel
-    @Binding var text: String
+    static let draftKey: String = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview") { return "rjlove.preview-chat-draft" }
+        #endif
+        return "rjlove.chat-draft"
+    }()
+    @AppStorage(ChatComposer.draftKey) private var text = ""
     @Binding var focused: Bool
     let theme: ChatTheme
     let partner: String
@@ -99,6 +105,9 @@ struct ChatComposer: View {
         .onReceive(NotificationCenter.default.publisher(for: .init("rj-preview-paint"))) { _ in effects = true }
         #endif
         .fullScreenCover(item: $cropping) { draft in CropView(file: draft.original ?? draft.file, note: draft.kind == .live ? "Ein zugeschnittenes Live Photo wird zu einem normalen Foto." : nil) { cut(draft, $0) } }
+        .onChange(of: text) { _, value in
+            if value.isEmpty { ChatStore.shared.stopTyping() } else { ChatStore.shared.type() }
+        }
         .onChange(of: focused) { _, on in if on { withAnimation { model.menu = false } } }
         .task { if SpeechEngine.chosen == .device { await LocalSpeech.shared.refresh() } }
         .onAppear { ChatVoiceModel.ready(); voice.failed = { model.note = $0 }; voice.send = { sendVoice($0) }; voice.prepared = { prepare($0) }; voice.dictated = { write($0) } }

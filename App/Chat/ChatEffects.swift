@@ -307,6 +307,12 @@ struct ChatArrival: ViewModifier {
 
 /// Invisible ink: glittering dust that a finger wipes away.
 struct ChatInk: ViewModifier {
+    // The positions never change. Only the small movements depend on the clock.
+    private static let seeds: [CGPoint] = (0..<520).map { index in
+        let a = sin(Double(index) * 12.9898) * 43758.5453
+        let b = sin(Double(index) * 78.233) * 12543.123
+        return CGPoint(x: a - floor(a), y: b - floor(b))
+    }
     let active: Bool
     let dust: Color
     @State private var revealed = false
@@ -318,11 +324,21 @@ struct ChatInk: ViewModifier {
             content.blur(radius: revealed ? 0 : 14).opacity(revealed ? 1 : 0.25)
                 .overlay {
                     TimelineView(.animation(minimumInterval: 1 / 24, paused: revealed || calm || resting)) { line in
-                        Canvas { c, s in
-                            let t = line.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1000), count = Int(min(520, s.width * s.height / 34))
+                        Canvas(rendersAsynchronously: true) { c, s in
+                            let t = line.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1000)
+                            let count = Int(min(520, s.width * s.height / 34))
+                            // Batch equally bright dots, keeping the colour dynamic in dark mode.
+                            var paths = Array(repeating: Path(), count: 16)
                             for i in 0..<count {
-                                let a = sin(Double(i) * 12.9898) * 43758.5453, b = sin(Double(i) * 78.233) * 12543.123, x = (a - floor(a)) * s.width + sin(t * 1.3 + Double(i)) * 3, y = (b - floor(b)) * s.height + cos(t * 1.1 + Double(i)) * 3, d = 0.8 + abs(sin(t * 2 + Double(i) * 1.7)) * 1.7
-                                c.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(dust.opacity(0.35 + 0.6 * abs(sin(t * 1.6 + Double(i))))))
+                                let seed = Self.seeds[i], phase = Double(i)
+                                let x = seed.x * s.width + sin(t * 1.3 + phase) * 3
+                                let y = seed.y * s.height + cos(t * 1.1 + phase) * 3
+                                let d = 0.8 + abs(sin(t * 2 + phase * 1.7)) * 1.7
+                                let level = Int((15 * abs(sin(t * 1.6 + phase))).rounded())
+                                paths[level].addEllipse(in: CGRect(x: x, y: y, width: d, height: d))
+                            }
+                            for i in paths.indices where !paths[i].isEmpty {
+                                c.fill(paths[i], with: .color(dust.opacity(0.35 + 0.04 * Double(i))))
                             }
                         }
                     }.opacity(revealed ? 0 : 1).allowsHitTesting(false)

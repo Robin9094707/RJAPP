@@ -59,13 +59,12 @@ struct ChatRowView: View, Equatable {
     let partner: String
     let highlighted: Bool
     let actions: ChatActions
-    static func == (a: Self, b: Self) -> Bool { a.row == b.row && a.mine == b.mine && a.theme == b.theme && a.quoted == b.quoted && a.highlighted == b.highlighted && a.partner == b.partner }
+    static func == (a: Self, b: Self) -> Bool { a.row == b.row && a.mine == b.mine && a.theme == b.theme && a.quoted == b.quoted && a.quotedMine == b.quotedMine && a.highlighted == b.highlighted && a.partner == b.partner }
 
     @State private var pressed = false
     @State private var frame = FrameBox()
     @State private var pull: CGFloat = 0
     @State private var arrival = 0
-    @State private var born = Date.now
     private final class FrameBox {
         var rect = CGRect.zero, size = CGSize.zero
         /// The bubble shrinks a little under the finger; lifted out it needs its full size, or its words would wrap anew.
@@ -336,23 +335,37 @@ struct ChatBubbleContent: View {
 }
 
 enum ChatText {
-    private static let cache = NSCache<NSString, NSAttributedString>()
+    private final class Prepared {
+        let value: AttributedString
+        init(_ value: NSAttributedString) { self.value = AttributedString(value) }
+    }
+    private static let cache: NSCache<NSString, Prepared> = {
+        let cache = NSCache<NSString, Prepared>()
+        cache.countLimit = 384
+        cache.totalCostLimit = 1 << 20
+        return cache
+    }()
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue | NSTextCheckingResult.CheckingType.phoneNumber.rawValue)
     static func linked(_ text: String, ink: Color) -> AttributedString {
-        if let known = cache.object(forKey: text as NSString) { return AttributedString(known) }
+        if let known = cache.object(forKey: text as NSString) { return known.value }
         let result = NSMutableAttributedString(string: text)
         detector?.enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) { match, _, _ in
             guard let match else { return }
             let url = match.url ?? match.phoneNumber.flatMap { URL(string: "tel:" + $0.filter { $0.isNumber || $0 == "+" }) }
             if let url { result.addAttributes([.link: url, .underlineStyle: 1], range: match.range) }
         }
-        cache.setObject(result, forKey: text as NSString)
-        return AttributedString(result)
+        let prepared = Prepared(result)
+        cache.setObject(prepared, forKey: text as NSString, cost: text.utf8.count)
+        return prepared.value
     }
     static func onlyEmoji(_ text: String) -> Int? {
-        let value = text.filter { !$0.isWhitespace }
-        guard (1...3).contains(value.count), value.allSatisfy({ $0.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F } && !$0.isLetter }) else { return nil }
-        return value.count
+        var count = 0
+        for character in text where !character.isWhitespace {
+            guard count < 3, !character.isLetter,
+                  character.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }) else { return nil }
+            count += 1
+        }
+        return count == 0 ? nil : count
     }
 }
 
@@ -373,11 +386,14 @@ struct ChatThumb: View {
             else if !fit { Rectangle().fill(.quaternary).overlay { Image(systemName: item.kind == .video ? "video.fill" : "photo.fill").foregroundStyle(.tertiary) } }
         }
         .clipped()
-        .task(id: item.assetID + message.id) {
+        .task(id: [message.id, item.assetID]) {
             // Already in memory, for example when scrolling back: nothing to prepare a second time.
-            if let known { image = known; return }
+            if let known { image = known; blurred = nil; return }
             if image == nil, let data = item.preview.flatMap({ Data(base64Encoded: $0) }) { blurred = UIImage(data: data) }
-            if let loaded = await small ? ChatMedia.shared.tile(item, of: message, api: app.api) : ChatMedia.shared.thumbnail(item, of: message, api: app.api) { withAnimation(.easeOut(duration: image == nil && blurred != nil ? 0.25 : 0)) { image = loaded } }
+            if let loaded = await small ? ChatMedia.shared.tile(item, of: message, api: app.api) : ChatMedia.shared.thumbnail(item, of: message, api: app.api) {
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: image == nil && blurred != nil ? 0.25 : 0)) { image = loaded; blurred = nil }
+            }
         }
     }
 }
@@ -436,7 +452,11 @@ struct ChatGIF: View {
         ZStack { if file == nil, item.kind != .sticker || missing { ChatThumb(item: item, message: message, fit: fit) }; if let file { AnimatedPicture(file: file, fit: fit).allowsHitTesting(false) } }.contentShape(Rectangle())
             .task(id: item.assetID) {
                 if item.assetID.isEmpty { file = ChatSender.shared.items.first { $0.id == message.id }?.files.first { !$0.isVideo && message.payload.attachments?[safe: $0.index] == item }.map { ChatOutbox.home(message.id).appendingPathComponent($0.file) } }
-                else { file = try? await ChatMedia.shared.file(item, api: app.api) }
+                else {
+                    let loaded = try? await ChatMedia.shared.file(item, api: app.api)
+                    guard !Task.isCancelled else { return }
+                    file = loaded
+                }
                 missing = file == nil
             }
     }
@@ -489,6 +509,12 @@ private struct ChatPlaceCard: View {
     let tail: Bool
     @State private var image: UIImage?
     @Environment(\.colorScheme) private var scheme
+    private static let maps: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 12
+        return cache
+    }()
+    private var mapKey: String { "\(place.latitude),\(place.longitude),\(scheme)" }
     var body: some View {
         Button {
             let item = MKMapItem(location: CLLocation(latitude: place.latitude, longitude: place.longitude), address: nil); item.name = place.name ?? "Standort"; item.openInMaps()
@@ -498,11 +524,18 @@ private struct ChatPlaceCard: View {
                 VStack(alignment: .leading, spacing: 2) { Text(place.name?.isEmpty == false ? place.name! : "Standort").font(.subheadline.weight(.semibold)).lineLimit(1); if let address = place.address, !address.isEmpty { Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading) } }.padding(.horizontal, 13).padding(.vertical, 9)
             }.frame(width: 252, alignment: .leading).background { BubbleShape(mine: mine, tail: tail).fill(Color.chatTheirs) }.clipShape(BubbleShape(mine: mine, tail: tail))
         }.buttonStyle(.plain).accessibilityLabel("Standort: \(place.name ?? ""). In Karten öffnen")
-            .task(id: scheme) {
+            .task(id: mapKey) {
+                let key = mapKey as NSString
+                if let saved = Self.maps.object(forKey: key) { image = saved; return }
+                // A card passed during a fast swipe may already be gone by the next frame.
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled else { return }
                 let options = MKMapSnapshotter.Options(); options.size = CGSize(width: 252, height: 142)
                 options.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude), latitudinalMeters: 700, longitudinalMeters: 700)
                 options.traitCollection = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-                image = try? await MKMapSnapshotter(options: options).start().image
+                guard let map = try? await MKMapSnapshotter(options: options).start().image else { return }
+                Self.maps.setObject(map, forKey: key)
+                if !Task.isCancelled { image = map }
             }
     }
 }
@@ -543,7 +576,7 @@ private struct ChatLinkCard: View {
                 }.foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 10).background(ink.opacity(0.10))
             }.frame(width: Self.width).clipShape(UnevenRoundedRectangle(topLeadingRadius: 18.5, bottomLeadingRadius: alone ? 18.5 : 0, bottomTrailingRadius: alone ? 18.5 : 0, topTrailingRadius: 18.5, style: .continuous))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(.isLink).task(id: url) { card = ChatLinks.shared.peek(url); if card == nil { let loaded = await ChatLinks.shared.card(url); withAnimation(.easeOut(duration: 0.2)) { card = loaded } } }
+        }.buttonStyle(.plain).accessibilityAddTraits(.isLink).task(id: url) { card = ChatLinks.shared.peek(url); if card == nil { let loaded = await ChatLinks.shared.card(url); guard !Task.isCancelled else { return }; withAnimation(.easeOut(duration: 0.2)) { card = loaded } } }
     }
 }
 

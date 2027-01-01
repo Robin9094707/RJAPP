@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.17.0 (Build 1470), Python-Server 13.17.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.17.1 (Build 1471), Python-Server 13.17.1, Protokoll 5.**
 
+- **[13.17.1 – Nur noch echte Fahrten](RELEASE-13.17.1.md):** GPS-Sprünge starten keine Autofahrt mehr, Fahrten lassen sich von Hand beenden, speichern oder verwerfen.
 - **[13.17.0 – Schlaf für euch zwei](RELEASE-13.17.0.md):** Schlaf und Aufwachen werden von selbst erkannt, Schlafindex, Guten-Morgen-Karte, Schlafseite mit Verlauf bis zwei Jahre, auch auf der Apple Watch.
 - **[13.16.0 – Worte mit Gefühl, Nickerchen](RELEASE-13.16.0.md):** Text im Chat formatieren und verstecken, Nickerchen und Ausruhen bis zu vier Stunden, Diktat ergänzt nur noch, Videos mit der Kamera, Anmeldung im iCloud-Schlüsselbund.
 - **[13.15.0 – Chat neu gebaut, Videos in der App](RELEASE-13.15.0.md):** Neue Chatliste ohne Springen, auch bei riesigen Verläufen, Videos von TikTok, YouTube, Instagram, Facebook und mehr direkt in der App, Fotowunsch über das Plus, modernere Karten.

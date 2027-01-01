@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.17.0"
+APP_VERSION = "13.17.1"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -2148,6 +2148,8 @@ class JourneyService:
     SILENT_SECONDS = 2700   # no signal in the middle of a drive: a tunnel, a flat battery or a server that was away
     CHANGE_SECONDS = 270    # so long after getting off an unknown place may only be a change or a petrol station
     VEHICLES = ("car", "bus", "tram", "train")
+    JUMP_REACH = 800        # Wi-Fi and cell towers throw a position this far without anybody moving
+    CALM_SECONDS = 900
     LEAVE_RADIUS = 150
     MERGE_SECONDS = 240     # a red light or a short stop is not a place
     MAX_ACCURACY = 1500
@@ -2156,6 +2158,7 @@ class JourneyService:
     def __init__(self, app):
         self.app = app
         self.lock = threading.RLock()
+        self.calm = {}          # who said that it is no drive is not contradicted by the next bad position
         self.rest_until = 0.0   # after a restart the iPhones first get time to hand in what they measured meanwhile
 
     # What else is known about a trip. The table of trips itself stays as older versions know it.
@@ -2296,7 +2299,13 @@ class JourneyService:
             moved = distance_m(last["latitude"], last["longitude"], p["lat"], p["lon"])
             # A jump that no car can make is a measuring error; it is only believed when it stays.
             if seconds < 600 and moved > 400 and moved / max(1, seconds) > 90: return 0
-            if speed is None and seconds <= 180 and moved > p["acc"] + last["accuracy"]: speed = moved / max(1, seconds)
+            if seconds <= 30 and moved > 120 and moved / max(1, seconds) > 70 and (speed is None or speed * max(1, seconds) * 3 < moved): return 0
+            # Satellites measured it, and the way fits. Two positions alone only give a guess, and a jump makes any number out of it.
+            way = (speed or 0) * seconds; room = p["acc"] + last["accuracy"] + 20
+            proven = speed is not None and p["acc"] <= 100 and (seconds > 180 or way * 0.3 - room <= moved <= way * 3 + room)
+            if speed is None and 5 <= seconds <= 180 and moved > p["acc"] + last["accuracy"] and moved / seconds <= 70: speed = moved / seconds
+        else: proven = False
+        measured = p["speed"] is not None
         visit = db.execute("SELECT * FROM place_visits WHERE user_id=? AND open=1 ORDER BY arrived_at DESC LIMIT 1", (user_id,)).fetchone()
         trip = db.execute("SELECT * FROM trips WHERE user_id=? AND open=1 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
         trip_id = trip["id"] if trip else None
@@ -2319,10 +2328,60 @@ class JourneyService:
                 db.execute("DELETE FROM journey_points WHERE trip_id=?", (trip_id,)); db.execute("DELETE FROM trips WHERE id=?", (trip_id,))
                 db.execute("UPDATE place_visits SET open=1,departed_at=? WHERE id=?", (at, old["id"])); trip_id = None
         if trip_id:
-            self._extend(db, trip_id, p, speed, events)
+            self._extend(db, trip_id, p, speed, events, measured, proven)
         db.execute("INSERT OR IGNORE INTO journey_points VALUES(?,?,?,?,?,?,?)", (user_id, at, p["lat"], p["lon"], p["acc"], speed, trip_id))
-        if trip_id: self._maybe_arrive(db, user_id, trip_id, p["at"], events)
+        if trip_id:
+            row = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+            if not row["announced"] and self._jumped(json.loads(row["votes"])) and json.loads(row["votes"]).get("walk", 0) < 3 and (p["at"] - parse_iso(row["started_at"])).total_seconds() >= self.STAY_SECONDS:
+                self._drop(db, row, p["at"]); return 1
+            self._maybe_arrive(db, user_id, trip_id, p["at"], events)
         return 1
+
+    @classmethod
+    def _jumped(cls, votes):
+        """Back and forth between the same few spots and never far away: the position moved, nobody else did."""
+        back = votes.get("back", 0)
+        return back >= 2 and votes.get("reach", 0) < cls.JUMP_REACH and votes.get("gps", 0) < 6 + back * 4
+
+    def _drop(self, db, trip, now):
+        """It never happened: the way disappears and the stay before it simply goes on."""
+        user_id = trip["user_id"]
+        near = lambda column: db.execute(f"SELECT * FROM place_visits WHERE user_id=? AND {column} BETWEEN ? AND ? ORDER BY {column} LIMIT 1", (user_id, *(self._iso(parse_iso(trip["started_at" if column == "departed_at" else "ended_at"]) + dt.timedelta(seconds=s)) for s in (-2, 2)))).fetchone()
+        before, after = near("departed_at"), None if trip["open"] else near("arrived_at")
+        db.execute("DELETE FROM journey_points WHERE trip_id=?", (trip["id"],)); db.execute("DELETE FROM trips WHERE id=?", (trip["id"],)); db.execute("DELETE FROM trip_details WHERE trip_id=?", (trip["id"],))
+        if not before: return
+        if trip["open"]: db.execute("UPDATE place_visits SET open=1,departed_at=? WHERE id=?", (self._iso(now), before["id"]))
+        elif after and after["id"] != before["id"] and distance_m(before["latitude"], before["longitude"], after["latitude"], after["longitude"]) < 250:
+            db.execute("UPDATE place_visits SET open=?,departed_at=? WHERE id=?", (after["open"], after["departed_at"], before["id"])); db.execute("DELETE FROM place_visits WHERE id=?", (after["id"],))
+
+    def finish(self, user_id, trip_id, keep):
+        """By hand: the ride is over (and stays), or it was none and disappears."""
+        if type(keep) is not bool: raise APIError(400, "invalid_journey", "Auswahl ungültig.")
+        now, events = utc_now(), []
+        with self.lock, self.app.database.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE id=? AND user_id=?", (trip_id, user_id)).fetchone()
+        if not trip: raise APIError(404, "trip_missing", "Diese Fahrt gibt es nicht mehr.")
+        if not keep and trip["announced"] and trip["open"]: self._finish_activity(user_id, trip_id, at_once=True)
+        with self.lock, self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            trip = db.execute("SELECT * FROM trips WHERE id=? AND user_id=?", (trip_id, user_id)).fetchone()
+            if trip and not keep: self._drop(db, trip, now)
+            elif trip and trip["open"]:
+                rows = db.execute("SELECT * FROM journey_points WHERE trip_id=? ORDER BY at DESC", (trip_id,)).fetchall()
+                end = stood = rows[0] if rows else {"latitude": trip["end_latitude"], "longitude": trip["end_longitude"], "accuracy": 50, "at": trip["ended_at"]}
+                for row in rows:
+                    if distance_m(end["latitude"], end["longitude"], row["latitude"], row["longitude"]) > self.STAY_RADIUS: break
+                    stood = row
+                db.execute("UPDATE journey_points SET trip_id=NULL WHERE trip_id=? AND at>?", (trip_id, stood["at"]))
+                self._open_visit(db, user_id, end["latitude"], end["longitude"], end["accuracy"], parse_iso(stood["at"]), now)
+                name = db.execute("SELECT name FROM place_visits WHERE user_id=? AND open=1", (user_id,)).fetchone()[0]
+                db.execute("UPDATE trips SET open=0,ended_at=?,end_latitude=?,end_longitude=?,end_name=?,votes=? WHERE id=?", (stood["at"], end["latitude"], end["longitude"], name, json.dumps(json.loads(trip["votes"]) | {"foot": 99}), trip_id))
+                self.keep(db, trip_id, self.details(db, trip_id) | {"phase": "left", "phase_at": stood["at"], "checking": None, "by_hand": True})
+                if trip["announced"]: events.append(("end", trip_id))
+            db.execute("COMMIT")
+        if trip and trip["open"]: self.calm[user_id] = time.monotonic() + self.CALM_SECONDS
+        self._announce(user_id, events); self.app.chat.wake()
+        return {"trip_id": trip_id, "kept": keep}
 
     def _depart(self, db, user_id, visit, p, last):
         stayed = (parse_iso(visit["departed_at"]) - parse_iso(visit["arrived_at"])).total_seconds()
@@ -2344,24 +2403,36 @@ class JourneyService:
                    (trip_id, user_id, self._iso(left), self._iso(left), visit["latitude"], visit["longitude"], visit["latitude"], visit["longitude"], visit["name"]))
         return trip_id
 
-    def _extend(self, db, trip_id, p, speed, events):
+    def _extend(self, db, trip_id, p, speed, events, measured=True, proven=True):
         trip = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
         step = distance_m(trip["end_latitude"], trip["end_longitude"], p["lat"], p["lon"])
         votes = json.loads(trip["votes"])
         if p["mode"]: votes[p["mode"]] = votes.get(p["mode"], 0) + 1
-        fast = votes.get("fast", 0) + (1 if speed is not None and speed > 9 and p["acc"] <= 200 else 0)
+        # How far away from the start, and how often back at a spot that was already left behind.
+        away = distance_m(trip["start_latitude"], trip["start_longitude"], p["lat"], p["lon"]); new = away > votes.get("reach", 0) + 60
+        votes["reach"] = round(max(votes.get("reach", 0), away))
+        if votes["reach"] < self.JUMP_REACH:
+            left = False
+            for row in db.execute("SELECT latitude,longitude FROM journey_points WHERE trip_id=? ORDER BY at DESC LIMIT 60", (trip_id,)):
+                gap = distance_m(row[0], row[1], p["lat"], p["lon"])
+                if gap > 150: left = True
+                elif left and gap < 70: votes["back"] = votes.get("back", 0) + 1; break
+        if proven and (speed or 0) > 5: votes["gps"] = votes.get("gps", 0) + 1
+        fast = votes.get("fast", 0) + (1 if speed is not None and speed > 9 and p["acc"] <= 200 and (proven if measured else new) else 0)
         votes["fast"] = fast
         if p["mode"] == "car" and speed is not None and speed > 5.5 and p["acc"] <= 200: votes["roll"] = votes.get("roll", 0) + 1
         if p["mode"] == "walk" and (speed or 0) < 4: votes["foot"] = votes.get("foot", 0) + 1
         elif p["mode"] == "car" or (speed or 0) > 6: votes["foot"] = 0
         ridden, told = votes.get("bike", 0), self.details(db, trip_id).get("phase") == "moving"
         mode = "car" if told and votes.get("car", 0) >= 2 and votes.get("roll", 0) >= 2 and not ridden or votes.get("car", 0) > ridden and (fast >= 1 or votes["car"] >= 3) or fast >= 3 and ridden < fast else "bike" if ridden > votes.get("walk", 0) else "walk"
-        top = max(trip["max_speed"], speed if speed is not None and p["acc"] <= 100 else 0)
+        held = self.calm.get(trip["user_id"], 0) > time.monotonic() and (votes.get("gps", 0) < 6 or votes["reach"] < self.JUMP_REACH)
+        if mode == "car" and not trip["announced"] and (held or self._jumped(votes)): mode = "walk"
+        top = max(trip["max_speed"], speed if measured and proven and p["acc"] <= 100 else 0)
         db.execute("UPDATE trips SET mode=?,ended_at=?,distance_m=distance_m+?,max_speed=?,end_latitude=?,end_longitude=?,votes=? WHERE id=?",
                    (mode, self._iso(p["at"]), step if step > min(60, p["acc"]) or (speed or 0) > 1 else 0, top, p["lat"], p["lon"], json.dumps(votes), trip_id))
         fresh = (utc_now() - p["at"]).total_seconds() < 600
         # Sensor and speed agree: then a short way is enough. Otherwise it takes longer until anything is said.
-        car, far = votes.get("car", 0), trip["distance_m"] + step
+        car, far = votes.get("car", 0), min(trip["distance_m"] + step, votes["reach"] * 2)
         certain = car >= 2 and fast >= 2 and far > 250 or (car >= 3 or fast >= 3 or car >= 1 and fast >= 2) and far > 500 or fast >= 1 and far > 1500 or car >= 3 and votes.get("roll", 0) >= 4 and far > 350
         # An app from 13.6 only says "moving" once the sensor is certain, so in town it is believed after two positions.
         certain = certain or car >= 2 and votes.get("roll", 0) >= 2 and far > 220 and told
@@ -2391,7 +2462,8 @@ class JourneyService:
         self._open_visit(db, user_id, best["latitude"], best["longitude"], best["accuracy"], since, max(parse_iso(end["at"]), since))
         name = db.execute("SELECT name FROM place_visits WHERE user_id=? AND open=1", (user_id,)).fetchone()[0]
         db.execute("UPDATE trips SET open=0,ended_at=?,end_latitude=?,end_longitude=?,end_name=? WHERE id=?", (self._iso(since), best["latitude"], best["longitude"], name, trip_id))
-        if trip["distance_m"] < 200:
+        votes = json.loads(trip["votes"])
+        if trip["distance_m"] < 200 or not trip["announced"] and self._jumped(votes) and votes.get("walk", 0) < 3:
             # Only the measurement moved, nobody went anywhere: keep one continuous stay.
             old = db.execute("SELECT * FROM place_visits WHERE user_id=? AND open=0 ORDER BY departed_at DESC LIMIT 1", (user_id,)).fetchone()
             if old and distance_m(old["latitude"], old["longitude"], best["latitude"], best["longitude"]) < 200:
@@ -2518,7 +2590,7 @@ class JourneyService:
                     self.keep(db, trip_id, more | {"checking": None, "told": True}); follow = "tell"
                 elif kind in ("end", "lost"):
                     # At a place without a name it may only be a change. At home everybody is told at once.
-                    changing = kind == "end" and more.get("phase") == "left" and not trip["end_name"]
+                    changing = kind == "end" and not more.get("by_hand") and more.get("phase") == "left" and not trip["end_name"]
                     self.keep(db, trip_id, more | {"checking": None, "lost": True if kind == "lost" else None, "arriving": self._iso(utc_now() + dt.timedelta(seconds=self.CHANGE_SECONDS)) if changing else None})
                     follow = "final"
                 else: self.keep(db, trip_id, more | {"arriving": None}); follow = "arrived"
@@ -2578,7 +2650,7 @@ class JourneyService:
         value = self.settings(user_id)
         with self.app.database.connect() as db:
             row = db.execute("SELECT payload FROM presence WHERE user_id=?", (user_id,)).fetchone(); more = self.details(db, trip_id)
-        if value["transit"] and value["trip_check"] and more.get("source") not in ("car", "user") and version_tuple((json.loads(row[0]) if row else {}).get("app_version", "")) >= (13, 6, 0):
+        if value["transit"] and value["trip_check"] and not more.get("by_hand") and more.get("source") not in ("car", "user") and version_tuple((json.loads(row[0]) if row else {}).get("app_version", "")) >= (13, 6, 0):
             maybe = {"bus": "Oder war es der Bus?", "tram": "Oder war es die Bahn?", "train": "Oder war es der Zug?"}.get(self.described(more).get("maybe"), "Stimmt das?")
             self.app.create_event(user_id, "trip_check", f"{self.WORDS[facts['vehicle']][0]} Gut angekommen!", f"{facts['km']} in {facts['minutes']} Min. {facts['ways']}. {maybe} Halte gedrückt, um es zu ändern.", {"trip_id": trip_id})
 
@@ -2628,14 +2700,14 @@ class JourneyService:
         self._push_activity(user_id, dict(row), {"event": "start", "attributes-type": "DriveActivityAttributes", "attributes": {"tripID": trip_id, "since": parse_iso(ride["since"]).timestamp() - 978307200}, "content-state": self.activity_state(ride),
             "input-push-token": 1, "stale-date": int(time.time()) + 900, "relevance-score": 90, "alert": {"title": "Gute Fahrt!", "body": "RJ Love begleitet dich."}})
 
-    def _finish_activity(self, user_id, trip_id):
+    def _finish_activity(self, user_id, trip_id, at_once=False):
         facts = self.summary(trip_id)
         with self.app.database.connect() as db:
             row = db.execute("SELECT * FROM drive_activities WHERE user_id=? AND kind='update'", (user_id,)).fetchone(); more = self.details(db, trip_id)
             db.execute("DELETE FROM drive_activities WHERE user_id=? AND kind='update'", (user_id,))
         if not row or not self.app.apns.enabled or not facts: return
         state = self.activity_state(self.described(more) | {"vehicle": facts["vehicle"], "standing": True, "speed": 0, "distance_m": round(facts["trip"]["distance_m"]), "arrived": facts["trip"]["ended_at"]})
-        self._push_activity(user_id, dict(row), {"event": "end", "content-state": state, "dismissal-date": int(time.time()) + 600})
+        self._push_activity(user_id, dict(row), {"event": "end", "content-state": state, "dismissal-date": int(time.time()) + (0 if at_once else 600)})
 
     @staticmethod
     def flow(trip, rows):
@@ -4720,7 +4792,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "sleep_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "sleep_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "ride_finish_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -9973,6 +10045,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200,self.app.journeys.save_settings(user_id,self.read_json()));return
             if path == "/v1/journey/correct":
                 body=self.read_json();self.send_json(200,self.app.journeys.correct(user_id,safe_text(body.get("trip_id",""),64,allow_empty=False),body.get("vehicle")));return
+            if path == "/v1/journey/finish":
+                body=self.read_json();self.send_json(200,self.app.journeys.finish(user_id,safe_text(body.get("trip_id",""),64,allow_empty=False),body.get("keep")));return
             if path == "/v1/drive-activity":
                 self.app.journeys.activity(user_id,self.read_json());self.send_empty();return
             if path == "/v1/journey/name":

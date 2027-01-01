@@ -14,16 +14,10 @@ struct WhatsNewView: View {
 
     /// Only what is really new in this version. The older things are in the release notes.
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "sleep17", symbol: "moon.zzz.fill", tint: LovePalette.violet, title: "Schlaf, ganz von selbst",
-                        detail: "RJ Love erkennt mit der Apple Watch, dass einer von euch schläft oder wieder wach ist. Ohne Uhr schätzt es das iPhone in der Nacht."),
-        WhatsNewFeature(id: "morning17", symbol: "sun.max.fill", tint: .orange, title: "Guten Morgen",
-                        detail: "Wacht der andere auf, siehst du im Chat, wie die Nacht war: Schlafindex, Dauer, Phasen und Wachzeiten."),
-        WhatsNewFeature(id: "nights17", symbol: "chart.bar.fill", tint: LovePalette.blue, title: "Eure Nächte",
-                        detail: "Im Profil steht jetzt der Schlaf. Dahinter: jede Nacht mit allen Einzelheiten, Nickerchen und der Verlauf bis zu zwei Jahre zurück."),
-        WhatsNewFeature(id: "watch17", symbol: "applewatch", tint: LovePalette.pink, title: "Auch auf der Uhr",
-                        detail: "Die Nacht von euch beiden steht in der Uhr-App. Öffne sie nach dem Update einmal und erlaube das Lesen von Schlaf und Puls."),
-        WhatsNewFeature(id: "moving17", symbol: "textformat", tint: LovePalette.coral, title: "Bewegter Text bewegt sich",
-                        detail: "Wackeln, Hüpfen und die anderen Effekte laufen jetzt auch nach dem Senden, bei euch beiden.")
+        WhatsNewFeature(id: "proof171", symbol: "car.fill", tint: LovePalette.blue, title: "Nur noch echte Fahrten",
+                        detail: "Springt das GPS, wird daraus keine Autofahrt mehr. Satelliten, Bewegungssensor und Erschütterung müssen zusammenpassen."),
+        WhatsNewFeature(id: "finish171", symbol: "flag.checkered", tint: LovePalette.pink, title: "Fahrt selbst beenden",
+                        detail: "In der Zeitachse kannst du eine laufende Fahrt beenden und speichern oder sie als Fehler verwerfen. Auch eine alte falsche Fahrt lässt sich entfernen.")
     ]
 
     var body: some View {
@@ -81,7 +75,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.17.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.17.1").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

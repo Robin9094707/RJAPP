@@ -49,7 +49,7 @@ struct JourneyView: View {
         .chatReturn().navigationTitle("Unsere Wege").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Einstellen", systemImage: "gearshape") { showingSettings = true } } }
         .sheet(isPresented: $showingSettings) { JourneySettingsView(model: model) }
-        .navigationDestination(item: $opened) { TripDetailView(trip: $0, name: name, person: model.person) }
+        .navigationDestination(item: $opened) { TripDetailView(trip: $0, name: name, person: model.person) { Task { await model.load(api: app.api) } } }
         .alert("Wie heißt dieser Ort?", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Speichern") { if let renaming { let name = newName.trimmingCharacters(in: .whitespaces); if !name.isEmpty { Task { await model.rename(renaming, to: name, api: app.api) } } }; renaming = nil }
@@ -245,7 +245,12 @@ struct TripDetailView: View {
     @State var trip: Trip
     let name: String
     var person = ""
+    var changed: () -> Void = {}
+    @Environment(\.dismiss) private var dismiss
     @State private var position = MapCameraPosition.automatic
+    @State private var asking = false
+    @State private var working = false
+    @State private var problem: String?
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -266,6 +271,7 @@ struct TripDetailView: View {
                         Text(trip.started.formatted(.dateTime.weekday(.wide).day().month(.wide)) + ", " + JourneyText.time(trip.started) + (trip.open ? " – jetzt" : " – " + JourneyText.time(trip.ended))).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                if mine, trip.open { ending }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                     LoveMetric(title: "Strecke", value: JourneyText.distance(trip.distance), symbol: "road.lanes", tint: LovePalette.blue)
                     LoveMetric(title: "Dauer", value: JourneyText.duration(trip.duration), symbol: "clock.fill", tint: LovePalette.violet)
@@ -286,6 +292,7 @@ struct TripDetailView: View {
                     if trip.open { Label("Noch unterwegs. Die Karte läuft mit.", systemImage: "dot.radiowaves.left.and.right").font(.subheadline).foregroundStyle(.green) }
                     else { stop("Angekommen", trip.endName, trip.ended, "flag.checkered", LovePalette.pink) }
                 }.loveCard()
+                if mine, !trip.open { ending }
                 Text("Die Geschwindigkeit misst das iPhone. Sie kann kurz abweichen.").font(.caption).foregroundStyle(.secondary)
             }.padding(18).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
@@ -300,6 +307,42 @@ struct TripDetailView: View {
                 try? await Task.sleep(for: .seconds(6))
             }
             if person != app.me?.id { _ = try? await app.api.liveLocation(false) }
+        }
+    }
+    /// Only whoever was there can say that it was none.
+    private var mine: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-trip") { return true }
+        #endif
+        return !person.isEmpty && person == app.me?.id && app.features?.rideFinishEnabled == true
+    }
+    private var moving: Bool { trip.mode == "car" }
+    private var ending: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if trip.open {
+                Text(moving ? "Fährst du gar nicht mehr?" : "Bist du nicht mehr unterwegs?").font(.subheadline.weight(.semibold))
+                Button { finish(keep: true) } label: { Label("Beenden und speichern", systemImage: "flag.checkered").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.borderedProminent).tint(LovePalette.pink).accessibilityIdentifier("trip-end")
+            }
+            Button(role: .destructive) { asking = true } label: { Label(trip.open ? "War ein Fehler, verwerfen" : moving ? "Ich bin gar nicht gefahren" : "Diesen Weg entfernen", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered).accessibilityIdentifier("trip-discard")
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+        }
+        .disabled(working).frame(maxWidth: .infinity, alignment: .leading).loveCard()
+        .confirmationDialog(moving ? "Diese Fahrt verwerfen?" : "Diesen Weg verwerfen?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Verwerfen", role: .destructive) { finish(keep: false) }
+            Button("Behalten", role: .cancel) {}
+        } message: { Text("Strecke und Karte verschwinden bei euch beiden. Das lässt sich nicht rückgängig machen.") }
+    }
+    private func finish(keep: Bool) {
+        working = true; problem = nil; let running = trip.open
+        Task {
+            defer { working = false }
+            do {
+                try await app.api.finishTrip(trip.id, keep: keep)
+                if running { RideSense.shared.finish(); await DriveActivityService.shared.update(nil) }
+                Haptics.success()
+                if keep, let next = try? await app.api.journey(user: person, from: trip.started.addingTimeInterval(-60), to: .now.addingTimeInterval(60)).trips.first(where: { $0.id == trip.id }) { withAnimation(.smooth) { trip = next } }
+                changed(); if !keep { dismiss() }
+            } catch { problem = error.localizedDescription }
         }
     }
     private var riding: String { var ride = PresencePayload.Ride(); ride.vehicle = trip.kind; ride.line = trip.line_; return ride.words }

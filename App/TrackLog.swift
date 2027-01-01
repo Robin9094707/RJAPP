@@ -29,7 +29,7 @@ import Foundation
         }
         last = location
         points.append(Point(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude, horizontal_accuracy: location.horizontalAccuracy,
-                            speed: location.speed >= 0 ? location.speed : nil, location_timestamp: location.timestamp.rjISO8601, motion: motion == "Unbekannt" ? nil : motion))
+                            speed: location.speed < 0 ? nil : location.speed <= 2 ? location.speed : DriveProof.trusted(location), location_timestamp: location.timestamp.rjISO8601, motion: motion == "Unbekannt" ? nil : motion))
         if points.count > Self.limit { thin() }
         if Date.now.timeIntervalSince(lastSaved) > 45 { save() }
     }

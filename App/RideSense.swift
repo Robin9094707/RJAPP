@@ -15,14 +15,18 @@ import UIKit
     /// Since when this drive goes on. The first minutes are told more often, so it is noticed quickly.
     private(set) var began = Date.distantPast
     private(set) var signs = Signs()
-    private var lastRolling = Date.distantPast, quick = 0, counting = false
+    private var lastRolling = Date.distantPast, counting = false
+    /// Satellites, motion chip and shaking together. Without this proof nothing counts as a drive.
+    private var proof = DriveProof(), proven = Date.distantPast
+    /// Somebody said it is no drive. For a while only an unmistakable one is believed again.
+    private var doubted = Date.distantPast
     private let defaults = UserDefaults.standard, steps = CMPedometer()
     /// So long somebody may sit in a standing car before it counts as something else.
     private static let patience: TimeInterval = 720
 
     private init() {
         phase = defaults.string(forKey: "rjlove.ride-phase").flatMap(Phase.init); at = defaults.object(forKey: "rjlove.ride-at") as? Date ?? .distantPast
-        if at.timeIntervalSinceNow < -3600 { phase = nil } else if inside { lastRolling = at }
+        if at.timeIntervalSinceNow < -3600 { phase = nil } else if inside { lastRolling = at; proven = at }
     }
     /// Sitting in a car, bus or train right now, also while it stands.
     var inside: Bool { phase == .moving || phase == .waiting }
@@ -39,31 +43,47 @@ import UIKit
     func motion(_ activity: CMMotionActivity, named name: String) -> String {
         signs = Signs(automotive: activity.automotive, stationary: activity.stationary, onFoot: activity.walking || activity.running, running: activity.running,
                       sure: activity.confidence != .low, since: activity.startDate)
-        look(LocationService.shared.lastLocation)
+        look(nil)
         // Standing at a red light is still "Auto", and a weak guess about walking does not end a drive.
         if inside { return "Auto" }
-        // A weak guess about a car while nothing moves is none: a phone on the table shakes as well.
-        if name == "Auto", !signs.sure, speed < 4 { return "Unbekannt" }
+        // The chip alone is only a suspicion: now it is measured closely, and "Auto" is said once it is proven.
+        if name == "Auto" { LocationService.shared.suspectDrive(); ShakeSense.shared.feel(); return "Unbekannt" }
         return name
     }
-    private var speed: Double { guard let here = LocationService.shared.lastLocation, here.timestamp.timeIntervalSinceNow > -40 else { return 0 }; return max(0, here.speed) }
+    private var chip: DriveProof.Chip {
+        if DeviceStatusService.shared.motion == "Fahrrad" { return .bike }
+        if signs.automotive { return signs.sure ? .car : .maybe }
+        if signs.onFoot { return signs.sure ? .foot : .unknown }
+        return signs.stationary && signs.sure ? .still : .unknown
+    }
+    /// By hand: it was no drive, or it is over.
+    func finish() {
+        phase = nil; at = .now; lastRolling = .distantPast; proven = .distantPast; proof = DriveProof(); doubted = .now.addingTimeInterval(900); rest()
+    }
+    /// The chip only reports changes. Without this "Auto" would stay although the drive is over.
+    private func rest() { DeviceStatusService.shared.settle(signs.onFoot ? signs.running ? "Laufen" : "Zu Fuß" : signs.stationary ? "Stationär" : "Unbekannt") }
 
     func look(_ location: CLLocation?) {
-        let now = Date.now, here = location.flatMap { $0.timestamp.timeIntervalSinceNow > -40 && $0.speed >= 0 && $0.horizontalAccuracy <= 100 ? $0 : nil }, pace = here?.speed ?? 0
-        let wheels = !signs.onFoot && DeviceStatusService.shared.motion != "Fahrrad"
-        quick = here != nil && pace > 7 ? quick + 1 : 0
-        if signs.automotive && !signs.stationary && (signs.sure || pace > 4) && (pace > 1.5 || here == nil) || pace > 7 && wheels && quick >= 2 || inside && pace > 4.5 {
+        let now = Date.now
+        if let location, location.timestamp.timeIntervalSinceNow > -40 { proof.add(DriveProof.Fix(location)) }
+        let pace = proof.pace(at: now)
+        if !inside, (pace ?? 0) > 5 { ShakeSense.shared.feel() }
+        let found = proof.rolling(chip: chip, still: ShakeSense.shared.still, doubted: doubted > now, at: now)
+        if found { proven = now }
+        // Once proven, the chip may carry it through a tunnel, but not for ever.
+        let carried = inside && signs.automotive && signs.sure && !signs.stationary && (pace ?? 2) > 1.5 && now.timeIntervalSince(proven) < 900
+        if found || carried || inside && proof.stillRolling(at: now) {
             lastRolling = now; set(.moving); return
         }
         guard inside else { if phase == .left, now.timeIntervalSince(at) > 900 { phase = nil }; return }
-        if signs.onFoot, signs.sure, pace < 2.5 { count() }
-        if now.timeIntervalSince(lastRolling) > Self.patience { phase = nil; tell(); return }
+        if signs.onFoot, signs.sure, (pace ?? 0) < 2.5 { count() }
+        if now.timeIntervalSince(lastRolling) > Self.patience { phase = nil; rest(); tell(); return }
         if now.timeIntervalSince(lastRolling) > 6 || signs.stationary { set(.waiting) }
     }
     private func set(_ next: Phase) {
         let old = phase; if old == next { if next != .left { at = .now }; return }
         phase = next; at = .now
-        if next == .moving, old == nil || old == .left { began = .now }
+        if next == .moving, old == nil || old == .left { began = .now; DeviceStatusService.shared.settle("Auto") }
         // Waiting is told with the next position. Setting off and getting out are worth a message of their own.
         if next == .moving && old != .waiting { tell() }
     }

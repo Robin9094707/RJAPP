@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`, `ChatSpansSmoke`, `NapSenseSmoke`, `SleepScoreSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `DriveProofSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`, `ChatSpansSmoke`, `NapSenseSmoke`, `SleepScoreSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -113,3 +113,4 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Ohne Uhr fragt der Server das iPhone nachts leise (`SleepService.look`, `SleepSigns`). Ein iPhone beendet nur seine eigene Vermutung, nie ein Nickerchen von Hand oder den Schlaf der Uhr.
 - Was sich in Blasen bewegt (`formats`), läuft erst, wenn `watchCards` in `ChatList` die Zeile als sichtbar meldet. Neue bewegte Inhalte dort eintragen.
 - Linkkarten: `ChatLinkStack` macht Karte und Text gleich breit, Bilder laufen immer durch `whole`, nie beschneiden.
+- Eine Fahrt braucht Beweise: `DriveProof` (App, Test `DriveProofSmoke`) verlangt gemessenes Tempo passend zum Weg, der Bewegungssensor allein ist nur ein Verdacht (`suspectDrive`, `ShakeSense`). Im Server zählen `gps`, `reach` und `back` in `votes`; aus zwei Orten errechnetes Tempo ist nie ein Beweis. Von Hand: `/v1/journey/finish`.

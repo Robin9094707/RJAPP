@@ -507,6 +507,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     /// From 13.11.0: shared places with rules for days and hours.
     var placesEnabled: Bool? = nil
     /// From 13.6.0: bus and train, corrections, the ride as a Live Activity, and how far somebody listened.
+    var rideFinishEnabled: Bool? = nil
     var rideEnabled: Bool? = nil, voiceHeardEnabled: Bool? = nil
     /// From 13.7.0: place alerts, rules, birthdays and the company on the way.
     var careEnabled: Bool? = nil
@@ -530,7 +531,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
-        case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", placesEnabled = "places_enabled", rideEnabled = "ride_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
+        case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", placesEnabled = "places_enabled", rideEnabled = "ride_enabled", rideFinishEnabled = "ride_finish_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
         case noticeEnabled = "notice_enabled", topicsEditable = "topics_editable", loveNotesPaged = "love_notes_paged", effectsEnabled = "effects_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"

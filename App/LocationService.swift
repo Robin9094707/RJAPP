@@ -195,7 +195,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     private func watchPace(_ location: CLLocation) {
         // Without the motion permission the speed alone decides.
         let motion = DeviceStatusService.shared.motion
-        if location.speed > 7, location.horizontalAccuracy <= 100, motion != "Fahrrad" { stillSince = nil; setPace(.driving); return }
+        if (DriveProof.trusted(location) ?? 0) > 7, motion != "Fahrrad" { stillSince = nil; setPace(.driving); return }
         if location.speed > 0.8, pace != .driving { stillSince = nil; if pace != .walking { setPace(.walking) }; return }
         if location.speed > 2.5 { stillSince = nil; return }
         if stillSince == nil { stillSince = .now }
@@ -257,6 +257,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         for region in manager.monitoredRegions where region.identifier.hasPrefix("rjlove.") || region.identifier == Self.anchorID { manager.stopMonitoring(for: region) }
     }
 
+    /// The chip believes in a car. Only measuring closely can prove it.
+    func suspectDrive() { stillSince = nil; setPace(.driving); manager.activityType = .automotiveNavigation }
     func updateActivity(_ motion: String) {
         switch motion {
         case "Auto": manager.activityType = .automotiveNavigation; stillSince = nil; setPace(.driving)
@@ -449,7 +451,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         if let ride = RideSense.shared.report { body["ride"] = ride }
         if location.verticalAccuracy > 0 { body["vertical_accuracy"] = location.verticalAccuracy }
         if let building = FloorSense.shared.report { body["building"] = building }
-        if location.speed >= 0 { body["speed"] = location.speed }
+        // A speed iOS itself does not trust is not passed on.
+        if let speed = location.speed <= 2 ? (location.speed >= 0 ? location.speed : nil) : DriveProof.trusted(location) { body["speed"] = speed }
         if location.course >= 0 { body["course"] = location.course }
         let level = UIDevice.current.batteryLevel
         if level >= 0 { body["battery_level"] = Int((level * 100).rounded()) }

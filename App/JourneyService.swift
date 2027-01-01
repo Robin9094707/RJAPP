@@ -73,6 +73,8 @@ extension APIClient {
     }
     func saveJourney(_ settings: JourneySettings) async throws -> JourneySettings { try await execute(try request(path: "/v1/journey/settings", method: "POST", body: encoder.encode(settings)), as: JourneySettings.self) }
     func correctTrip(_ id: String, vehicle: String) async throws { _ = try await execute(try request(path: "/v1/journey/correct", method: "POST", body: JSONSerialization.data(withJSONObject: ["trip_id": id, "vehicle": vehicle])), as: EmptyResponse.self) }
+    /// Ends a running ride and keeps it, or takes it away as if it had never been.
+    func finishTrip(_ id: String, keep: Bool) async throws { _ = try await execute(try request(path: "/v1/journey/finish", method: "POST", body: JSONSerialization.data(withJSONObject: ["trip_id": id, "keep": keep])), as: EmptyResponse.self) }
     func nameVisit(_ id: String, name: String, automatic: Bool) async throws {
         _ = try await execute(try request(path: "/v1/journey/name", method: "POST", body: JSONSerialization.data(withJSONObject: ["id": id, "name": name, "automatic": automatic])), as: EmptyResponse.self)
     }

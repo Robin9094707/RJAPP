@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let open = UNNotificationAction(identifier: "RJ_OPEN_WAKE", title: "App öffnen & prüfen", options: [.foreground])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "RJ_WAKE", actions: [awake, action, open], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: "RJ_TRIP", actions: ["car", "bus", "tram", "train"].map { UNNotificationAction(identifier: "RJ_TRIP_" + $0, title: "Es war " + ($0 == "car" ? "das Auto" : $0 == "bus" ? "der Bus" : $0 == "tram" ? "die Bahn" : "der Zug"), options: [], icon: UNNotificationActionIcon(systemImageName: PresencePayload.Ride.symbol($0))) }, intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "RJ_TRIP", actions: ["car", "bus", "tram", "train"].map { UNNotificationAction(identifier: "RJ_TRIP_" + $0, title: "Es war " + ($0 == "car" ? "das Auto" : $0 == "bus" ? "der Bus" : $0 == "tram" ? "die Bahn" : "der Zug"), options: [], icon: UNNotificationActionIcon(systemImageName: PresencePayload.Ride.symbol($0))) } + [UNNotificationAction(identifier: "RJ_TRIP_none", title: "Ich bin nicht gefahren", options: [.destructive], icon: UNNotificationActionIcon(systemImageName: "trash"))], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "RJ_CHAT", actions: [UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")], intentIdentifiers: ["INSendMessageIntent"], options: [])])
         application.registerForRemoteNotifications()
         #if DEBUG
@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         if response.actionIdentifier.hasPrefix("RJ_TRIP_"), let trip = info["rj_trip_id"] as? String {
             let vehicle = String(response.actionIdentifier.dropFirst(8))
-            Task { @MainActor in try? await APIClient.saved()?.correctTrip(trip, vehicle: vehicle); completionHandler() }
+            Task { @MainActor in if vehicle == "none" { try? await APIClient.saved()?.finishTrip(trip, keep: false) } else { try? await APIClient.saved()?.correctTrip(trip, vehicle: vehicle) }; completionHandler() }
             return
         }
         Task { @MainActor in

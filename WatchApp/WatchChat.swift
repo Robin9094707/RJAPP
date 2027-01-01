@@ -11,7 +11,6 @@ struct WatchChat: View {
     @State private var quick = false
     @State private var voice = false
     @State private var picture: ChatAttachment?
-    @State private var rain: (effect: String, start: Date)?
     var body: some View {
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -27,17 +26,16 @@ struct WatchChat: View {
             .onChange(of: model.rows) { old, _ in if atEnd, !old.isEmpty { follow() } }.onChange(of: model.typing) { if atEnd { follow() } }
         // First the bar, then the full height for both: on watchOS 26 a bar laid over it afterwards stays above the rounded edge.
         .overlay(alignment: .bottom) { bar }.ignoresSafeArea(edges: .bottom)
-        .overlay { if let rain { WatchRain(effect: rain.effect, start: rain.start).ignoresSafeArea() } }
+        .overlay { if let show = model.show { ChatScreenEffect(effect: show.effect, custom: show.custom, text: show.text, quiet: show.quiet, tint: model.theme.tint, message: show.message, scale: 0.5) { if model.show?.key == show.key { model.show = nil } }.id(show.key) } }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button { model.path.append(.partner) } label: { WatchFace(size: 30) }.buttonStyle(.plain).accessibilityLabel("Profil von \(model.name)") }
         }
         .navigationTitle(model.name).navigationBarTitleDisplayMode(.inline)
         .sheet(item: $chosen) { WatchMessageSheet(id: $0.id) }
-        .sheet(isPresented: $quick) { WatchQuick { model.send($0, silent: $1) } }
+        .sheet(isPresented: $quick) { WatchQuick { model.send($0, silent: $1, with: $2) } }
         .sheet(isPresented: $voice) { WatchVoice() }
         .sheet(item: $picture) { WatchPicture(item: $0) }
-        .onAppear { model.markRead() }
-        .onChange(of: model.rain?.id) { fall() }.onAppear { model.rain = nil }
+        .onAppear { model.greet(); model.markRead() }.onDisappear { model.show = nil }
     }
     private func follow() {
         moved = .now
@@ -65,11 +63,6 @@ struct WatchChat: View {
         .background(alignment: .bottom) { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).frame(height: 76).padding(.bottom, -9).allowsHitTesting(false) }
     }
     private func round(_ symbol: String) -> some View { Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: Circle()) }
-    private func fall() {
-        guard let effect = model.rain?.effect, WatchRain.signs[effect] != nil, !WKAccessibilityIsReduceMotionEnabled() else { return }
-        let start = Date.now; rain = (effect, start); WKInterfaceDevice.current().play(.notification)
-        Task { try? await Task.sleep(for: .seconds(4.6)); if rain?.start == start { rain = nil } }
-    }
 }
 extension ChatAttachment: Identifiable { var id: String { assetID } }
 
@@ -122,7 +115,7 @@ struct WatchBubble: View {
     var body: some View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
             if message.deleted { Text("Nachricht gelöscht").font(.footnote.italic()).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.vertical, 6).overlay(WatchBubbleShape(mine: mine, tail: last).stroke(.white.opacity(0.18))) }
-            else { content.padding(.bottom, message.reactions.isEmpty ? 0 : 11).overlay(alignment: mine ? .bottomLeading : .bottomTrailing) { reactions } }
+            else { content.padding(.bottom, message.reactions.isEmpty ? 0 : 11).overlay(alignment: mine ? .bottomLeading : .bottomTrailing) { reactions }.modifier(EffectDance(id: message.id, active: message.payload.playable?.fullScreen == true)) }
             if message.payload.bySiri, !message.deleted { Label("Per Siri", systemImage: "waveform").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary) }
             else if message.payload.fromWatch || message.payload.quickReply, !message.deleted { Label(!message.payload.fromWatch ? "Schnellantwort" : message.payload.quickReply ? "Schnell per Uhr" : "Per Apple Watch", systemImage: message.payload.fromWatch ? "applewatch" : "arrowshape.turn.up.left.fill").labelStyle(.titleAndIcon).font(.system(size: 11)).foregroundStyle(.secondary) }
             if let status {

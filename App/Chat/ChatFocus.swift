@@ -161,7 +161,7 @@ struct ChatForwardSheet: View {
             List {
                 Section { Text(message.payload.summary).lineLimit(3).foregroundStyle(.secondary) }
                 Section {
-                    Button { var payload = message.payload; payload.replyTo = nil; payload.editedAt = nil; payload.effect = nil; payload.autoplay = nil; payload.urgency = nil; payload.notificationPriority = nil; payload.attachments = payload.items.isEmpty ? nil : payload.items; payload.assetIDs = nil; payload.mediaKind = nil; payload.forwarded = true; ChatStore.shared.send(payload); done("Weitergeleitet"); dismiss() } label: { Label("Noch einmal in unseren Chat", systemImage: "bubble.left.and.bubble.right.fill") }
+                    Button { var payload = message.payload; payload.replyTo = nil; payload.editedAt = nil; payload.effect = nil; payload.customEffect = nil; payload.autoplay = nil; payload.urgency = nil; payload.notificationPriority = nil; payload.attachments = payload.items.isEmpty ? nil : payload.items; payload.assetIDs = nil; payload.mediaKind = nil; payload.forwarded = true; ChatStore.shared.send(payload); done("Weitergeleitet"); dismiss() } label: { Label("Noch einmal in unseren Chat", systemImage: "bubble.left.and.bubble.right.fill") }
                     if !message.payload.words.isEmpty { Button { Task { await GroupChatService.shared.forward(message.payload.words, app: app); done("Im Gruppenchat"); dismiss() } } label: { Label("In den Gruppenchat mit ChatGPT", systemImage: "person.3.fill") } }
                     Button { Task { await share() } } label: { HStack { Label("An eine andere App", systemImage: "square.and.arrow.up"); if loading { Spacer(); ProgressView() } } }.disabled(loading)
                 }

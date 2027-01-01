@@ -79,7 +79,12 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
     private(set) var online = true
     private(set) var loaded = false
     /// Falls over the chat once when a message with an effect arrives.
-    var rain: (id: String, effect: String)?
+    /// The effect that is to play over the chat.
+    var show: ChatEffectShow?
+    /// One's own effects and the favourites, as they were marked on the iPhone.
+    private(set) var shelf = UserDefaults.standard.data(forKey: "rjlove.watch.effects").flatMap { try? JSONDecoder().decode(EffectShelf.self, from: $0) } ?? EffectShelf()
+    @ObservationIgnored private var awaiting = false
+    @ObservationIgnored private var greeted: Set<String> = []
 
     @ObservationIgnored private var messages: [ChatMessage] = []
     @ObservationIgnored private var events: [String: ChatEvent] = [:]
@@ -131,7 +136,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
     func signOut() { guard account != nil else { return }; ChatAccess.save(nil); account = nil; stop(false); forget(); path = [] }
     func phoneAway() { if account == nil { phoneMissing = true } }
     private func forget() {
-        messages = []; events = [:]; quoted = [:]; marks = [:]; seq = 0; state = ""; rows = []; clips = []; waiting = []; prepared = []; me = nil; partner = nil; presence = nil; mine = nil; features = nil; unread = 0; loaded = false; theme = ChatTheme()
+        messages = []; events = [:]; quoted = [:]; marks = [:]; seq = 0; state = ""; rows = []; clips = []; waiting = []; prepared = []; show = nil; shelf = EffectShelf(); UserDefaults.standard.removeObject(forKey: "rjlove.watch.effects"); me = nil; partner = nil; presence = nil; mine = nil; features = nil; unread = 0; loaded = false; theme = ChatTheme()
         readUpTo = nil; faceStamp = nil; kept = []; WatchReach.shared.clear()
         // A copy that is just being written must not outlive the sign-out.
         keeping?.cancel(); let writing = keeping, file = Self.cache; keeping = Task.detached { await writing?.value; try? FileManager.default.removeItem(at: file) }
@@ -240,8 +245,8 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
                 messages.append(message)
                 if message.ownerID != account?.userID, !message.deleted {
                     if message.payload.silent != true, chatOpen { WKInterfaceDevice.current().play(.click) }
-                    if chatOpen, let effect = message.payload.effect { rain = (message.id, effect) }
-                }
+                    if chatOpen, let next = ChatEffectShow(message.id, message.payload) { greeted.insert(message.id); show = next }
+                } else if awaiting, message.payload.effect != nil { awaiting = false; if chatOpen { show = ChatEffectShow(message.id, message.payload) } }
             }
         }
         messages.sort(by: <)
@@ -305,6 +310,13 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         let known = Set(messages.map(\.id)); messages = page.messages.filter { !known.contains($0.id) } + messages
         hasOlder = page.hasOlder ?? false; rebuild(animated: false)
     }
+    /// Opened from a notification: the effect of the newest unread message still plays, once.
+    func greet() {
+        show = nil
+        guard chatOpen || path.last == .chat, let message = messages.last(where: { $0.ownerID != account?.userID && !$0.deleted && $0.readAt == nil && $0.payload.playable?.fullScreen == true }), !greeted.contains(message.id) else { return }
+        greeted.insert(message.id)
+        Task { try? await Task.sleep(for: .milliseconds(700)); show = ChatEffectShow(message.id, message.payload) }
+    }
     /// Only what is really on the lit screen counts as read.
     func markRead() {
         guard chatOpen, watching, WKApplication.shared().applicationState == .active, let api, let last = messages.last(where: { $0.ownerID != account?.userID && !$0.deleted }), last.id != readUpTo, unread > 0 || last.readAt == nil else { return }
@@ -320,12 +332,17 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         do { try await work(api); return true }
         catch { if !(error is CancellationError) { notice = error.localizedDescription == ChatSendError.offline("").localizedDescription ? "Gerade keine Verbindung." : error.localizedDescription; WKInterfaceDevice.current().play(.failure) }; return false }
     }
-    func send(_ words: String, replyTo: String? = nil, silent: Bool = false, quick: Bool = false) {
+    func send(_ words: String, replyTo: String? = nil, silent: Bool = false, quick: Bool = false, with pick: EffectPick? = nil) {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines); guard !text.isEmpty else { return }
         var payload = ChatPayload(); payload.text = String(text.prefix(4000)); payload.replyTo = replyTo; if silent, features?.silentEnabled == true { payload.silent = true }
+        if let pick { payload.effect = pick.effect.rawValue; payload.customEffect = pick.own?.look; awaiting = pick.effect.fullScreen }
         WKInterfaceDevice.current().play(.click)
         var item = WatchOutgoing(payload: payload); if quick { item.reply = "notification" }
         WatchOutbox.shared.add(item)
+    }
+    func loadEffects() async {
+        guard features?.effectsEnabled == true, let api, let answer = try? await api.get("/v1/chat/effects", as: EffectShelf.self) else { return }
+        shelf = answer; if let data = try? JSONEncoder().encode(answer) { UserDefaults.standard.set(data, forKey: "rjlove.watch.effects") }
     }
     func react(_ message: ChatMessage, _ emoji: String, big: Bool = false) {
         let same = message.reactions.contains { $0.userID == account?.userID && $0.emoji == emoji } && !big

@@ -54,6 +54,31 @@ struct ChatGuarded: Codable, Hashable, Sendable {
 }
 struct ChatGuardState: Codable, Hashable, Sendable { var openedAt: String?; var goneAt: String?; var captures: Int?; enum CodingKeys: String, CodingKey { case captures; case openedAt = "opened_at", goneAt = "gone_at" } }
 
+/// An effect somebody made up: what flies, how, in which colours, and what is painted on the screen.
+struct CustomEffect: Codable, Hashable, Sendable {
+    /// One stroke. The picture is 1000 wide and 1000 high, points are x, y, x, y and so on.
+    struct Line: Codable, Hashable, Sendable { var color: String; var width: Int; var points: [Int] }
+    var name = "Eigener Effekt"
+    /// Emoji, short words, or "#heart" and others for shapes in the chosen colours.
+    var signs: [String] = ["#heart"]
+    var colors = ["#ff5a8a", "#9a7bff"]
+    var motion = "rain"
+    var light = "glow"
+    var backdrop = "none"
+    var amount = 0.5, size = 0.5, speed = 0.5, seconds = 4.0
+    var lines: [Line]?
+    init() {}
+    enum CodingKeys: String, CodingKey { case name, signs, colors, motion, light, backdrop, amount, size, speed, seconds, lines }
+    /// A look from a newer app must never cost the message itself.
+    init(from decoder: Decoder) throws {
+        self.init()
+        guard let box = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        func read<T: Decodable>(_ key: CodingKeys, _ usual: T) -> T { (try? box.decodeIfPresent(T.self, forKey: key)) ?? usual }
+        name = read(.name, name); signs = read(.signs, signs); colors = read(.colors, colors); motion = read(.motion, motion); light = read(.light, light); backdrop = read(.backdrop, backdrop)
+        amount = read(.amount, amount); size = read(.size, size); speed = read(.speed, speed); seconds = min(7, max(2, read(.seconds, seconds))); lines = try? box.decodeIfPresent([Line].self, forKey: .lines)
+    }
+}
+
 struct ChatPayload: Codable, Hashable, Sendable {
     /// Then the text only stands there for older apps.
     var guarded: ChatGuarded?
@@ -61,6 +86,8 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var attachments: [ChatAttachment]?
     var place: ChatPlace?
     var effect: String?
+    /// The whole look of an effect somebody made up (13.14), when `effect` is "custom".
+    var customEffect: CustomEffect?
     /// The colour of this one bubble (13.2): "#rrggbb", or two of them for a gradient.
     var color: String?
     var replyTo: String?
@@ -96,7 +123,7 @@ struct ChatPayload: Codable, Hashable, Sendable {
     var mediaKind: String?
     enum CodingKeys: String, CodingKey {
         case guarded, text, attachments, place, effect, color, forwarded, autoplay, urgency, transcript, silent, removed
-        case sentFrom = "sent_from", sentVia = "sent_via", transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
+        case customEffect = "custom_effect", sentFrom = "sent_from", sentVia = "sent_via", transcriptSource = "transcript_source", replyTo = "reply_to", replyEvent = "reply_event", editedAt = "edited_at", notificationPriority = "notification_priority", referenceID = "reference_id"
         case assetIDs = "asset_ids", mediaKind = "media_kind"
     }
     var items: [ChatAttachment] {

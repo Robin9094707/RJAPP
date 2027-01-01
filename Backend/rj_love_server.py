@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.13.0"
+APP_VERSION = "13.14.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -581,6 +581,9 @@ class Database:
                 CREATE TABLE IF NOT EXISTS place_rules (place_id TEXT NOT NULL, owner_id TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(place_id,owner_id));
                 CREATE TABLE IF NOT EXISTS place_state (user_id TEXT NOT NULL, place_id TEXT NOT NULL, mark TEXT NOT NULL, inside INTEGER NOT NULL, since TEXT NOT NULL, hit_at TEXT, told_enter TEXT, told_exit TEXT, PRIMARY KEY(user_id,place_id));
                 CREATE TABLE IF NOT EXISTS care_rules (user_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS chat_effects (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS chat_effects_owner ON chat_effects(user_id, created_at);
+                CREATE TABLE IF NOT EXISTS chat_effect_favorites (user_id TEXT NOT NULL, effect TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, effect));
                 CREATE TABLE IF NOT EXISTS chat_notices (user_id TEXT PRIMARY KEY, id TEXT NOT NULL, words TEXT NOT NULL, repeats INTEGER NOT NULL, hold INTEGER NOT NULL, until TEXT, with_quiet INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, seen_at TEXT, seen_count INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS duets (user_id TEXT PRIMARY KEY, words TEXT NOT NULL, sealed_at TEXT NOT NULL, seen_at TEXT);
                 CREATE TABLE IF NOT EXISTS care_told (key TEXT PRIMARY KEY, at TEXT NOT NULL);
@@ -2800,6 +2803,7 @@ class RJLoveApplication:
         self.care = CareService(self)
         self.duet = DuetService(self)
         self.notice = NoticeService(self)
+        self.effects = EffectService(self)
         self.notes = LoveNotes(self)
         self.speech = SpeechService(self)
         self.chat = ChatService(self)
@@ -4599,7 +4603,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4836,6 +4840,99 @@ class NoticeService:
             if quiet["active"]: changed = db.execute("UPDATE chat_notices SET until=? WHERE user_id=? AND with_quiet=1", (iso(parse_iso(quiet["until"])), user_id)).rowcount
             else: changed = db.execute("DELETE FROM chat_notices WHERE user_id=? AND with_quiet=1", (user_id,)).rowcount
         if changed: self.app.chat.wake()
+
+
+class EffectService:
+    """Effects somebody made up, and the ones somebody likes best. Each of the two has their own.
+
+    The look is a handful of numbers and, if something was painted, the lines of it. iPhone and watch draw from the same values.
+    """
+    MOST, SIGNS, LINES, POINTS = 60, 6, 40, 1200
+    MOTIONS = {"rain", "rise", "burst", "orbit", "wave", "zoom"}
+    LIGHTS = {"glow", "beat", "jelly", "float", "shake", "shine", "none"}
+    BACKDROPS = {"none", "tint", "dark"}
+
+    def __init__(self, app): self.app = app
+
+    @staticmethod
+    def wrong(text="Dieser eigene Effekt ist ungültig."): return APIError(400, "invalid_effect", text)
+
+    def look(self, body):
+        """Everything is checked here, because the other phone draws exactly this."""
+        if not isinstance(body, dict): raise self.wrong()
+        name = " ".join(safe_text(body.get("name") or "Eigener Effekt", 200).split())[:30] or "Eigener Effekt"
+        signs = body.get("signs") or []
+        if not isinstance(signs, list) or len(signs) > self.SIGNS or not all(isinstance(v, str) and 0 < len(v) <= 16 and v.isprintable() or isinstance(v, str) and 0 < len(v) <= 16 and "\u200d" in v for v in signs): raise self.wrong("Bitte höchstens sechs Zeichen wählen.")
+        colors = body.get("colors") or []
+        if not isinstance(colors, list) or not 1 <= len(colors) <= 3 or not all(isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) for v in colors): raise self.wrong("Bitte ein bis drei Farben wählen.")
+        value = {"name": name, "signs": signs, "colors": [v.lower() for v in colors]}
+        for key, known, usual in (("motion", self.MOTIONS, "rain"), ("light", self.LIGHTS, "glow"), ("backdrop", self.BACKDROPS, "none")):
+            value[key] = body.get(key, usual)
+            if not isinstance(value[key], str) or value[key] not in known: raise self.wrong()
+        for key, low, high, usual in (("amount", 0, 1, 0.5), ("size", 0, 1, 0.5), ("speed", 0, 1, 0.5), ("seconds", 2, 7, 4)):
+            number = body.get(key, usual)
+            if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number): raise self.wrong()
+            value[key] = round(min(high, max(low, float(number))), 2)
+        lines, count = [], 0
+        given = body.get("lines") or []
+        if not isinstance(given, list) or len(given) > self.LINES: raise self.wrong("Das Bild hat zu viele Striche.")
+        for line in given:
+            points = line.get("points") if isinstance(line, dict) else None
+            if not isinstance(points, list) or len(points) < 2 or len(points) % 2 or not all(type(v) is int and 0 <= v <= 1000 for v in points): raise self.wrong()
+            color, width = line.get("color"), line.get("width", 16)
+            if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color) or type(width) is not int or not 2 <= width <= 90: raise self.wrong()
+            count += len(points) // 2; lines.append({"color": color.lower(), "width": width, "points": points})
+        if count > self.POINTS: raise self.wrong("Das Bild ist zu groß. Bitte etwas weniger malen.")
+        if not lines and not signs: raise self.wrong("Wähle ein Zeichen oder male etwas.")
+        if lines: value["lines"] = lines
+        return value
+
+    def overview(self, db, user_id):
+        rows = db.execute("SELECT * FROM chat_effects WHERE user_id=? ORDER BY created_at DESC,id", (user_id,)).fetchall()
+        loved = db.execute("SELECT effect FROM chat_effect_favorites WHERE user_id=? ORDER BY created_at,effect", (user_id,)).fetchall()
+        return {"own": [{"id": r["id"], "look": json.loads(r["payload"]), "updated_at": r["updated_at"]} for r in rows], "favorites": [r["effect"] for r in loved]}
+
+    def answer(self, user_id):
+        with self.app.database.connect() as db: return self.overview(db, user_id)
+
+    def post(self, user_id, what, body):
+        {"save": self.save, "delete": self.delete, "favorite": self.favorite}.get(what, self.unknown)(user_id, body)
+        self.app.chat.wake()
+        return self.answer(user_id)
+
+    def unknown(self, user_id, body): raise APIError(404, "not_found", "Route nicht gefunden.")
+
+    def key(self, body):
+        try: return str(uuid.UUID(str(body.get("id")))).upper()
+        except ValueError: raise self.wrong()
+
+    def save(self, user_id, body):
+        key, value, now = self.key(body), json.dumps(self.look(body.get("look")), ensure_ascii=False, separators=(",", ":")), iso_now()
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT user_id FROM chat_effects WHERE id=?", (key,)).fetchone()
+            if old and old["user_id"] != user_id: raise APIError(403, "not_yours", "Diesen Effekt kann nur ändern, wer ihn gemacht hat.")
+            if old: db.execute("UPDATE chat_effects SET payload=?,updated_at=? WHERE id=?", (value, now, key))
+            else:
+                if db.execute("SELECT count(*) FROM chat_effects WHERE user_id=?", (user_id,)).fetchone()[0] >= self.MOST: raise APIError(409, "too_many_effects", f"Mehr als {self.MOST} eigene Effekte gehen nicht. Lösche zuerst einen.")
+                db.execute("INSERT INTO chat_effects VALUES(?,?,?,?,?)", (key, user_id, value, now, now))
+            db.execute("COMMIT")
+
+    def delete(self, user_id, body):
+        key = self.key(body)
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("DELETE FROM chat_effects WHERE id=? AND user_id=?", (key, user_id)).rowcount: db.execute("DELETE FROM chat_effect_favorites WHERE user_id=? AND effect=?", (user_id, "own:" + key))
+            db.execute("COMMIT")
+
+    def favorite(self, user_id, body):
+        effect, on = body.get("effect"), body.get("on")
+        if not isinstance(effect, str) or type(on) is not bool: raise self.wrong("Dieser Effekt ist unbekannt.")
+        with self.app.database.connect() as db:
+            if not on: db.execute("DELETE FROM chat_effect_favorites WHERE user_id=? AND effect=?", (user_id, effect)); return
+            own = effect.startswith("own:") and db.execute("SELECT 1 FROM chat_effects WHERE user_id=? AND id=?", (user_id, effect[4:])).fetchone()
+            if not own and (effect == "custom" or effect not in ChatService.EFFECTS): raise self.wrong("Dieser Effekt ist unbekannt.")
+            db.execute("INSERT OR IGNORE INTO chat_effect_favorites VALUES(?,?,?)", (user_id, effect, iso_now()))
 
 
 class DuetService:
@@ -5805,7 +5902,10 @@ class ChatService:
     WAIT_SECONDS = 25
     TYPING_SECONDS = 7
     EFFECTS = {"slam", "loud", "gentle", "ink", "confetti", "hearts", "balloons", "fireworks", "lasers", "echo", "spotlight", "kisses", "roses", "stars", "heartbeat", "together",
-               "snow", "bubbles", "aurora", "butterflies", "sunrise"}  # the last five since 13.0.1
+               "snow", "bubbles", "aurora", "butterflies", "sunrise",  # since 13.0.1
+               # since 13.14, "custom" brings its whole look along in "custom_effect"
+               "cupid", "iloveyou", "forever", "heartrain", "magnet", "snuggle", "blanket", "bearhug", "cocoa", "purr", "goodnight",
+               "pummel", "bacon", "poke", "pillows", "ducks", "snacks", "disco", "rainbow", "meadow", "custom"}
     KINDS = {"image", "video", "live", "audio", "file", "gif", "sticker"}
 
     def __init__(self, app):
@@ -5976,6 +6076,7 @@ class ChatService:
         put("care", app.care.overview(db, user_id))
         put("duet", app.duet.overview(db, user_id))
         put("notice", app.notice.overview(db, user_id))
+        put("effects", app.effects.overview(db, user_id))
         put("plans", app.plans.list(user_id, db))
         put("surprises", {"mine": app.surprises.own(user_id, db), "waiting": app.surprises.waiting(user_id, db)})
         one = lambda sql, *args: list(db.execute(sql, args).fetchone())
@@ -6178,6 +6279,8 @@ class ChatService:
         if body.get("effect") is not None:
             if body["effect"] not in self.EFFECTS: raise APIError(400, "invalid_effect", "Diesen Effekt kennt der Server noch nicht.")
             extra["effect"] = body["effect"]
+            # The message keeps its own copy: it still plays when the effect is changed or deleted later.
+            if body["effect"] == "custom": extra["custom_effect"] = self.app.effects.look(body.get("custom_effect"))
         if body.get("color") is not None:
             if not isinstance(body["color"], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?", body["color"]): raise APIError(400, "invalid_color", "Diese Farbe kennt der Server nicht.")
             extra["color"] = body["color"].lower()
@@ -6564,6 +6667,7 @@ class ChatService:
         if parts == ["v1", "chat", "shared"]: return self.shared(query)
         if parts == ["v1", "chat", "tags"]: return self.tags(query)
         if parts == ["v1", "chat", "notice"]: return self.app.notice.answer(user_id)
+        if parts == ["v1", "chat", "effects"]: return self.app.effects.answer(user_id)
         if parts == ["v1", "chat", "stickers"]: return self.stickers(user_id)
         if len(parts) == 5 and parts[2] == "messages" and parts[4] == "poster":
             with self.app.database.connect() as db: poster = json.loads(self.existing(db, parts[3])["payload"]).get("poster_base64")
@@ -6580,6 +6684,7 @@ class ChatService:
         if parts == ["v1", "chat", "hearing"]: return self.set_hearing(user_id, body)
         if parts == ["v1", "chat", "stickers"]: return self.mark_stickers(user_id, body)
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
+        if len(parts) == 4 and parts[2] == "effects": return self.app.effects.post(user_id, parts[3], body)
         if len(parts) == 4 and parts[2] == "notice": return self.app.notice.post(user_id, parts[3], body)
         if parts == ["v1", "chat", "tags", "rename"]: return self.rename_tag(body)
         if parts == ["v1", "chat", "tags", "delete"]: return self.delete_tag(body)
@@ -10586,11 +10691,11 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             prior_payload=json.loads(old["payload"]) if old else {}
             if old and kind=="chat" and owner_id==user_id:
                 if prior_payload.get("deleted"):raise APIError(410,"message_deleted","Diese Nachricht wurde bereits gelöscht.")
-                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","color","reply_to","reply_event","forwarded","edited_at","silent","sent_from","sent_via","removed","transcript","transcript_source"}):
+                if all(prior_payload.get(k)==payload.get(k) for k in set(payload)|set(prior_payload)-{"attachments","place","effect","custom_effect","color","reply_to","reply_event","forwarded","edited_at","silent","sent_from","sent_via","removed","transcript","transcript_source"}):
                     row=db.execute("SELECT * FROM records WHERE id=?",(record_id,)).fetchone();db.execute("ROLLBACK")
                     self.send_json(200,self._record_dict(row));return  # sent twice after a lost answer
                 self.app.chat.own_recent(db,user_id,record_id,"bearbeiten")
-                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","color","reply_to","reply_event","forwarded","silent","sent_from","sent_via","removed","transcript","transcript_source") if k in prior_payload},**payload,"edited_at":now}
+                payload={**{k:prior_payload[k] for k in ("attachments","place","effect","custom_effect","color","reply_to","reply_event","forwarded","silent","sent_from","sent_via","removed","transcript","transcript_source") if k in prior_payload},**payload,"edited_at":now}
                 raw_payload=json.dumps(payload,ensure_ascii=False,separators=(",",":"));size=len(raw_payload.encode())
             if old and kind in {"moment","instant"} and "poster_base64" not in payload and prior_payload.get("poster_base64"):
                 payload["poster_base64"]=prior_payload["poster_base64"];raw_payload=json.dumps(payload,ensure_ascii=False);size=len(raw_payload.encode())

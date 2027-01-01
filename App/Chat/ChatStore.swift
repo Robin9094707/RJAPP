@@ -94,7 +94,7 @@ final class ChatRow: Identifiable, Equatable {
     private(set) var arrivals = 0
     private(set) var legacy = false
     /// A full-screen effect to play now.
-    var effect: (id: String, name: String)?
+    var effect: ChatEffectShow?
     /// A big reaction to play now.
     private(set) var burst: (key: String, emoji: String, caption: String)?
     @ObservationIgnored private var waitingSupers: [ChatSuper] = []
@@ -249,7 +249,7 @@ final class ChatRow: Identifiable, Equatable {
     private func reset() {
         generation += 1; navigation += 1; parked = nil
         reading.removeAll(); pinnedMessages = []; underway = []; shownAs = [:]
-        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); replaceMessages([]); events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; hearing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset(); NoticeCenter.shared.reset(); DuetCenter.shared.reset()
+        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); replaceMessages([]); events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; hearing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset(); NoticeCenter.shared.reset(); EffectCenter.shared.reset(); DuetCenter.shared.reset()
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
     func signOut() { ChatAudio.shared.stop(); reset(); badge = nil; AppBadge.set(0); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
@@ -556,13 +556,13 @@ final class ChatRow: Identifiable, Equatable {
     func send(_ payload: ChatPayload, drafts: [ChatDraft] = [], shrink: Bool = ChatShrink.on) {
         if legacy { Task { await sendLegacy(payload, drafts) }; return }
         #if DEBUG
-        if scope == "preview" { let sent = ChatMessage(id: UUID().uuidString, ownerID: me, date: .now, payload: payload); if hasNewer { park([sent]) } else { appendMessage(sent) }; rebuild(); localSend += 1; if let name = payload.effect { effect = (UUID().uuidString, name) }; return }
+        if scope == "preview" { let sent = ChatMessage(id: UUID().uuidString, ownerID: me, date: .now, payload: payload); if hasNewer { park([sent]) } else { appendMessage(sent) }; rebuild(); localSend += 1; effect = ChatEffectShow(sent.id, payload); return }
         #endif
         do {
             let item = try ChatSender.shared.add(payload, drafts: drafts, shrink: shrink)
             localSend += 1
             lastTyping = .distantPast
-            if let name = payload.effect { played.insert(item.id); if ChatEffect(rawValue: name)?.fullScreen == true { effect = (item.id, name) } }
+            if payload.effect != nil { played.insert(item.id); if let show = ChatEffectShow(item.id, payload) { effect = show } }
         } catch { self.error = "Die Nachricht konnte nicht vorbereitet werden: " + error.localizedDescription }
     }
     private func change(_ call: () async throws -> ChatAnswer) async -> Bool {
@@ -666,10 +666,10 @@ final class ChatRow: Identifiable, Equatable {
         guard seen else { return }
         playSupers()
         let waiting = messages.filter { $0.ownerID != me && $0.readAt == nil && $0.payload.effect != nil && !$0.deleted && !played.contains($0.id) }
-        guard let message = waiting.last, let name = message.payload.effect, let kind = ChatEffect(rawValue: name) else { return }
+        guard let message = waiting.last, message.payload.playable != nil else { return }
         let ids = Set(waiting.map(\.id)); played.formUnion(ids)
         let play = { [self] in
-            if kind.fullScreen { effect = (message.id, name) } else { landing = message.id; NotificationCenter.default.post(name: .chatEffectLanded, object: message.id) }
+            if let show = ChatEffectShow(message.id, message.payload) { effect = show } else { landing = message.id; NotificationCenter.default.post(name: .chatEffectLanded, object: message.id) }
         }
         guard delay > 0 else { play(); return }
         Task { try? await Task.sleep(for: .seconds(delay)); if seen { play() } else { played.subtract(ids) } }

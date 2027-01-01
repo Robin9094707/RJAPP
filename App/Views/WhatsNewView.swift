@@ -13,6 +13,12 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "effects14", symbol: "sparkles", tint: LovePalette.pink, title: "20 neue Effekte",
+                        detail: "Amors Pfeil, Bärenumarmung, Kuscheldecke, Pummelchen, Speckliebe und viele mehr. Den Senden-Knopf gedrückt halten."),
+        WhatsNewFeature(id: "effects-own", symbol: "paintbrush.pointed.fill", tint: LovePalette.violet, title: "Mach deinen eigenen Effekt",
+                        detail: "Unter „Eigene“ Zeichen, Farben und Bewegung aussuchen oder mit dem Finger malen. Gespeichert, änderbar und auch auf der Uhr."),
+        WhatsNewFeature(id: "effects-loved", symbol: "star.fill", tint: .orange, title: "Lieblingseffekte",
+                        detail: "Ein Tipp auf den Stern, und der Effekt steht ganz vorn. Die Nachricht leuchtet jetzt passend zum Effekt mit."),
         WhatsNewFeature(id: "notice", symbol: "heart.text.square.fill", tint: LovePalette.pink, title: "Eine Notiz für deinen Schatz",
                         detail: "„Ich schlafe gerade“ oder „Mir geht’s nicht gut“: Die Notiz öffnet sich beim anderen von selbst mit dem Chat. Zu finden oben links im Chat unter „Mein Status“."),
         WhatsNewFeature(id: "send-end", symbol: "arrow.down.message.fill", tint: LovePalette.blue, title: "Senden, und du bist da",
@@ -222,7 +228,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.13.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.14.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

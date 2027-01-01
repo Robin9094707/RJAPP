@@ -17,6 +17,8 @@ import UniformTypeIdentifiers
     var withEffect = false
     /// The colour of the next message only.
     var color: String?
+    /// The look of an effect of one's own that goes along.
+    var custom: CustomEffect?
     /// No sound, no vibration, no lit display over there.
     var silent = false
     var time: ChatPlanTime?
@@ -43,7 +45,7 @@ import UniformTypeIdentifiers
         preparing += 1
         Task { let draft = media.kind == "video" ? await ChatDrafts.video(file) : ChatDrafts.image(file, kind: media.kind == "live" && media.files.count > 1 ? .live : .image, video: media.kind == "live" ? media.files.last : nil); withAnimation { drafts.append(draft) }; preparing -= 1 }
     }
-    func clear() { drafts = []; guarding = nil; reply = nil; editing = nil; urgent = false; compact = ChatShrink.on; withEffect = false; color = nil; silent = false; time = nil }
+    func clear() { drafts = []; guarding = nil; reply = nil; editing = nil; urgent = false; compact = ChatShrink.on; withEffect = false; color = nil; custom = nil; silent = false; time = nil }
 }
 
 struct ChatComposer: View {
@@ -125,7 +127,7 @@ struct ChatComposer: View {
 
     private var picker: some View {
         ChatEffectPicker(text: text, theme: theme, attachment: model.drafts.first, wantsEffect: model.withEffect, start: ChatSendWish(silent: model.silent)) { wish in
-            effects = false; model.color = wish.color; model.silent = wish.silent; model.time = wish.time; send(wish.effect)
+            effects = false; model.color = wish.color; model.custom = wish.custom; model.silent = wish.silent; model.time = wish.time; send(wish.effect)
         } surprise: { wish in
             effects = false
             Task { try? await Task.sleep(for: .milliseconds(450)); model.surprise = .init(words: text, color: wish.color, moment: wish.time?.date) }
@@ -300,127 +302,4 @@ struct ChatPlusMenu: View {
                 }.buttonStyle(.lovePress).accessibilityIdentifier("plus-" + item.id)
         }
     }
-}
-
-/// Everything the held send button can add. All of it goes together, and nothing of it has to be chosen.
-struct ChatSendWish: Equatable { var effect: ChatEffect?; var color: String?; var silent = false; var time: ChatPlanTime? }
-
-/// "Mit Effekt senden": every effect can be tried before it goes out.
-struct ChatEffectPicker: View {
-    let text: String
-    let theme: ChatTheme
-    let attachment: ChatDraft?
-    let send: (ChatSendWish) -> Void
-    let surprise: (ChatSendWish) -> Void
-    /// Only colour and effect are chosen, nothing is sent.
-    let choosing: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var silent: Bool
-    @State private var time: ChatPlanTime?
-    @State private var planning = false
-    @State private var choice: ChatEffect?
-    @State private var color: String?
-    @State private var own = Color(chatRGB: 0xFF5A8A)
-    @State private var group: Int
-    @State private var arrival = 1
-    @State private var playing: UUID?
-    private let paints = ChatStore.shared.colors
-    private let groups = [("Blase", ChatEffect.bubble), ("Bildschirm", ChatEffect.screen), ("Für uns", ChatEffect.love)].map { ($0.0, ChatStore.shared.topics ? $0.1 : $0.1.filter { !ChatEffect.fresh.contains($0) }) }
-    init(text: String, theme: ChatTheme, attachment: ChatDraft?, wantsEffect: Bool, start: ChatSendWish = ChatSendWish(), choosing: Bool = false, send: @escaping (ChatSendWish) -> Void, surprise: @escaping (ChatSendWish) -> Void = { _ in }) {
-        self.text = text; self.theme = theme; self.attachment = attachment; self.send = send; self.surprise = surprise; self.choosing = choosing
-        let effects = wantsEffect || !ChatStore.shared.colors, known = start.effect
-        _group = State(initialValue: known.map { effect in ChatEffect.bubble.contains(effect) ? 0 : ChatEffect.screen.contains(effect) ? 1 : 2 } ?? (effects ? 0 : -1)); _choice = State(initialValue: known ?? (effects ? .slam : nil))
-        _color = State(initialValue: start.color); _silent = State(initialValue: start.silent); _time = State(initialValue: start.time)
-    }
-    private var wish: ChatSendWish { ChatSendWish(effect: choice, color: color, silent: silent, time: time) }
-    private var final: String {
-        if choosing { return "Übernehmen" }
-        if let time { return (time.rhythm == .none ? "Für " + ChatPlanTime.when(time.date ?? .now) : "Regelmäßig") + (silent ? " still planen" : " planen") }
-        if silent { return choice == nil && color == nil ? "Still senden" : "Still " + words.prefix(1).lowercased() + words.dropFirst() }
-        return words
-    }
-    /// The small row on top: quietly, later, or as a surprise.
-    @ViewBuilder private var extras: some View {
-        let features = ChatStore.shared.features
-        if !choosing, features?.silentEnabled == true || features?.scheduledEnabled == true || features?.surprisesEnabled == true {
-            GlassEffectContainer(spacing: 10) { HStack(spacing: 10) {
-                if features?.silentEnabled == true { extra("Still", silent ? "bell.slash.fill" : "bell.slash", silent) { silent.toggle() } }
-                if features?.scheduledEnabled == true { extra(time.map { $0.rhythm == .none ? ChatPlanTime.when($0.date ?? .now).localizedCapitalizedFirst : "Regelmäßig" } ?? "Planen", "calendar.badge.clock", time != nil) { planning = true } }
-                if features?.surprisesEnabled == true { extra("Überraschung", "gift.fill", false) { surprise(wish) } }
-            } }.padding(.horizontal)
-        }
-    }
-    private func extra(_ title: String, _ symbol: String, _ on: Bool, act: @escaping () -> Void) -> some View {
-        Button { Haptics.selection(); withAnimation(.smooth(duration: 0.25), act) } label: {
-            VStack(spacing: 5) { Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).contentTransition(.symbolEffect(.replace)).frame(height: 24); Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75).contentTransition(.opacity) }
-                .foregroundStyle(on ? AnyShapeStyle(look.ink) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity).padding(.horizontal, 6).frame(height: 62).contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-            .buttonStyle(.plain).glassEffect(on ? .regular.tint(look.tint).interactive() : .regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous)).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("send-" + symbol)
-    }
-    private var look: ChatTheme { theme.painted(color) ?? theme }
-    private var words: String {
-        let paint = ChatTheme.paints.first { $0.color == color }?.name
-        switch (choice, color) {
-        case (nil, nil): return "Normal senden"
-        case (let effect?, nil): return "Mit \(effect.title) senden"
-        case (nil, _): return paint.map { "In \($0) senden" } ?? "In deiner Farbe senden"
-        case (let effect?, _): return "\(paint ?? "Farbig") mit \(effect.title) senden"
-        }
-    }
-    var body: some View {
-        ZStack {
-            ChatBackdrop(theme: theme).ignoresSafeArea()
-            if let playing, let choice, choice.fullScreen { ChatScreenEffect(effect: choice, text: text) { self.playing = nil }.id(playing) }
-            VStack(spacing: 18) {
-                ZStack { Text(paints ? "Farbe und Effekt" : "Mit Effekt senden").font(.headline); HStack { Button("Schließen", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large); Spacer() } }.padding(.horizontal)
-                extras
-                Spacer()
-                HStack { Spacer(minLength: 60); preview.modifier(ChatArrival(effect: choice, trigger: arrival, mine: true)).id(choice) }.padding(.horizontal, 22)
-                VStack(spacing: 14) {
-                    Picker("Art", selection: $group) { if paints { Text("Farbe").tag(-1) }; ForEach(0..<3, id: \.self) { Text(groups[$0].0).tag($0) } }.pickerStyle(.segmented)
-                    if group < 0 { colors } else { effects }
-                    Button { send(wish) } label: { Label(final, systemImage: choosing ? "checkmark" : time != nil ? "calendar.badge.clock" : "arrow.up").font(.headline).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(look.ink).frame(maxWidth: .infinity) }.buttonStyle(.glassProminent).tint(look.tint).controlSize(.large).accessibilityIdentifier("chat-effect-send")
-                }.padding(18).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 34, style: .continuous)).padding(.horizontal, 12)
-            }.padding(.vertical, 8)
-        }
-        .onAppear { if choice != nil { play() } }
-        .sheet(isPresented: $planning) { PlanTimeSheet(time: time) { value in withAnimation(.smooth(duration: 0.25)) { time = value } } }
-    }
-    private var effects: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) { ForEach(groups[group].1) { effect in
-                Button { choice = choice == effect && paints ? nil : effect; play() } label: { VStack(spacing: 7) { Group { if effect == .butterflies { Text("🦋") } else { Image(systemName: effect.symbol) } }.font(.title2).frame(width: 58, height: 58).foregroundStyle(choice == effect ? AnyShapeStyle(theme.ink) : AnyShapeStyle(theme.tint)).background { Circle().fill(choice == effect ? AnyShapeStyle(theme.gradient) : AnyShapeStyle(.quaternary)) }; Text(effect.title).font(.caption2.weight(.medium)).lineLimit(1) }.frame(width: 78) }.buttonStyle(.lovePress).accessibilityAddTraits(choice == effect ? .isSelected : [])
-            } }
-        }.scrollIndicators(.hidden).id(group)
-    }
-    private var colors: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                paint("Normal", nil)
-                VStack(spacing: 7) {
-                    ColorPicker("Eigene Farbe", selection: $own, supportsOpacity: false).labelsHidden().scaleEffect(1.45).frame(width: 50, height: 50)
-                    Text("Eigene").font(.caption2.weight(.medium))
-                }.frame(width: 66).onChange(of: own) { _, value in withAnimation(.smooth(duration: 0.25)) { color = value.chatHex } }
-                ForEach(ChatTheme.paints, id: \.color) { paint($0.name, $0.color) }
-            }.padding(.vertical, 4)
-        }.scrollIndicators(.hidden)
-    }
-    private func paint(_ name: String, _ value: String?) -> some View {
-        Button { Haptics.selection(); withAnimation(.smooth(duration: 0.25)) { color = value } } label: {
-            VStack(spacing: 7) {
-                Circle().fill((theme.painted(value) ?? theme).gradient).frame(width: 42, height: 42).overlay { Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 0.7) }
-                    .padding(4).overlay { if color == value { Circle().strokeBorder(.primary, lineWidth: 2.5) } }
-                Text(name).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
-            }.frame(width: 66)
-        }.buttonStyle(.lovePress).accessibilityLabel("Farbe " + name).accessibilityAddTraits(color == value ? .isSelected : [])
-    }
-    @ViewBuilder private var preview: some View {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        VStack(alignment: .trailing, spacing: 4) {
-            if let image = attachment?.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 190, maxHeight: 200).clipShape(BubbleShape(mine: true, tail: words.isEmpty)).modifier(ChatInk(active: choice == .ink, dust: .white)) }
-            if attachment?.kind == .audio { Label("Sprachnachricht", systemImage: "waveform").font(.subheadline.weight(.semibold)).foregroundStyle(look.ink).padding(.horizontal, 14).padding(.vertical, 11).background { BubbleShape(mine: true, tail: words.isEmpty).fill(look.gradient) } }
-            if !words.isEmpty || attachment == nil { Text(words.isEmpty ? "💗" : words).lineLimit(6).foregroundStyle(look.ink).padding(.horizontal, 13).padding(.vertical, 8).modifier(ChatInk(active: choice == .ink, dust: look.ink)).background { BubbleShape(mine: true).fill(look.gradient) } }
-        }
-    }
-    private func play() { Haptics.selection(); arrival += 1; playing = choice?.fullScreen == true ? UUID() : nil }
 }

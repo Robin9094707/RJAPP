@@ -85,14 +85,14 @@ struct ChatRowView: View, Equatable {
             .frame(maxWidth: .infinity).padding(.top, 18).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
     }
     private func line(_ message: ChatMessage) -> some View {
-        let effect = message.payload.effect.flatMap(ChatEffect.init)
+        let effect = message.payload.playable
         return VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
             if let quoted, !message.deleted { quote(quoted) }
             HStack(alignment: .bottom, spacing: 8) {
                 if mine { Spacer(minLength: 58) }
                 if row.outgoing?.failure != nil { Button { actions.failed(row) } label: { Image(systemName: "exclamationmark.circle.fill").font(.title2).foregroundStyle(.red) }.accessibilityLabel("Nicht gesendet. Optionen") }
                 ChatBubbleContent(row: row, message: message, mine: mine, theme: theme, partner: partner, actions: actions)
-                    .modifier(ChatArrival(effect: effect, trigger: arrival, mine: mine))
+                    .modifier(ChatArrival(effect: effect, trigger: arrival, mine: mine)).modifier(EffectDance(id: message.id, active: effect?.fullScreen == true))
                     .overlay(alignment: mine ? .topLeading : .topTrailing) { if !message.reactions.isEmpty { ReactionBadge(reactions: message.reactions, own: ChatStore.shared.me, theme: theme).offset(x: mine ? -15 : 15, y: -19) } }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [frame] value in frame.rect = value }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { [frame] value in frame.size = value }
@@ -103,7 +103,7 @@ struct ChatRowView: View, Equatable {
                     })
                 if !mine { Spacer(minLength: 58) }
             }
-            if effect != nil, !message.deleted { Button { replay(message, effect!) } label: { Label("Mit \(effect!.title) gesendet", systemImage: "arrow.counterclockwise").font(.caption2.weight(.semibold)) }.tint(theme.tint).padding(.horizontal, 6).padding(.top, 1) }
+            if effect != nil, !message.deleted { Button { replay(message, effect!) } label: { Label("Mit \(message.payload.effectTitle ?? effect!.title) gesendet", systemImage: "arrow.counterclockwise").font(.caption2.weight(.semibold)) }.tint(theme.tint).padding(.horizontal, 6).padding(.top, 1) }
             if message.payload.editedAt != nil, !message.deleted { Text("Bearbeitet").font(.caption2.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 6) }
             if message.payload.hasOrigin, !message.deleted { ChatFromWatch(watch: message.payload.fromWatch, quick: message.payload.quickReply, siri: message.payload.bySiri) }
             if mine, message.payload.silent == true, !message.deleted { Image(systemName: "bell.slash.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityLabel("Still gesendet").accessibilityIdentifier("chat-silent") }

@@ -237,7 +237,7 @@ struct PlanEditor: View {
                             } } }.scrollIndicators(.hidden)
                         }
                         Divider(); Toggle(isOn: Binding(get: { payload.silent == true }, set: { payload.silent = $0 ? true : nil })) { Label("Still senden", systemImage: "bell.slash.fill") }.tint(.green)
-                        Divider(); Button { painting = true } label: { HStack { Label("Farbe und Effekt", systemImage: "paintpalette.fill").foregroundStyle(Color.primary); Spacer(); Text(payload.effect.flatMap(ChatEffect.init)?.title ?? (payload.color == nil ? "Keine" : "Farbig")).foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) } }.buttonStyle(.plain)
+                        Divider(); Button { painting = true } label: { HStack { Label("Farbe und Effekt", systemImage: "paintpalette.fill").foregroundStyle(Color.primary); Spacer(); Text(payload.effectTitle ?? (payload.color == nil ? "Keine" : "Farbig")).foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) } }.buttonStyle(.plain)
                     }.padding(.horizontal, 18)
                     PlanTimeForm(date: $date, rhythm: $rhythm, days: $days, ends: $ends, end: $end)
                 }.padding(.vertical, 14)
@@ -247,7 +247,7 @@ struct PlanEditor: View {
                     ToolbarItem(placement: .confirmationAction) { Button("Sichern") { Task { await save() } }.disabled(saving || rhythm == .weekdays && days.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && payload.items.isEmpty && payload.place == nil).accessibilityIdentifier("plan-save") }
                 }
                 .alert("Das hat nicht geklappt", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
-                .fullScreenCover(isPresented: $painting) { ChatEffectPicker(text: text, theme: store.theme, attachment: nil, wantsEffect: payload.effect != nil, start: ChatSendWish(effect: payload.effect.flatMap(ChatEffect.init), color: payload.color), choosing: true) { wish in painting = false; payload.effect = wish.effect?.rawValue; payload.color = wish.color } }
+                .fullScreenCover(isPresented: $painting) { ChatEffectPicker(text: text, theme: store.theme, attachment: nil, wantsEffect: payload.effect != nil, start: ChatSendWish(effect: payload.playable, custom: payload.customEffect, color: payload.color), choosing: true) { wish in painting = false; payload.effect = wish.effect?.rawValue; payload.customEffect = wish.custom; payload.color = wish.color } }
         }
     }
     private func save() async {

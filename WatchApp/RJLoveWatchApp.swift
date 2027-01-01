@@ -19,6 +19,8 @@ import WatchKit
                 #if DEBUG
                 let places: [String: WatchPlace] = ["chat": .chat, "partner": .partner, "care": .care, "farts": .farts, "record": .record, "status": .status, "surprise": .surprise, "info": .info]
                 if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--call=") }) { WatchCall.shared.pretend(String(lab.dropFirst(7))) }
+                // Plays one effect over the newest message: --lab-effect=pummel
+                if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-effect=") })?.dropFirst(13), let effect = ChatEffect(rawValue: String(lab)) { model.path = [.chat]; Task { try? await Task.sleep(for: .seconds(4)); model.show = ChatEffectShow(message: model.rows.reversed().lazy.compactMap { if case .message(let message) = $0.kind { message.id } else { nil } }.first ?? "", effect: effect, custom: effect == .custom ? .sample : nil) } }
                 if ProcessInfo.processInfo.arguments.contains("--lab-call") { Task { try? await Task.sleep(for: .seconds(4)); WatchCall.shared.call(force: true) } }
                 if let lab = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--lab-open=") }), let place = places[String(lab.dropFirst(11))], model.path.isEmpty { model.path = [place] }
                 #endif

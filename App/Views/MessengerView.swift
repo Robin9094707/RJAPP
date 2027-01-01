@@ -93,7 +93,7 @@ struct MessengerView: View {
             .overlay(alignment: .bottomLeading) { if model.menu { ChatPlusMenu(model: model, theme: store.theme).padding(.horizontal, 12).padding(.bottom, 4).transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) } }
             .safeAreaBar(edge: .bottom, spacing: 0) { VStack(alignment: .trailing, spacing: 0) { PlanChip(theme: store.theme) { focused = false; app.open(.plans) }.padding(.trailing, 14); ChatComposer(model: model, focused: $focused, theme: store.theme, partner: partner, send: send) }.offset(y: min(0, hop)) }  // never behind a taller keyboard, not even for a moment
             .safeAreaBar(edge: .top, spacing: 0) { VStack(spacing: 6) { ChatHeader(theme: store.theme, typing: store.typing, online: store.online || store.legacy) { focused = false; app.open(.partner) }.frame(maxWidth: .infinity).overlay(alignment: .topLeading) { ChatStatusButton { focused = false; app.open(.status) }.padding(.leading, 20).offset(y: 56) }.overlay(alignment: .topTrailing) { ChatStatsButton { focused = false }.padding(.trailing, 20).offset(y: 56) }; ChatMusicBar { go($0) }; CompanionBar(); ChatOfflineLine(online: store.online || store.legacy); ChatCalmLine { model.urgent = true; Task { try? await Task.sleep(for: .milliseconds(450)); focused = true } }; AvatarSuggestionCard(compact: true); pinnedBar; legacyNote }.padding(.top, -50).padding(.bottom, 4).frame(maxWidth: .infinity).background { Rectangle().fill(.thinMaterial).overlay(Color.chatPage.opacity(store.theme.backdrop == "none" ? 0.6 : 0.15)).mask { LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.96), location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.padding(.bottom, -14).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
-            .overlay { if let effect = store.effect, let kind = ChatEffect(rawValue: effect.name) { ChatScreenEffect(effect: kind, text: store.message(effect.id)?.payload.words ?? "", quiet: store.message(effect.id)?.payload.silent == true) { store.effect = nil }.id(effect.id) } }
+            .overlay { if let show = store.effect { ChatScreenEffect(effect: show.effect, custom: show.custom, text: show.text, quiet: show.quiet, tint: store.theme.tint, message: show.message) { if store.effect?.key == show.key { store.effect = nil } }.id(show.key) } }
             .overlay { if let burst = store.burst { ChatSuperEffect(emoji: burst.emoji, caption: burst.caption) { store.burstEnded() }.id(burst.key) } }
             .overlay(alignment: .center) { if let toast { Label(toast, systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(.regular, in: Capsule()).transition(.scale(scale: 0.8).combined(with: .opacity)) } }
     }
@@ -467,7 +467,11 @@ struct MessengerView: View {
         case "forward": forwarding = store.message("c17")
         case "search": app.showingSearch = true
         case "reply": actions.reply(store.message("c7")!); model.urgent = true; text = "Ja, unbedingt! Ich freu mich so"
-        default: if let kind = ChatEffect(rawValue: String(show)) { store.effect = ("x", kind.rawValue) }
+        default: if let kind = ChatEffect(rawValue: String(show)) {
+            // The newest message carries it, so its light can be seen as well.
+            var payload = ChatPayload(); payload.text = store.rows.last { $0.message != nil }?.message?.payload.words.isEmpty == false ? "Hab dich lieb 💗" : "Hab dich lieb"; payload.effect = kind.rawValue; if kind == .custom { payload.customEffect = CustomEffect.sample }
+            store.send(payload)
+        }
         }
     }
     private func scrollBack(_ count: Int) { seen.interrupt(); seen.motion.select(end: false); anchorEnd = false; let id = store.rows[max(0, store.rows.count - count)].id; quietly { position.scrollTo(id: id, anchor: .center) } }
@@ -661,7 +665,7 @@ struct MessengerView: View {
         actions.hold = { row, frame in focused = false; quietly { held = Held(row: row, frame: frame) } }
         actions.reply = { message in model.editing = nil; model.withEffect = false; model.reply = message; focused = true }
         actions.jump = { go($0) }
-        actions.replay = { message in if let name = message.payload.effect { store.effect = (message.id + UUID().uuidString, name) } }
+        actions.replay = { message in if let show = ChatEffectShow(message.id, message.payload) { store.effect = show } }
         actions.failed = { failed = $0 }
         actions.original = { event in focused = false; app.openOriginal(event.kind, event.refs.last) }
         actions.answer = { event in actions.reply(event.quote(partner: partner, me: store.me)) }
@@ -715,7 +719,7 @@ struct MessengerView: View {
     }
     private func deliver(_ effect: ChatEffect?) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.color = store.colors ? model.color : nil; payload.silent = model.silent ? true : nil; payload.notificationPriority = model.urgent && !model.silent ? "urgent" : nil
+        var payload = ChatPayload(); payload.text = words.isEmpty ? nil : words; payload.answer(model.reply); payload.effect = effect?.rawValue; payload.customEffect = effect == .custom ? model.custom : nil; payload.color = store.colors ? model.color : nil; payload.silent = model.silent ? true : nil; payload.notificationPriority = model.urgent && !model.silent ? "urgent" : nil
         let time = model.time
         let drafts = model.drafts, compact = model.compact
         if let mode = model.guarding, !drafts.isEmpty { sendGuarded(mode, drafts, payload, compact); return }

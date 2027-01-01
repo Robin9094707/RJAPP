@@ -363,6 +363,7 @@ final class AppState {
         if let value = live.storage { keep(\.storageByUser, value) }
         if let value = live.care { CareCenter.shared.adopt(value) }
         if let value = live.duet { DuetCenter.shared.adopt(value) }
+        if let value = live.effects { EffectCenter.shared.app = self; EffectCenter.shared.adopt(value) }
         if let value = live.notice { NoticeCenter.shared.app = self; NoticeCenter.shared.adopt(value) }
         if live.people != nil || live.presence != nil { updateWidgetSnapshot() }
         // Whether these are new or only unknown yet: right after a full comparison nothing has to be loaded again.

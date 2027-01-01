@@ -18,14 +18,15 @@ struct ChatLiveParts: Decodable {
     var care: CareState?
     var duet: DuetState?
     var notice: ChatNotices?
-    enum CodingKeys: String, CodingKey { case people, presence, mine, activity, storage, plans, surprises, farts, rest, care, duet, notice }
+    var effects: EffectShelf?
+    enum CodingKeys: String, CodingKey { case people, presence, mine, activity, storage, plans, surprises, farts, rest, care, duet, notice, effects }
     /// One unexpected value must never stop the messages.
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         people = try? box.decodeIfPresent(People.self, forKey: .people); presence = try? box.decodeIfPresent(PresencePayload.self, forKey: .presence); mine = try? box.decodeIfPresent(PresencePayload.self, forKey: .mine)
         activity = try? box.decodeIfPresent(Activity.self, forKey: .activity); storage = try? box.decodeIfPresent([String: Int].self, forKey: .storage)
         plans = try? box.decodeIfPresent([ChatPlan].self, forKey: .plans); surprises = try? box.decodeIfPresent(Surprises.self, forKey: .surprises)
-        farts = try? box.decodeIfPresent(String.self, forKey: .farts); rest = try? box.decodeIfPresent(String.self, forKey: .rest); care = try? box.decodeIfPresent(CareState.self, forKey: .care); duet = try? box.decodeIfPresent(DuetState.self, forKey: .duet); notice = try? box.decodeIfPresent(ChatNotices.self, forKey: .notice)
+        farts = try? box.decodeIfPresent(String.self, forKey: .farts); rest = try? box.decodeIfPresent(String.self, forKey: .rest); care = try? box.decodeIfPresent(CareState.self, forKey: .care); duet = try? box.decodeIfPresent(DuetState.self, forKey: .duet); notice = try? box.decodeIfPresent(ChatNotices.self, forKey: .notice); effects = try? box.decodeIfPresent(EffectShelf.self, forKey: .effects)
     }
 }
 

@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.13.0)
+# RJ Love – aktuelle Funktionen (App 13.14.0)
+
+## Stand 13.14.0
+- 20 neue Effekte in den Gruppen Liebe, Kuscheln, Lustig und Bildschirm.
+- Eigene Effekte: Zeichen, bis zu drei Farben, Bewegung, Hintergrund und eine Malfläche. Auf dem Server gespeichert, zu ändern, zu duplizieren und zu löschen, oder nur einmal benutzt.
+- Effekte als Favoriten merken. Die Nachricht hinter dem Effekt bleibt lesbar und leuchtet passend mit.
+- Apple Watch: dieselben Effekte, auch mit Effekt senden, mit Favoriten und Eigenen vom iPhone.
 
 ## Stand 13.13.0
 - Notiz füreinander: öffnet sich beim anderen mit dem Chat, jedes Mal oder einmal, befristet oder offen, mit oder ohne Ruhezeit. OK geht sofort, nach 3 oder 5 Sekunden.

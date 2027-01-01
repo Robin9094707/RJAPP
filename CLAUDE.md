@@ -101,3 +101,6 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Leistung messen mit `--perf=<Seite>` (`PerfMeter`). Ohne den Merker `PerfMeter.touching` kämpft das Messen gegen die Endführung und zeigt Arbeit, die es mit dem Finger nicht gibt.
 - Die Verteiler der Seiten (`QuickActionDestination`, `AppPlaceView`, `SettingsPageView`) geben je Seite `AnyView` zurück. Als ein Typ mit vierzig Zweigen öffnet jede Seite spürbar langsamer.
 - `TimelineView(.animation(paused:))` prüft `paused` nur, wenn die Ansicht neu berechnet wird. Einmalige Animationen danach wirklich entfernen, sonst laufen sie unsichtbar weiter.
+- Effekte: `EffectKit/` gehört iPhone und Uhr (`ChatEffect`, `EffectPainter`, `EffectScenes`, `EffectStage`). Neue Effekte in `ChatEffect.groups` und `since1314` (oder eine neuere Liste) eintragen und in `EFFECTS` im Server. Gezeichnet wird nur aus der vergangenen Zeit. Jeden einzeln ansehen: `--preview --chat-show=pummel`.
+- Die Nachricht zu einem Effekt hebt `EffectSpot` hervor: `EffectDance` an der Blase meldet, wo sie ist, und bewegt sie nur als Bild. Sie darf die Chatliste nie neu berechnen.
+- Eigene Effekte (`custom`) reisen als geprüfte Kopie in der Nachricht (`custom_effect`). Gespeicherte und Favoriten: Live-Teil `effects`, `EffectCenter`, Name eines eigenen `own:<ID>`.

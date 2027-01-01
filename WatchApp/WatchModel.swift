@@ -94,6 +94,9 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
     @ObservationIgnored private var faceStamp: String?
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var paging = false
+    @ObservationIgnored private var rebuilt = Date.distantPast
+    @ObservationIgnored private var kept: [ChatMessage] = []
+    @ObservationIgnored private var keeping: Task<Void, Never>?
     /// The call that is ringing right now, as the server says.
     @ObservationIgnored private(set) var ringing: String?
     @ObservationIgnored private var readUpTo: String?
@@ -129,7 +132,9 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
     func phoneAway() { if account == nil { phoneMissing = true } }
     private func forget() {
         messages = []; events = [:]; quoted = [:]; marks = [:]; seq = 0; state = ""; rows = []; clips = []; waiting = []; prepared = []; me = nil; partner = nil; presence = nil; mine = nil; features = nil; unread = 0; loaded = false; theme = ChatTheme()
-        readUpTo = nil; faceStamp = nil; WatchReach.shared.clear()
+        readUpTo = nil; faceStamp = nil; kept = []; WatchReach.shared.clear()
+        // A copy that is just being written must not outlive the sign-out.
+        keeping?.cancel(); let writing = keeping, file = Self.cache; keeping = Task.detached { await writing?.value; try? FileManager.default.removeItem(at: file) }
         try? FileManager.default.removeItem(at: Self.cache); try? FileManager.default.removeItem(at: WatchGlance.face)
         WatchOutbox.shared.clear(); WatchHearts.clear(); WatchMedia.clear()
         glance = WatchGlance(); glance.save(); WidgetCenter.shared.reloadAllTimelines(); AvatarStore.shared.load()
@@ -189,7 +194,10 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         if typing != page.typing { withAnimation(.smooth(duration: 0.3)) { typing = page.typing } }
         unread = page.unread ?? unread; ringing = page.call?.state == "ringing" ? page.call?.id : nil; WatchCall.shared.hint(page.call)
         if page.more == true { try await pull(wait: 0) }
-        rebuild(); markRead(); store()
+        // Typing, a new position or battery level change nothing in the list. Only then may the watch rest.
+        let touched = first || !page.messages.isEmpty || page.events?.isEmpty == false || page.replies?.isEmpty == false
+        if touched || !Calendar.current.isDateInToday(rebuilt) { rebuild() }
+        markRead(); store()
     }
     private func adopt(_ live: WatchPage.Live, _ fresh: [String: String]) {
         marks.merge(fresh) { $1 }
@@ -246,11 +254,17 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         glance.unread = unread; glance.name = partner?.displayName ?? glance.name; glance.partnerID = partner?.id ?? glance.partnerID; glance.meID = account.userID; glance.avatar = partner?.avatar ?? glance.avatar
         glance.take(presence: presence); glance.take(last: messages.last { !$0.deleted }, me: account.userID)
         keep()
-        if let data = try? JSONEncoder().encode(Array(messages.suffix(40))) { try? data.write(to: Self.cache, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        let last = Array(messages.suffix(40)), file = Self.cache
+        guard last != kept else { return }
+        kept = last
+        // One after the other and away from the screen, so that nothing stutters while a message arrives.
+        let before = keeping
+        keeping = Task.detached(priority: .utility) { await before?.value; guard !Task.isCancelled, let data = try? JSONEncoder().encode(last) else { return }; try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     }
 
     /// Days, messages, events and what still waits, in the order they are shown.
-    func rebuild() {
+    func rebuild(animated: Bool = true) {
+        rebuilt = .now
         let me = account?.userID, calendar = Calendar.current
         enum Item { case message(ChatMessage), event(ChatEvent)
             var date: Date { switch self { case .message(let m): m.date; case .event(let e): e.date } }
@@ -273,7 +287,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         }
         let known = Set(messages.map(\.id))
         list += WatchOutbox.shared.items.filter { !$0.fart && !known.contains($0.id) }.map { WatchRow(id: $0.id, kind: .outgoing($0)) }
-        if list != rows { withAnimation(rows.isEmpty ? nil : .smooth(duration: 0.3)) { rows = list } }
+        if list != rows { withAnimation(rows.isEmpty || !animated ? nil : .smooth(duration: 0.3)) { rows = list } }
     }
     private static func day(_ date: Date) -> String {
         let calendar = Calendar.current
@@ -289,7 +303,7 @@ struct WatchMoment: Equatable { let key: String, mark: String; var trip: String?
         for message in page.replies ?? [] { quoted[message.id] = message }
         for event in page.events ?? [] where !event.deleted { events[event.id] = event }
         let known = Set(messages.map(\.id)); messages = page.messages.filter { !known.contains($0.id) } + messages
-        hasOlder = page.hasOlder ?? false; rebuild()
+        hasOlder = page.hasOlder ?? false; rebuild(animated: false)
     }
     /// Only what is really on the lit screen counts as read.
     func markRead() {

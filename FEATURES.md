@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.12.0)
+# RJ Love – aktuelle Funktionen (App 13.13.0)
+
+## Stand 13.13.0
+- Notiz füreinander: öffnet sich beim anderen mit dem Chat, jedes Mal oder einmal, befristet oder offen, mit oder ohne Ruhezeit. OK geht sofort, nach 3 oder 5 Sekunden.
+- Senden führt immer ans Ende des Chats. Diktierte Worte erscheinen nicht doppelt.
+- Themen umbenennen, zusammenlegen und löschen.
+- „Von Herz zu Herz“ nach Datum, seitenweise geladen, einzeln oder ganz zu leeren.
 
 ## Stand 13.12.0
 - Der Chat trennt Tastatureingaben vom Aufbau des Verlaufs. Die Bilderliste entsteht erst beim Öffnen.

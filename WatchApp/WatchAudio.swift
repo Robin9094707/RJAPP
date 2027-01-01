@@ -25,13 +25,15 @@ enum WatchMedia {
         var sum = 0
         for (url, _, size) in files { sum += size; if sum > limit { try? FileManager.default.removeItem(at: url) } }
     }
+    /// Already here: shown at once when it scrolls back into view.
+    static func known(_ path: String, pixels: Int) -> UIImage? { pictures.object(forKey: "\(pixels)" + path as NSString) }
     static func picture(_ path: String, pixels: Int, _ api: WatchAPI) async -> UIImage? {
         let key = "\(pixels)" + path as NSString
         if let known = pictures.object(forKey: key) { return known }
         guard let file = try? await load(path, "img", api) else { return nil }
         let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
-            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: pixels] as CFDictionary
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: pixels] as CFDictionary
             return CGImageSourceCreateThumbnailAtIndex(source, 0, options).map { UIImage(cgImage: $0) }
         }.value
         if let image { pictures.setObject(image, forKey: key) }

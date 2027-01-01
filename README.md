@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.12.0 (Build 1420), Python-Server 13.12.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.13.0 (Build 1430), Python-Server 13.13.0, Protokoll 5.**
 
+- **[13.13.0 – Füreinander und flüssig](RELEASE-13.13.0.md):** eine Notiz, die sich beim Öffnen des Chats zeigt, Senden landet immer ganz unten, Diktat ohne doppelten Text, Themen und Malverlauf aufräumen, schnellere Profile und Uhr.
 - **[13.12.0 – Flüssiger schreiben](RELEASE-13.12.0.md)** verbessert das Tippen und hält beim Lesen älterer Nachrichten die Position. Das Update funktioniert mit dem bisherigen Server.
 - **[13.11.0 – Unsere Orte](RELEASE-13.11.0.md):** gemeinsame Orte mit Adresssuche, Nadel und Radius zum Ziehen, Mitteilungen für Tage und Uhrzeiten, Stockwerk und Höhe auf der Karte.
 - **[13.10.1 – Feinschliff](RELEASE-13.10.1.md):** Anrufe auf der Apple Watch ohne Absturz, klügerer Standort von Uhr und iPhone, geschützte Bilder mit Tiefenprüfung, Nachfrage vor dem Senden in die Ruhezeit.

@@ -1,6 +1,6 @@
 # RJ Love installieren und aktualisieren
 
-**Aktuell:** App **13.12.0 (Build 1420)** mit Python-Server **13.12.0** und Protokoll **5**. Für die Verbesserungen im Chat reicht das App-Update. Beim optionalen Serverupdate ab 10.0.0 nur `rj_love_server.py` ersetzen: [RELEASE-13.12.0.md](RELEASE-13.12.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
+**Aktuell:** App **13.13.0 (Build 1430)** mit Python-Server **13.13.0** und Protokoll **5**. Für den flüssigeren Chat reicht das App-Update. Die Notiz, das Verwalten der Themen und das Leeren des Malverlaufs brauchen das Serverupdate. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.13.0.md](RELEASE-13.13.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
 
 ## Bestehende Installation aktualisieren
 

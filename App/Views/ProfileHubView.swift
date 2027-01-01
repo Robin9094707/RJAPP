@@ -75,25 +75,26 @@ struct SettingsLine: View {
 
 struct SettingsPageView: View {
     let page: SettingsPage
-    var body: some View {
+    var body: some View { content }
+    private var content: AnyView {
         switch page {
-        case .events: ChatEventSettings()
-        case .look: ChatLookView().chatReturn()
-        case .watch: WatchSettingsView()
-        case .chatStorage: ChatStorageView()
-        case .speech: SpeechSettingsView()
-        case .backup: SettingsBackupView()
-        case .ai: ChatGPTAccountView()
-        case .sharing: ProfileSettingsDetailView(section: .sharing)
-        case .privacy: ProfileSettingsDetailView(section: .privacy)
-        case .permissions: ProfileSettingsDetailView(section: .permissions)
-        case .connection: ProfileSettingsDetailView(section: .connection)
-        case .storage: ProfileSettingsDetailView(section: .storage)
-        case .delivery: DeliveryCenterView()
-        case .policy: PrivacyView()
-        case .capabilities: CapabilitiesView()
-        case .account: AccountView()
-        case .setup, .news: EmptyView()  // shown full screen, see AppState.open
+        case .events: AnyView(ChatEventSettings())
+        case .look: AnyView(ChatLookView().chatReturn())
+        case .watch: AnyView(WatchSettingsView())
+        case .chatStorage: AnyView(ChatStorageView())
+        case .speech: AnyView(SpeechSettingsView())
+        case .backup: AnyView(SettingsBackupView())
+        case .ai: AnyView(ChatGPTAccountView())
+        case .sharing: AnyView(ProfileSettingsDetailView(section: .sharing))
+        case .privacy: AnyView(ProfileSettingsDetailView(section: .privacy))
+        case .permissions: AnyView(ProfileSettingsDetailView(section: .permissions))
+        case .connection: AnyView(ProfileSettingsDetailView(section: .connection))
+        case .storage: AnyView(ProfileSettingsDetailView(section: .storage))
+        case .delivery: AnyView(DeliveryCenterView())
+        case .policy: AnyView(PrivacyView())
+        case .capabilities: AnyView(CapabilitiesView())
+        case .account: AnyView(AccountView())
+        case .setup, .news: AnyView(EmptyView())  // shown full screen, see AppState.open
         }
     }
 }

@@ -35,15 +35,7 @@ struct LoveNotesView: View {
                 if app.features?.loveNotesEnabled == false || app.features?.loveNotesEnabled == nil && app.features != nil {
                     Label("Dafür braucht euer Server Version 11.", systemImage: "server.rack").font(.footnote).foregroundStyle(.secondary)
                 }
-                if !service.notes.isEmpty {
-                    Text("Eure kleinen Werke").font(.headline)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                        ForEach(service.notes) { note in
-                            Button { opened = note } label: { LoveNoteTile(note: note, mine: note.senderID == app.me?.id) }.buttonStyle(.lovePress)
-                                .contextMenu { if note.senderID == app.me?.id { Button("Löschen", systemImage: "trash", role: .destructive) { Task { await service.delete(note, app: app) } } } }
-                        }
-                    }
-                }
+                LoveAlbum { opened = $0 }
                 LoveGroup("Auf den Home-Bildschirm") {
                     Text("Halte den Home-Bildschirm gedrückt, tippe auf Bearbeiten, dann auf Widget hinzufügen, und suche RJ Love. „Von Herz zu Herz“ zeigt das neueste Bild und sendet Zeichen, ohne die App zu öffnen.").font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -63,46 +55,153 @@ struct LoveNotesView: View {
         .refreshable { await service.refresh(app: app) }
     }
 }
+/// All the small works, by day and month. Only a few at first; more comes when somebody asks for it.
+private struct LoveAlbum: View {
+    let open: (LoveNote) -> Void
+    @Environment(AppState.self) private var app
+    @State private var service = LoveNotesService.shared
+    @State private var room = first
+    @State private var picking = false
+    @State private var picked: Set<String> = []
+    @State private var question: Question?
+    @State private var working = false
+    private enum Question: Identifiable { case picked, clear(LoveNotesService.Whose); var id: String { switch self { case .picked: "picked"; case .clear(let whose): whose.rawValue } } }
+    private static let first = 12, step = 30
+    private struct Part: Identifiable { let id: String; let title: String; let days: Bool; var notes: [LoveNote] }
+    private var name: String { app.partner?.displayName ?? "Schatzi" }
+    private var paged: Bool { app.features?.loveNotesPaged == true }
+    /// Older servers send everything at once, then the choice is made here.
+    private var all: [LoveNote] { paged || service.whose == .all ? service.notes : service.notes.filter { ($0.senderID == app.me?.id) == (service.whose == .mine) } }
+    private var left: Int { max(0, (paged ? service.total ?? all.count : all.count) - min(room, all.count)) }
+    private func parts(_ notes: [LoveNote]) -> [Part] {
+        let calendar = Calendar.current, week = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: .now)) ?? .now
+        var result: [Part] = []
+        for note in notes {
+            let date = note.createdAt.rjDate ?? .now, recent = date >= week
+            // By the clock here, not by world time: otherwise an evening would belong to two days.
+            let when = calendar.dateComponents([.year, .month, .day], from: date), key = "\(when.year ?? 0)-\(when.month ?? 0)" + (recent ? "-\(when.day ?? 0)" : "")
+            if result.last?.id == key { result[result.count - 1].notes.append(note); continue }
+            let title = calendar.isDateInToday(date) ? "Heute" : calendar.isDateInYesterday(date) ? "Gestern" : recent ? date.formatted(.dateTime.weekday(.wide).day().month(.wide)) : date.formatted(.dateTime.month(.wide).year())
+            result.append(Part(id: key, title: title, days: recent, notes: [note]))
+        }
+        return result
+    }
+    var body: some View {
+        let all = self.all
+        VStack(alignment: .leading, spacing: 14) {
+            if !all.isEmpty || service.whose != .all {
+                HStack(spacing: 10) {
+                    Text("Eure kleinen Werke").font(.headline)
+                    if let total = service.total ?? (paged ? nil : all.count), total > 0 { Text("\(total)").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).monospacedDigit() }
+                    Spacer(minLength: 0)
+                    if working { ProgressView().controlSize(.small) }
+                    if picking { Button("Fertig") { withAnimation(.smooth(duration: 0.25)) { picking = false; picked = [] } }.font(.subheadline.weight(.semibold)) } else { options }
+                }
+                Picker("Von wem", selection: Binding(get: { service.whose }, set: { value in room = Self.first; picked = []; Task { await service.choose(value, app: app) } })) { Text("Alle").tag(LoveNotesService.Whose.all); Text("Von dir").tag(LoveNotesService.Whose.mine); Text("Von \(name)").tag(LoveNotesService.Whose.theirs) }.pickerStyle(.segmented)
+            }
+            if all.isEmpty, service.whose != .all { if service.loading { ProgressView().frame(maxWidth: .infinity).padding(30) } else { Text("Hier ist noch nichts.").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(24) } }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], alignment: .leading, spacing: 12) {
+                ForEach(parts(Array(all.prefix(room)))) { part in
+                    Section {
+                        ForEach(part.notes) { note in
+                            Button { if picking { toggle(note.id) } else { open(note) } } label: { LoveNoteTile(note: note, mine: note.senderID == app.me?.id, day: !part.days, picked: picking ? picked.contains(note.id) : nil) }.buttonStyle(.lovePress)
+                                .contextMenu { if !picking { Button("Auswählen", systemImage: "checkmark.circle") { withAnimation(.smooth(duration: 0.25)) { picking = true; picked = [note.id] } }; Button("Löschen", systemImage: "trash", role: .destructive) { picked = [note.id]; question = .picked } } }
+                        }
+                    } header: { Text(part.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6).accessibilityAddTraits(.isHeader) }
+                }
+            }
+            if picking {
+                Button(role: .destructive) { question = .picked } label: { Text(picked.isEmpty ? "Tippe auf Bilder zum Auswählen" : picked.count == 1 ? "1 Werk löschen" : "\(picked.count) Werke löschen").font(.subheadline.weight(.semibold)).monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 5) }.buttonStyle(.glassProminent).tint(.red).disabled(picked.isEmpty || working).accessibilityIdentifier("album-delete")
+            }
+            if left > 0 {
+                Button { more() } label: { HStack(spacing: 8) { if service.loading { ProgressView().controlSize(.small) }; Text(left > Self.step ? "Ältere anzeigen · noch \(left)" : "Die letzten \(left) anzeigen").font(.subheadline.weight(.semibold)).monospacedDigit() }.frame(maxWidth: .infinity).padding(.vertical, 4) }.buttonStyle(.glass).disabled(service.loading).accessibilityIdentifier("album-more")
+            } else if room > Self.first, all.count > Self.first {
+                Button("Wieder einklappen") { withAnimation(.smooth(duration: 0.3)) { room = Self.first } }.font(.subheadline).frame(maxWidth: .infinity)
+            }
+        }
+        .alert(title, isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } }), presenting: question) { ask in
+            Button("Löschen", role: .destructive) { act(ask) }
+            Button("Abbrechen", role: .cancel) { if !picking { picked = [] } }
+        } message: { _ in Text("Gelöschte Werke verschwinden bei euch beiden und lassen sich nicht zurückholen.") }
+    }
+    private var title: String { switch question { case .clear(.all): "Den ganzen Verlauf leeren?"; case .clear(.mine): "Alle Werke von dir löschen?"; case .clear(.theirs): "Alle Werke von \(name) löschen?"; default: picked.count == 1 ? "Dieses Werk löschen?" : "\(picked.count) Werke löschen?" } }
+    private var options: some View {
+        Menu {
+            Button("Auswählen", systemImage: "checkmark.circle") { withAnimation(.smooth(duration: 0.25)) { picking = true } }
+            if paged {
+                Divider()
+                Button("Alle von dir löschen", systemImage: "trash", role: .destructive) { question = .clear(.mine) }
+                Button("Alle von \(name) löschen", systemImage: "trash", role: .destructive) { question = .clear(.theirs) }
+                Button("Verlauf leeren", systemImage: "trash.fill", role: .destructive) { question = .clear(.all) }
+            }
+        } label: { Image(systemName: "ellipsis").font(.subheadline.weight(.bold)).frame(width: 34, height: 34).contentShape(Circle().inset(by: -5)) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).accessibilityLabel("Verlauf verwalten").accessibilityIdentifier("album-options")
+    }
+    private func toggle(_ id: String) { Haptics.selection(); if picked.remove(id) == nil { picked.insert(id) } }
+    private func more() {
+        let wanted = room + Self.step
+        Task { if all.count < wanted { await service.loadMore(app: app) }; withAnimation(.smooth(duration: 0.3)) { room = wanted } }
+    }
+    private func act(_ ask: Question) {
+        let ids = picked; working = true
+        Task {
+            let done = switch ask { case .picked: await service.delete(ids, app: app); case .clear(let whose): await service.clear(whose, app: app) }
+            working = false; if done { withAnimation(.smooth(duration: 0.25)) { picked = []; picking = false } }
+        }
+    }
+}
 private struct LoveNoteImage: View {
     @Environment(AppState.self) private var app
     let note: LoveNote
+    var small = true
     @State private var image: UIImage?
     var body: some View {
         ZStack {
-            if let signal = note.signal, !signal.isEmpty, !note.hasImage { LovePalette.blush.opacity(0.35); Text(signal).font(.system(size: 64)) }
-            else if let image { Image(uiImage: image).resizable().scaledToFill() }
+            if let signal = note.signal, !signal.isEmpty, !note.hasImage { LovePalette.blush.opacity(0.35); Text(signal).font(.system(size: small ? 44 : 96)) }
+            else if let image = image ?? LoveNotesService.shared.known(note) { Image(uiImage: image).resizable().scaledToFill() }
             else { LoveSurface.card; ProgressView() }
-        }.task(id: note.id) { image = await LoveNotesService.shared.image(note, api: app.api) }
+        }.task(id: note.id) { image = await LoveNotesService.shared.image(note, api: app.api, small: small) }
     }
 }
 private struct LoveNoteTile: View {
     let note: LoveNote, mine: Bool
+    /// In a month the day is shown, within a day the time.
+    var day = false
+    var picked: Bool?
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Color.clear.aspectRatio(1, contentMode: .fit).overlay { LoveNoteImage(note: note) }.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(alignment: .topTrailing) { if !mine, note.seenAt == nil { Circle().fill(LovePalette.pink).frame(width: 12, height: 12).padding(10) } }
+        VStack(alignment: .leading, spacing: 6) {
+            Color.clear.aspectRatio(1, contentMode: .fit).overlay { LoveNoteImage(note: note) }.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay { if picked == true { RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(LovePalette.pink, lineWidth: 3) } }
+                .overlay(alignment: .topTrailing) {
+                    if let picked { Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title3.weight(.semibold)).foregroundStyle(.white, picked ? LovePalette.pink : .black.opacity(0.25)).shadow(radius: 2).padding(7) }
+                    else if !mine, note.seenAt == nil { Circle().fill(LovePalette.pink).frame(width: 11, height: 11).padding(9) }
+                }
             HStack(spacing: 4) {
-                Text(mine ? "Von dir" : note.senderName).font(.caption.weight(.semibold)).foregroundStyle(.primary)
+                Text(mine ? "Von dir" : note.senderName).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                 if mine, note.seenAt != nil { Image(systemName: "eye.fill").font(.caption2).foregroundStyle(LovePalette.pink).accessibilityLabel("Gesehen") }
                 Spacer(minLength: 0)
-                if let date = note.createdAt.rjDate { Text(date.formatted(.relative(presentation: .named, unitsStyle: .narrow))).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                if let date = note.createdAt.rjDate { Text(day ? date.formatted(.dateTime.day().month(.defaultDigits)) : date.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
             }
-        }
+        }.accessibilityElement(children: .combine).accessibilityAddTraits(picked == true ? .isSelected : [])
     }
 }
 private struct LoveNoteDetail: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var asking = false
     let note: LoveNote
     var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
-                Color.clear.aspectRatio(1, contentMode: .fit).overlay { LoveNoteImage(note: note) }.clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                Color.clear.aspectRatio(1, contentMode: .fit).overlay { LoveNoteImage(note: note, small: false) }.clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 if let caption = note.caption, !caption.isEmpty { Text(caption).font(.system(.title3, design: .rounded, weight: .semibold)).multilineTextAlignment(.center) }
                 if let date = note.createdAt.rjDate { Text(date.formatted(date: .complete, time: .shortened)).font(.footnote).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
             }.padding(18).background(LoveBackground()).navigationTitle(note.senderID == app.me?.id ? "Von dir" : "Von \(note.senderName)").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Löschen", systemImage: "trash", role: .destructive) { asking = true }.accessibilityIdentifier("note-delete") }
+                    ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+                }
+                .alert("Dieses Werk löschen?", isPresented: $asking) { Button("Löschen", role: .destructive) { Task { if await LoveNotesService.shared.delete([note.id], app: app) { dismiss() } } }; Button("Abbrechen", role: .cancel) {} } message: { Text("Es verschwindet bei euch beiden und lässt sich nicht zurückholen.") }
         }.presentationDetents([.large])
     }
 }

@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.12.0"
+APP_VERSION = "13.13.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -581,6 +581,7 @@ class Database:
                 CREATE TABLE IF NOT EXISTS place_rules (place_id TEXT NOT NULL, owner_id TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(place_id,owner_id));
                 CREATE TABLE IF NOT EXISTS place_state (user_id TEXT NOT NULL, place_id TEXT NOT NULL, mark TEXT NOT NULL, inside INTEGER NOT NULL, since TEXT NOT NULL, hit_at TEXT, told_enter TEXT, told_exit TEXT, PRIMARY KEY(user_id,place_id));
                 CREATE TABLE IF NOT EXISTS care_rules (user_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS chat_notices (user_id TEXT PRIMARY KEY, id TEXT NOT NULL, words TEXT NOT NULL, repeats INTEGER NOT NULL, hold INTEGER NOT NULL, until TEXT, with_quiet INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, seen_at TEXT, seen_count INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS duets (user_id TEXT PRIMARY KEY, words TEXT NOT NULL, sealed_at TEXT NOT NULL, seen_at TEXT);
                 CREATE TABLE IF NOT EXISTS care_told (key TEXT PRIMARY KEY, at TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS birthdays (user_id TEXT PRIMARY KEY, day TEXT NOT NULL, by_id TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -2631,6 +2632,7 @@ class LoveNotes:
         note["sender_name"] = self.app.name_for(row["target_id"], row["sender_id"])
         return note
 
+    KEPT = 1000
     COLUMNS = "id,sender_id,target_id,kind,signal,caption,created_at,seen_at,COALESCE(LENGTH(image),0) AS size"
 
     def add(self, user_id, body):
@@ -2652,8 +2654,8 @@ class LoveNotes:
             if old and old["sender_id"] != user_id: raise APIError(409, "note_conflict", "Dieser Gruß existiert bereits.")
             if not old:
                 db.execute("INSERT INTO love_notes(id,sender_id,target_id,kind,signal,caption,image,created_at) VALUES(?,?,?,?,?,?,?,?)", (identifier, user_id, partner, kind, signal, caption, image, iso_now()))
-                # The newest hundred stay in the shared album.
-                db.execute("DELETE FROM love_notes WHERE sender_id=? AND id NOT IN (SELECT id FROM love_notes WHERE sender_id=? ORDER BY created_at DESC LIMIT 100)", (user_id, user_id))
+                # Since 13.13 the album is shown page by page and can be tidied by hand, so far more of it may stay.
+                db.execute("DELETE FROM love_notes WHERE sender_id=? AND id NOT IN (SELECT id FROM love_notes WHERE sender_id=? ORDER BY created_at DESC LIMIT ?)", (user_id, user_id, self.KEPT))
             row = db.execute(f"SELECT {self.COLUMNS} FROM love_notes WHERE id=?", (identifier,)).fetchone()
         if not old:
             name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
@@ -2667,6 +2669,40 @@ class LoveNotes:
     def list(self, user_id):
         with self.app.database.connect() as db:
             return [self.wire(r) for r in db.execute(f"SELECT {self.COLUMNS} FROM love_notes WHERE sender_id=? OR target_id=? ORDER BY created_at DESC LIMIT 100", (user_id, user_id))]
+
+    WHOSE = {"all": "(sender_id=:me OR target_id=:me)", "mine": "sender_id=:me", "theirs": "target_id=:me"}
+
+    def page(self, user_id, query):
+        """One page of the album, newest first, and how many there are. `before` is the last one already shown."""
+        whose = self.WHOSE.get(query.get("whose", ["all"])[0])
+        if not whose: raise APIError(400, "invalid_filter", "Diese Auswahl gibt es nicht.")
+        limit = max(1, RJLoveRequestHandler._page_number(query, "limit", 30, 60))
+        with self.app.database.connect() as db:
+            last = db.execute("SELECT created_at,id FROM love_notes WHERE id=:id AND (sender_id=:me OR target_id=:me)", {"id": query.get("before", [""])[0].upper(), "me": user_id}).fetchone()
+            values = {"me": user_id, "limit": limit + 1, "at": last["created_at"] if last else query.get("at", ["9"])[0], "id": last["id"] if last else ""}
+            rows = db.execute(f"SELECT {self.COLUMNS} FROM love_notes WHERE {whose} AND (created_at<:at OR created_at=:at AND id<:id) ORDER BY created_at DESC,id DESC LIMIT :limit", values).fetchall()
+            total = db.execute(f"SELECT count(*) FROM love_notes WHERE {whose}", {"me": user_id}).fetchone()[0]
+        return {"notes": [self.wire(r) for r in rows[:limit]], "has_more": len(rows) > limit, "total": total}
+
+    def clear(self, user_id, body):
+        """Several at once, or a whole part of the album. Gone for both, like a single one."""
+        ids, whose = body.get("ids"), body.get("whose")
+        if ids is not None:
+            if not isinstance(ids, list) or not 0 < len(ids) <= 500 or not all(isinstance(i, str) for i in ids): raise APIError(400, "invalid_ids", "Diese Auswahl ist ungültig.")
+        elif whose not in self.WHOSE: raise APIError(400, "invalid_filter", "Diese Auswahl gibt es nicht.")
+        # What arrives while somebody still reads the question is not meant.
+        until = body.get("until") if isinstance(body.get("until"), str) and parse_iso(body["until"]) else None
+        until = iso(parse_iso(until)) if until else "9"
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            found = [r["id"] for r in db.execute(f"SELECT id FROM love_notes WHERE {self.WHOSE['all' if ids is not None else whose]} AND created_at<=:until", {"me": user_id, "until": "9" if ids is not None else until})]
+            if ids is not None: wanted = {i.upper() for i in ids}; found = [i for i in found if i in wanted]
+            db.executemany("DELETE FROM love_notes WHERE id=?", [(i,) for i in found])
+            db.executemany("UPDATE events SET read_at=? WHERE kind='love_note' AND UPPER(json_extract(payload,'$.note_id'))=? AND read_at IS NULL", [(iso_now(), i) for i in found])
+            for i in found: self.app.happenings.gone("lovenote", i, db)
+            db.execute("COMMIT")
+        if found: self.app.chat.wake(); self.push_widgets()
+        return {"deleted": len(found)}
 
     def latest(self, user_id):
         with self.app.database.connect() as db:
@@ -2763,6 +2799,7 @@ class RJLoveApplication:
         self.journeys = JourneyService(self)
         self.care = CareService(self)
         self.duet = DuetService(self)
+        self.notice = NoticeService(self)
         self.notes = LoveNotes(self)
         self.speech = SpeechService(self)
         self.chat = ChatService(self)
@@ -4562,7 +4599,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4731,6 +4768,74 @@ class RJLoveApplication:
         for handler in list(self.logger.handlers):
             handler.close()
             self.logger.removeHandler(handler)
+
+
+class NoticeService:
+    """A note of one of the two that opens over the chat of the other one: "I am asleep", "I do not feel well".
+
+    It is no message. There is one for each person, it ends by itself or by hand, and nothing of it stays behind.
+    """
+    LONGEST, HOLDS, MOST_HOURS = 200, (0, 3, 5), 24 * 7
+
+    def __init__(self, app): self.app = app
+
+    def one(self, db, user_id):
+        row = db.execute("SELECT * FROM chat_notices WHERE user_id=?", (user_id,)).fetchone() if user_id else None
+        if not row: return None
+        until = parse_iso(row["until"]) if row["until"] else None
+        if until and until <= utc_now(): return None
+        if row["with_quiet"] and not self.app.notification_hub.quiet(user_id)["active"]: return None
+        return {"id": row["id"], "text": row["words"], "repeats": bool(row["repeats"]), "hold": row["hold"], "until": row["until"], "with_quiet": bool(row["with_quiet"]),
+                "created_at": row["created_at"], "seen_at": row["seen_at"], "seen_count": row["seen_count"]}
+
+    def overview(self, db, user_id):
+        return {"mine": self.one(db, user_id), "theirs": self.one(db, next(iter(self.app.partner_ids(user_id)), None))}
+
+    def answer(self, user_id):
+        with self.app.database.connect() as db: return self.overview(db, user_id)
+
+    def post(self, user_id, what, body):
+        if what == "set": self.set(user_id, body)
+        elif what == "clear":
+            with self.app.database.connect() as db: db.execute("DELETE FROM chat_notices WHERE user_id=?", (user_id,))
+        elif what == "seen":
+            partner = next(iter(self.app.partner_ids(user_id)), None)
+            # Only the note that was really shown counts, never a newer one.
+            with self.app.database.connect() as db: db.execute("UPDATE chat_notices SET seen_at=?,seen_count=seen_count+1 WHERE user_id=? AND id=?", (iso_now(), partner, str(body.get("id") or "")))
+        else: raise APIError(404, "not_found", "Route nicht gefunden.")
+        self.app.chat.wake()
+        return self.answer(user_id)
+
+    def set(self, user_id, body):
+        words = safe_text(body.get("text"), 1000, allow_empty=False).strip()
+        if not words or len(words) > self.LONGEST: raise APIError(400, "invalid_notice", f"Bitte höchstens {self.LONGEST} Zeichen schreiben.")
+        repeats, hold, with_quiet = body.get("repeats", False), body.get("hold", 3), body.get("with_quiet", False)
+        if type(repeats) is not bool or type(with_quiet) is not bool or type(hold) is not int or hold not in self.HOLDS: raise APIError(400, "invalid_notice", "Diese Einstellung der Notiz ist ungültig.")
+        until = None
+        if with_quiet:
+            quiet = self.app.notification_hub.quiet(user_id)
+            if not quiet["active"]: raise APIError(409, "no_quiet", "Gerade läuft keine Ruhezeit. Wähle eine andere Dauer.")
+            until = parse_iso(quiet["until"])
+        elif body.get("until"):
+            until = parse_iso(body["until"])
+            if until is None or not utc_now() < until <= utc_now() + dt.timedelta(hours=self.MOST_HOURS, seconds=30): raise APIError(400, "invalid_notice", "Die Notiz darf höchstens sieben Tage stehen.")
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT * FROM chat_notices WHERE user_id=?", (user_id,)).fetchone()
+            # Only another end or another way of showing it: whoever read these words need not read them as something new.
+            same = old is not None and self.one(db, user_id) is not None and old["words"] == words and bool(old["repeats"]) == repeats
+            keep = (old["id"], old["created_at"], old["seen_at"], old["seen_count"]) if same else (str(uuid.uuid4()).upper(), iso_now(), None, 0)
+            db.execute("INSERT OR REPLACE INTO chat_notices(user_id,id,words,repeats,hold,until,with_quiet,created_at,seen_at,seen_count) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (user_id, keep[0], words, int(repeats), hold, iso(until) if until else None, int(with_quiet), *keep[1:]))
+            db.execute("COMMIT")
+
+    def follow_quiet(self, user_id):
+        """The quiet time was ended or moved: a note that belongs to it goes with it."""
+        quiet = self.app.notification_hub.quiet(user_id)
+        with self.app.database.connect() as db:
+            if quiet["active"]: changed = db.execute("UPDATE chat_notices SET until=? WHERE user_id=? AND with_quiet=1", (iso(parse_iso(quiet["until"])), user_id)).rowcount
+            else: changed = db.execute("DELETE FROM chat_notices WHERE user_id=? AND with_quiet=1", (user_id,)).rowcount
+        if changed: self.app.chat.wake()
 
 
 class DuetService:
@@ -5870,6 +5975,7 @@ class ChatService:
         put("storage", {k: v["total"] for k, v in app.storage.usage(user_id, db).items()})
         put("care", app.care.overview(db, user_id))
         put("duet", app.duet.overview(db, user_id))
+        put("notice", app.notice.overview(db, user_id))
         put("plans", app.plans.list(user_id, db))
         put("surprises", {"mine": app.surprises.own(user_id, db), "waiting": app.surprises.waiting(user_id, db)})
         one = lambda sql, *args: list(db.execute(sql, args).fetchone())
@@ -6012,6 +6118,29 @@ class ChatService:
             for name in chosen: db.execute("INSERT OR IGNORE INTO chat_tags VALUES(?,?,?,?)", (record_id, name, user_id, iso_now()))
             db.execute("COMMIT")
         return self.tags({"message": [record_id]})
+
+    def rename_tag(self, body):
+        """A new name for a topic. Is there one of that name already, the two become one."""
+        old, name = self.tag_name(body.get("name")), self.tag_name(body.get("to"))
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM chat_tags WHERE tag=?", (old,)).fetchone(): raise APIError(404, "tag_missing", "Dieses Thema gibt es nicht mehr.")
+            # The same word written differently is a correction, every other known word is a topic to join.
+            known = {r["tag"].casefold(): r["tag"] for r in db.execute("SELECT DISTINCT tag FROM chat_tags") if r["tag"] != old}
+            name = known.get(name.casefold(), name)
+            if name != old:
+                db.execute("UPDATE OR IGNORE chat_tags SET tag=? WHERE tag=?", (name, old))
+                db.execute("DELETE FROM chat_tags WHERE tag=?", (old,))
+            db.execute("COMMIT")
+        self.wake()
+        return self.tags({}) | {"name": name}
+
+    def delete_tag(self, body):
+        """Takes the label off every message. The messages themselves stay exactly where they are."""
+        name = self.tag_name(body.get("name"))
+        with self.app.database.connect() as db: db.execute("DELETE FROM chat_tags WHERE tag=?", (name,))
+        self.wake()
+        return self.tags({})
 
     # Writing
 
@@ -6434,6 +6563,7 @@ class ChatService:
         if parts == ["v1", "chat", "search"]: return self.search(query)
         if parts == ["v1", "chat", "shared"]: return self.shared(query)
         if parts == ["v1", "chat", "tags"]: return self.tags(query)
+        if parts == ["v1", "chat", "notice"]: return self.app.notice.answer(user_id)
         if parts == ["v1", "chat", "stickers"]: return self.stickers(user_id)
         if len(parts) == 5 and parts[2] == "messages" and parts[4] == "poster":
             with self.app.database.connect() as db: poster = json.loads(self.existing(db, parts[3])["payload"]).get("poster_base64")
@@ -6450,6 +6580,9 @@ class ChatService:
         if parts == ["v1", "chat", "hearing"]: return self.set_hearing(user_id, body)
         if parts == ["v1", "chat", "stickers"]: return self.mark_stickers(user_id, body)
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
+        if len(parts) == 4 and parts[2] == "notice": return self.app.notice.post(user_id, parts[3], body)
+        if parts == ["v1", "chat", "tags", "rename"]: return self.rename_tag(body)
+        if parts == ["v1", "chat", "tags", "delete"]: return self.delete_tag(body)
         if parts[:3] == ["v1", "chat", "scheduled"]: return self.app.plans.post(handler, user_id, parts, body)
         if parts[:3] == ["v1", "chat", "surprises"]: return self.app.surprises.post(user_id, parts, body)
         if len(parts) == 5 and parts[2] == "messages":
@@ -8872,7 +9005,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             if path == "/v1/journey":
                 self._journey_get(self.current_user(),query);return
             if path == "/v1/love-notes":
-                self.send_json(200,{"notes":self.app.notes.list(self.current_user())});return
+                user_id=self.current_user()
+                self.send_json(200,self.app.notes.page(user_id,query) if "limit" in query else {"notes":self.app.notes.list(user_id)});return
             if len(parts)==4 and parts[:2]==["v1","love-notes"] and parts[3]=="image":
                 raw=self.app.notes.image(parts[2],self.current_user());self.push_bytes(raw,"image/png" if raw.startswith(b"\x89PNG") else "image/jpeg");return
             if path == "/v1/surroundings":
@@ -9051,6 +9185,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 until = parse_iso(raw) if raw else None
                 if raw and until is None: raise APIError(400, "invalid_quiet_until", "Uhrzeit ungültig.")
                 state = self.app.notification_hub.change_quiet(user_id, until)
+                self.app.notice.follow_quiet(user_id)
                 with self.app.presence_condition: self.app.presence_condition.notify_all()
                 self.app.push_live_updates()
                 self.send_json(200, {"quiet": state}); return
@@ -9087,6 +9222,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.app.journeys.delete(user_id,None if body.get("all") is True else start,None if body.get("all") is True else end);self.send_empty();return
             if path == "/v1/love-notes":
                 self.send_json(201,self.app.notes.add(user_id,self.read_json()));return
+            if path == "/v1/love-notes/clear":
+                self.send_json(200,self.app.notes.clear(user_id,self.read_json()));return
             if path == "/v1/love-notes/seen":
                 self.read_json();self.app.notes.seen(user_id);self.send_empty();return
             if path == "/v1/live-location":
@@ -10255,6 +10392,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             payload["radio_pause_until"]=before["until"];payload["radio_pause_message"]=before["message"]
         with self.app.database.connect() as db:
             db.execute("INSERT INTO user_status VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET payload=excluded.payload",(user_id,json.dumps(payload)))
+        self.app.notice.follow_quiet(user_id)
         after=self.app.radio_pause(user_id)
         if "radio_pause_until" in body and (after or {}).get("until")!=(before or {}).get("until") and (after or before):
             name=(self.app.user_by_id(user_id) or {"display_name":"Schatzi"})["display_name"]

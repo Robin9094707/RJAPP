@@ -19,6 +19,9 @@ struct ChatInput: UIViewRepresentable {
         /// Files and several pictures at once. Copied words keep the usual way, even when a picture comes with them.
         private var filesOnBoard: Bool { let board = UIPasteboard.general; return !board.hasStrings && !board.hasURLs && (board.numberOfItems > 1 || !board.hasImages) && ChatDrop.hasFiles(board.itemProviders) }
         let hint = UILabel()
+        /// Heights by width for the words and the size of type they were measured with.
+        fileprivate var measured: (words: String, type: CGFloat, heights: [CGFloat: CGFloat]) = ("", 0, [:])
+        fileprivate var echo = DraftEcho(), shown = "", pasting = false
         #if DEBUG
         var emoji = false
         override var textInputMode: UITextInputMode? { emoji ? UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } : super.textInputMode }
@@ -29,7 +32,7 @@ struct ChatInput: UIViewRepresentable {
             if filesOnBoard { dropped?(board.itemProviders); return }
             if let data = board.data(forPasteboardType: UTType.gif.identifier), let draft = ChatDrafts.picture(data, type: .gif) { received?(draft) }
             else if board.hasImages, !board.hasStrings, let data = board.data(forPasteboardType: UTType.png.identifier) ?? board.data(forPasteboardType: UTType.heic.identifier) ?? board.data(forPasteboardType: UTType.jpeg.identifier) ?? board.image?.pngData(), let draft = ChatDrafts.picture(data, type: nil) { received?(draft) }
-            else { super.paste(sender) }
+            else { pasting = true; super.paste(sender); pasting = false }
         }
         override func layoutSubviews() { super.layoutSubviews(); hint.frame = CGRect(x: textContainerInset.left + 1, y: textContainerInset.top, width: bounds.width - 20, height: hint.intrinsicContentSize.height) }
     }
@@ -38,6 +41,10 @@ struct ChatInput: UIViewRepresentable {
         init(_ parent: ChatInput) { self.parent = parent }
         func textViewDidChange(_ view: UITextView) {
             takeStickers(view)
+            if let field = view as? Field {
+                if let rest = field.echo.cleaned(field.text, before: field.shown, dictating: field.textInputMode?.primaryLanguage == "dictation", pasted: field.pasting, at: CACurrentMediaTime()) { field.text = rest; ChatInput.style(field) }
+                field.shown = field.text
+            }
             (view as? Field)?.hint.isHidden = !view.text.isEmpty
             if parent.text != view.text { parent.text = view.text }
             view.invalidateIntrinsicContentSize(); ChatInput.settle(view)
@@ -68,7 +75,7 @@ struct ChatInput: UIViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> Field {
-        let view = Field(); view.delegate = context.coordinator; view.textDropDelegate = context.coordinator; view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ChatDrop.types.map(\.identifier)); view.backgroundColor = .clear
+        let view = Field(); Self.field = view; view.delegate = context.coordinator; view.textDropDelegate = context.coordinator; view.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: ChatDrop.types.map(\.identifier)); view.backgroundColor = .clear
         view.font = .preferredFont(forTextStyle: .body); view.textColor = .label; view.adjustsFontForContentSizeCategory = true
         view.textContainerInset = UIEdgeInsets(top: 9, left: 4, bottom: 9, right: 0); view.textContainer.lineFragmentPadding = 1
         view.supportsAdaptiveImageGlyph = true; view.isScrollEnabled = false; view.showsVerticalScrollIndicator = false
@@ -79,14 +86,29 @@ struct ChatInput: UIViewRepresentable {
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.parent = self
         view.received = received; view.dropped = dropped; view.tintColor = UIColor(tint); if view.hint.text != placeholder { view.hint.text = placeholder; view.setNeedsLayout() }; view.accessibilityLabel = placeholder
-        if view.text != text { view.text = text; view.typingAttributes = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]; view.textColor = .label; view.invalidateIntrinsicContentSize(); Self.settle(view) }
+        if view.text != text { view.text = text; view.shown = text; Self.style(view); view.invalidateIntrinsicContentSize(); Self.settle(view) }
         view.hint.isHidden = !text.isEmpty
         if focused, !view.isFirstResponder { DispatchQueue.main.async { if self.focused { view.becomeFirstResponder() } } }
         else if !focused, view.isFirstResponder { DispatchQueue.main.async { if !self.focused { view.resignFirstResponder() } } }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Field, context: Context) -> CGSize? {
-        let width = proposal.width ?? 200, wanted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: min(wanted, Self.tallest))
+        // Asked for several widths in every picture that moves. Only new words or another size of type change the answers.
+        let width = proposal.width ?? 200, words = uiView.text ?? "", type = uiView.font?.lineHeight ?? 0
+        if uiView.measured.type != type || uiView.measured.words != words { uiView.measured = (words, type, [:]) }
+        if let known = uiView.measured.heights[width] { return CGSize(width: width, height: known) }
+        let height = min(uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height, Self.tallest)
+        if uiView.measured.heights.count > 24 { uiView.measured.heights = [:] }
+        uiView.measured.heights[width] = height
+        return CGSize(width: width, height: height)
+    }
+    private static func style(_ view: UITextView) { view.typingAttributes = [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label]; view.textColor = .label }
+    private static weak var field: Field?
+    /// Empties the field in the moment of sending. Waiting for the next pass of the view would leave a gap in which the keyboard puts the old words back.
+    static func sent() {
+        guard let view = field, !view.text.isEmpty else { return }
+        view.echo.went(view.text, at: CACurrentMediaTime())
+        if view.markedTextRange != nil { view.unmarkText() }
+        view.text = ""; view.shown = ""; style(view); view.hint.isHidden = false; view.invalidateIntrinsicContentSize(); settle(view)
     }
     private static let tallest: CGFloat = 148
     /// While everything fits there is nothing to scroll. Otherwise the first line slips away for a moment whenever a new one begins.

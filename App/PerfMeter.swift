@@ -12,6 +12,8 @@ import UIKit
     private var link: CADisplayLink?
     private weak var list: UIScrollView?
     private var began = 0.0
+    /// Moves the list like a finger. Otherwise the chat thinks nobody touches it and holds on to its end.
+    static var touching = false
 
     func start(_ app: AppState) {
         guard let page = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--perf=") })?.dropFirst(7) else { return }
@@ -32,7 +34,7 @@ import UIKit
             } else {
                 part = "oeffnen"; if let place = HomeQuickAction(rawValue: String(page)) { app.open(place) }
                 try? await Task.sleep(for: .seconds(1.2))
-                part = "scrollen"; scroll(); try? await Task.sleep(for: .seconds(6)); link?.invalidate()
+                Self.touching = true; part = "scrollen"; scroll(); try? await Task.sleep(for: .seconds(6)); link?.invalidate(); Self.touching = false
                 part = "ruhe"; try? await Task.sleep(for: .seconds(6))
             }
             part = ""; report()

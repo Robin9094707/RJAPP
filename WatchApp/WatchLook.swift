@@ -74,9 +74,11 @@ struct WatchBars: View {
 struct WatchHeartBurst: View {
     let start: Date
     @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var over = false
     var body: some View {
-        if !calm {
-            TimelineView(.animation(paused: Date.now.timeIntervalSince(start) > 2.2)) { line in
+        if !calm, !over {
+            // Gone afterwards. It would otherwise be drawn on and on, without anything to see.
+            TimelineView(.animation(minimumInterval: 1 / 30)) { line in
                 Canvas { context, size in
                     let t = line.date.timeIntervalSince(start), heart = context.resolve(Text(Image(systemName: "heart.fill")).font(.system(size: 20)).foregroundStyle(LovePalette.pink))
                     for index in 0..<12 {
@@ -86,7 +88,7 @@ struct WatchHeartBurst: View {
                         let scale = 0.5 + 0.35 * abs(sin(a * 5)); copy.scaleBy(x: scale, y: scale); copy.draw(heart, at: .zero)
                     }
                 }
-            }.allowsHitTesting(false).accessibilityHidden(true)
+            }.allowsHitTesting(false).accessibilityHidden(true).task(id: start) { try? await Task.sleep(for: .seconds(max(0, 2.4 - Date.now.timeIntervalSince(start)))); if !Task.isCancelled { over = true } }
         }
     }
 }
@@ -101,7 +103,7 @@ struct WatchRain: View {
     var body: some View {
         if let sign = sign ?? Self.signs[effect] {
             let rising = ["balloons", "bubbles", "hearts", "butterflies"].contains(effect)
-            TimelineView(.animation) { line in
+            TimelineView(.animation(minimumInterval: 1 / 30)) { line in
                 Canvas { context, size in
                     let t = line.date.timeIntervalSince(start), picture = context.resolve(Text(sign).font(.system(size: 24)))
                     for index in 0..<22 {

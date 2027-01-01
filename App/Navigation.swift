@@ -82,20 +82,22 @@ extension AppState {
 
 struct AppPlaceView: View {
     let place: AppPlace
-    var body: some View {
+    /// Every page on its own, see QuickActionDestination.
+    var body: some View { page }
+    private var page: AnyView {
         switch place {
-        case .action(let action): QuickActionDestination(action: action)
-        case .setting(let page): SettingsPageView(page: page)
-        case .shared(let tab): ChatDetailsView(start: tab)
-        case .facts: PartnerFactsView()
-        case .compare: SurroundingsPage()
-        case .plans: PlansPage()
-        case .surprises: SurprisesPage()
-        case .serverStorage: ServerStoragePage()
-        case .care: CarePage()
-        case .places: PlacesPage()
-        case .hearts: HeartsPage()
-        case .calls: CallHistoryPage()
+        case .action(let action): AnyView(QuickActionDestination(action: action))
+        case .setting(let page): AnyView(SettingsPageView(page: page))
+        case .shared(let tab): AnyView(ChatDetailsView(start: tab))
+        case .facts: AnyView(PartnerFactsView())
+        case .compare: AnyView(SurroundingsPage())
+        case .plans: AnyView(PlansPage())
+        case .surprises: AnyView(SurprisesPage())
+        case .serverStorage: AnyView(ServerStoragePage())
+        case .care: AnyView(CarePage())
+        case .places: AnyView(PlacesPage())
+        case .hearts: AnyView(HeartsPage())
+        case .calls: AnyView(CallHistoryPage())
         }
     }
 }
@@ -199,6 +201,7 @@ struct MainView: View {
         .overlay { SurpriseOverlay() }
         .overlay { CelebrationOverlay() }
         .overlay { DuetOverlay() }
+        .overlay { NoticeOverlay() }
         .sheet(isPresented: Bindable(CelebrationStage.shared).askingBirthday, onDismiss: { appState.offerForegroundMoments() }) { BirthdaySheet(theirs: false, first: true) }
         .task { CelebrationStage.shared.appeared() }
         .overlay(alignment: .top) { TVConnectionBanner() }

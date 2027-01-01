@@ -26,6 +26,8 @@ final class LiveTranscriber {
     private var fileURL: URL?
     private var committed = ""
     private var partial = ""
+    /// Which segment is being listened to. The recognizer may still answer for one that is long finished.
+    private var segment = 0
     private var startedAt = Date()
     private var clock: Task<Void, Never>?
 
@@ -75,7 +77,7 @@ final class LiveTranscriber {
                 fileURL = url
             } else { file = nil; fileURL = nil }
             box.file = file
-            committed = ""; partial = ""; transcript = ""
+            task?.cancel(); committed = ""; partial = ""; transcript = ""
             beginSegment()
             input.installTap(onBus: 0, bufferSize: 2048, format: format, block: Self.tapBlock(box: box) { [weak self] value in
                 Task { @MainActor in self?.level = value }
@@ -137,8 +139,9 @@ final class LiveTranscriber {
         request.addsPunctuation = true
         if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
         box.request = request
+        segment += 1; let mine = segment
         task = recognizer.recognitionTask(with: request, resultHandler: Self.resultHandler { [weak self] text, final, failed in
-            Task { @MainActor in self?.receive(text: text, final: final, failed: failed) }
+            Task { @MainActor in guard let self, self.segment == mine else { return }; self.receive(text: text, final: final, failed: failed) }
         })
     }
 
@@ -146,6 +149,7 @@ final class LiveTranscriber {
         if let text { partial = text }
         transcript = [committed, partial].filter { !$0.isEmpty }.joined(separator: " ")
         if final || failed {
+            segment += 1  // whatever else comes for this one is known already
             // Recognition segments end after pauses or about a minute: keep the text and continue.
             if !partial.isEmpty { committed = transcript }
             partial = ""
@@ -154,7 +158,7 @@ final class LiveTranscriber {
     }
 
     private func cleanUp(deleteFile: Bool) {
-        clock?.cancel(); clock = nil
+        clock?.cancel(); clock = nil; segment += 1
         task?.cancel(); task = nil
         box.request = nil
         engine = nil

@@ -45,8 +45,27 @@ struct ChatCalmLine: View {
     let write: () -> Void
     @Environment(AppState.self) private var app
     @State private var showing = false
+    @State private var notices = NoticeCenter.shared
+    @State private var noting = false
     var body: some View {
         TimelineView(.everyMinute) { _ in
+            let note = notices.mine.flatMap { $0.done ? nil : $0 }
+            // Side by side as long as there is room, otherwise the note gets its own line.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) { calm; noted(note) }
+                VStack(spacing: 6) { calm; noted(note) }
+            }.animation(.spring(duration: 0.45, bounce: 0.2), value: note)
+        }
+        .sheet(isPresented: $showing) { CalmSheet(write: write) }
+        .sheet(isPresented: $noting) { NoticeSheet() }
+        #if DEBUG
+        .task { if ProcessInfo.processInfo.arguments.contains("--chat-show=calm") { try? await Task.sleep(for: .seconds(1)); showing = true } }
+        .task { if ProcessInfo.processInfo.arguments.contains("--chat-show=notice-edit") { notices.preview(theirs: false, app); try? await Task.sleep(for: .seconds(1)); noting = true } }
+        #endif
+    }
+    @ViewBuilder private func noted(_ note: ChatNotice?) -> some View { if let note { NoticeChip(note: note) { noting = true } } }
+    private var calm: some View {
+        Group {
             let theirs = app.partner?.presence, mine = app.myStatus?.rest, focus = theirs?.focused == true, both = mine != nil && (theirs?.rest != nil || focus)
             HStack(spacing: 7) {
                 if theirs?.rest != nil || focus {
@@ -57,10 +76,6 @@ struct ChatCalmLine: View {
             }
             .animation(.spring(duration: 0.45, bounce: 0.2), value: [theirs?.rest?.until, mine?.until]).animation(.spring(duration: 0.45, bounce: 0.2), value: focus)
         }
-        .sheet(isPresented: $showing) { CalmSheet(write: write) }
-        #if DEBUG
-        .task { if ProcessInfo.processInfo.arguments.contains("--chat-show=calm") { try? await Task.sleep(for: .seconds(1)); showing = true } }
-        #endif
     }
     private func chip(name: String, own: Bool, symbol: String, text: String, id: String) -> some View {
         Button { Haptics.impact(.soft); showing = true } label: {
@@ -84,7 +99,7 @@ struct CalmSheet: View {
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     var body: some View {
         NavigationStack {
-            ScrollView { VStack(spacing: 14) { theirs; CalmMineCard { dismiss() }; CalmFocusCard(); CalmReachCard() }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 24) }
+            ScrollView { VStack(spacing: 14) { theirs; CalmMineCard { dismiss() }; NoticeRow(); CalmFocusCard(); CalmReachCard() }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 24) }
                 .scrollIndicators(.hidden).background(LoveBackground()).navigationTitle("Ruhe & Fokus").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }.presentationDetents([.fraction(0.72), .large]).presentationDragIndicator(.visible)
@@ -271,6 +286,7 @@ struct QuickStatusSheet: View {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) { ForEach(lines, id: \.self) { line($0) } }
                     }
                     if app.myStatus?.ownWords != nil { Button("Status entfernen", role: .destructive) { share("") }.font(.subheadline).frame(maxWidth: .infinity).accessibilityIdentifier("quick-status-clear") }
+                    NoticeRow()
                     CalmMineCard { dismiss() }
                     NavigationLink { StatusEditorView() } label: { HStack { Text("Mit Funkpause und mehr").font(.subheadline); Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }.contentShape(Rectangle()).loveCard() }.buttonStyle(.plain)
                 }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 28)

@@ -13,6 +13,12 @@ struct WhatsNewView: View {
     @Environment(AppState.self) private var app
 
     static let features: [WhatsNewFeature] = [
+        WhatsNewFeature(id: "notice", symbol: "heart.text.square.fill", tint: LovePalette.pink, title: "Eine Notiz für deinen Schatz",
+                        detail: "„Ich schlafe gerade“ oder „Mir geht’s nicht gut“: Die Notiz öffnet sich beim anderen von selbst mit dem Chat. Zu finden oben links im Chat unter „Mein Status“."),
+        WhatsNewFeature(id: "send-end", symbol: "arrow.down.message.fill", tint: LovePalette.blue, title: "Senden, und du bist da",
+                        detail: "Nach dem Senden landest du immer ganz unten, weich und ohne Hüpfen. Diktierte Worte kommen nicht mehr doppelt."),
+        WhatsNewFeature(id: "tidy", symbol: "tag.fill", tint: LovePalette.violet, title: "Themen und Bilder aufräumen",
+                        detail: "Themen umbenennen, zusammenlegen oder löschen. Eure kleinen Werke sind nach Datum geordnet und lassen sich einzeln oder alle löschen."),
         WhatsNewFeature(id: "chat-flow", symbol: "text.bubble.fill", tint: LovePalette.blue, title: "In Ruhe schreiben und lesen",
                         detail: "Der Chat reagiert schneller beim Tippen. Liest du weiter oben, kannst du dort weiterlesen, auch wenn gerade eine Nachricht ankommt."),
         WhatsNewFeature(id: "places", symbol: "house.and.flag.fill", tint: LovePalette.pink, title: "Unsere Orte",
@@ -216,7 +222,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.11.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Einiges davon braucht Server 13.13.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

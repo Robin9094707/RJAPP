@@ -65,10 +65,14 @@ import UIKit
         if let ride, ride.publicTransport { journey.trips[1].vehicle=ride.vehicle;journey.trips[1].line_=ride.line;journey.trips[1].destination=ride.destination;journey.trips[1].stop="Stadtpark";journey.trips[1].platform=ride.platform;journey.trips[1].lastStop="Am See";journey.trips[1].source="vrr" }
         return journey
     }
+    private static func older(_ n:Int) -> LoveNote {
+        let mine=n%3==0,signal=n%4==0,age=90000+Double(n*n)*9000
+        return LoveNote(id:"m\(n)",senderID:mine ? "me":"partner",targetID:mine ? "partner":"me",kind:signal ? "signal":"drawing",signal:signal ? "💋":nil,caption:nil,createdAt:Date.now.addingTimeInterval(-age).rjISO8601,seenAt:Date.now.rjISO8601,hasImage: !signal,senderName:mine ? "Stern":"Sonne")
+    }
     static func notes() -> [LoveNote] {
         [LoveNote(id:"n1",senderID:"partner",targetID:"me",kind:"drawing",signal:nil,caption:"Für dich",createdAt:Date.now.addingTimeInterval(-300).rjISO8601,seenAt:nil,hasImage:true,senderName:"Sonne"),
          LoveNote(id:"n2",senderID:"me",targetID:"partner",kind:"signal",signal:"😘",caption:nil,createdAt:Date.now.addingTimeInterval(-4000).rjISO8601,seenAt:Date.now.rjISO8601,hasImage:false,senderName:"Stern"),
-         LoveNote(id:"n3",senderID:"me",targetID:"partner",kind:"drawing",signal:nil,caption:"Bis später",createdAt:Date.now.addingTimeInterval(-90000).rjISO8601,seenAt:Date.now.rjISO8601,hasImage:true,senderName:"Stern")]
+         LoveNote(id:"n3",senderID:"me",targetID:"partner",kind:"drawing",signal:nil,caption:"Bis später",createdAt:Date.now.addingTimeInterval(-90000).rjISO8601,seenAt:Date.now.rjISO8601,hasImage:true,senderName:"Stern")] + (0..<80).map(older)
     }
     static func drawing() -> UIImage {
         UIGraphicsImageRenderer(size:CGSize(width:600,height:600)).image { context in

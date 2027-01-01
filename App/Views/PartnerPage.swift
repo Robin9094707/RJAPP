@@ -5,6 +5,8 @@ import SwiftUI
 /// Every part reads only what it shows. A new battery level therefore redraws one card and not the whole page.
 struct PartnerPage: View {
     @Environment(AppState.self) private var app
+    /// What lies below the screen is built while the page is still opening, one piece after the other, so the opening itself stays smooth.
+    @State private var built = 0
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
@@ -13,17 +15,15 @@ struct PartnerPage: View {
                 AttentionBanners(); PushNotice(); PartnerNotice()
                 PartnerShortcuts()
                 PartnerPlace()
-                PartnerCare()
-                PartnerPhone()
-                CompareTeaser()
-                PartnerShared()
-                ServerStorageCard()
-                PartnerPlaces()
+                if built > 0 { PartnerCare(); PartnerPhone() }
+                if built > 1 { CompareTeaser(); PartnerShared(); ServerStorageCard() }
+                if built > 2 { PartnerPlaces() }
             }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 30).frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
         .background(LoveBackground()).chatReturn().navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Suchen", systemImage: "magnifyingglass") { app.showingSearch = true } } }
         .refreshable { _ = await app.syncNow(showErrors: false) }
+        .task { while built < 3 { try? await Task.sleep(for: .milliseconds(built == 0 ? 420 : 70)); guard !Task.isCancelled else { return }; built += 1 } }
         .task { ChatStore.shared.watch(app) }.onDisappear { ChatStore.shared.unwatch() }
         .accessibilityIdentifier("partner-page")
     }

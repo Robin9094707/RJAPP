@@ -213,11 +213,14 @@ struct ChatComposer: View {
     /// Dictated words are added to what is already there and can be changed before sending.
     private func write(_ clip: ChatVoiceModel.Clip) {
         model.dictating = true
+        let edited = model.editing?.id
         Task {
             defer { model.dictating = false; try? FileManager.default.removeItem(at: clip.file) }
             do {
                 let words = SpeechEngine.chosen == .device ? try await LocalSpeech.shared.words(of: clip.file) : try await app.api.dictate(clip.file)
                 guard !words.isEmpty else { model.note = "Es wurden keine Worte erkannt."; return }
+                // An edit that was begun meanwhile keeps its own words.
+                guard model.editing?.id == edited else { model.note = "Das Diktat ist fertig, aber du bearbeitest gerade etwas anderes:\n„" + words + "“"; return }
                 text = String([text.trimmingCharacters(in: .whitespacesAndNewlines), words].filter { !$0.isEmpty }.joined(separator: " ").prefix(4000)); focused = true
             } catch { model.note = error.localizedDescription }
         }

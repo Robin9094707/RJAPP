@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -18,7 +18,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 
 ## Neue Version
 1. Version und Build erhöhen: `project.yml`, `APP_VERSION` im Server, README, INSTALLATION, neue `RELEASE-x.y.z.md`, `Scripts/package_release.py`, `Scripts/validate_project.py`, `.github/workflows/build-ios.yml`, `App/Views/WhatsNewView.swift`. Mit `grep -rn` nach der alten Nummer suchen.
-2. Alle Servertests, beide Swift-Kurztests (Befehle in `build-ios.yml`), Projektprüfung und Simulator-Build.
+2. Alle Servertests, alle Swift-Kurztests (Befehle in `build-ios.yml`), Projektprüfung und Simulator-Build.
 3. TestFlight vom Mac aus, nicht über GitHub (GitHub baut nur eine unsignierte IPA).
 4. Bei Serveränderungen dem Nutzer nur `rj_love_server.py` geben: Server stoppen, Daten sichern, Datei ersetzen, starten. Ein Proxy muss `/v1/` und `/widget/` durchreichen.
 
@@ -92,5 +92,12 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Profil und Karte wachsen aus ihrer Vorlage (`GrowPlace`, `GrowSource`). `GrowGestures` schaltet dabei das Schließen durch Ziehen nach unten ab, sonst gehen Aktualisieren und Karte verschieben nicht.
 - Älteres im Chat lädt `fillUp` in `MessengerView`, nicht ein `.task(id:)`: Beim schnellen Wischen springt `edge` kurz hin und her, und der Auslöser ging verloren.
 - Ältere Nachrichten nur einfügen, wenn die Liste ruht (`seen.still`): Während sie rollt, hält SwiftUI die Stelle nicht und reißt bis zum Anfang durch.
-- Den Inhalt der Chatliste nie mit `.offset` bewegen, sonst misst sie neu, springt und zittert. Neue Zeilen gleiten über `watch` und `soften` (nur das Bild, nach dem echten Sprung); die gemeldete Inhaltshöhe ist zuerst nur geschätzt.
+- Den Inhalt der Chatliste nie mit `.offset` bewegen, sonst misst sie neu, springt und zittert. Neue Zeilen gleiten über `watch` und `animateShift` (nur das Bild, nach dem echten Sprung); die gemeldete Inhaltshöhe ist zuerst nur geschätzt.
 - Lieder erkennt `isSong` (App) genau wie `ChatService.song` (Server). `ChatAudio` spielt im Hintergrund weiter; wer selbst Ton braucht, geht über `AudioSessionGate.settle` oder `activate`, dann macht es Platz.
+- Das Chatende nie über `position` ansteuern (`scrollTo(edge: .bottom)` bleibt als Dauerwunsch, der Abstand unten zählt dann doppelt): `rest()` setzt es sofort, `toEnd()` gleitet mit `ChatGlide` dorthin. Wer sendet, landet immer unten, auch beim Ausrollen.
+- Das Diktat von iOS setzt nach dem Senden manchmal den alten Text wieder ins Feld. `ChatInput.sent()` leert das Feld sofort, `DraftEcho` erkennt das Echo (Test `DraftEchoSmoke`).
+- Neue Live-Teile in `ChatLiveParts` an drei Stellen eintragen: Feld, `CodingKeys` und `init`. Fehlt eine, kommt still nichts an.
+- Notiz füreinander: `NoticeService` (Server, Live-Teil `notice`), `NoticeCenter` und `ChatNotice.swift` (App). Sie wartet wie die Überraschungen auf `SurpriseStage.free` und gilt für `uncovered` als Blatt über dem Chat.
+- Leistung messen mit `--perf=<Seite>` (`PerfMeter`). Ohne den Merker `PerfMeter.touching` kämpft das Messen gegen die Endführung und zeigt Arbeit, die es mit dem Finger nicht gibt.
+- Die Verteiler der Seiten (`QuickActionDestination`, `AppPlaceView`, `SettingsPageView`) geben je Seite `AnyView` zurück. Als ein Typ mit vierzig Zweigen öffnet jede Seite spürbar langsamer.
+- `TimelineView(.animation(paused:))` prüft `paused` nur, wenn die Ansicht neu berechnet wird. Einmalige Animationen danach wirklich entfernen, sonst laufen sie unsichtbar weiter.

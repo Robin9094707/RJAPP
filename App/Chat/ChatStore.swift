@@ -156,6 +156,8 @@ final class ChatRow: Identifiable, Equatable {
     @ObservationIgnored private var from: String?
     /// There is more on the server than what is loaded.
     @ObservationIgnored private(set) var olderOnServer = false
+    /// The end of the conversation, kept up to date while a page from far back is on the screen. So the way back needs no connection and no waiting.
+    @ObservationIgnored private var parked: (messages: [ChatMessage], older: Bool)?
     static let shownAtOnce = 60
     /// How many older messages wait next to the screen, and appear together once the list rests.
     static let ahead = 120
@@ -209,7 +211,7 @@ final class ChatRow: Identifiable, Equatable {
     func adopt(_ surprise: ChatSurprise) { withAnimation(.smooth(duration: 0.3)) { if let index = surprises.firstIndex(where: { $0.id == surprise.id }) { surprises[index] = surprise } else { surprises.insert(surprise, at: 0) } } }
     func dropSurprise(_ id: String) { withAnimation(.smooth(duration: 0.3)) { surprises.removeAll { $0.id == id } } }
     /// A message that went out from the list of plans.
-    func arrived(_ message: ChatMessage) { if !hasNewer { merge([message], live: false); rebuild(); save() } }
+    func arrived(_ message: ChatMessage) { if hasNewer { park([message]) } else { merge([message], live: false); rebuild(); save() } }
     /// What a message answers: another message or a card.
     func answered(_ message: ChatMessage) -> ChatMessage? {
         message.payload.replyTo.flatMap(self.message) ?? message.payload.replyEvent.flatMap { events[$0] }?.quote(partner: app?.partner?.displayName ?? "Schatzi", me: me)
@@ -245,9 +247,9 @@ final class ChatRow: Identifiable, Equatable {
         rebuild()
     }
     private func reset() {
-        generation += 1; navigation += 1
+        generation += 1; navigation += 1; parked = nil
         reading.removeAll(); pinnedMessages = []; underway = []; shownAs = [:]
-        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); replaceMessages([]); events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; hearing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset(); DuetCenter.shared.reset()
+        loop?.cancel(); loop = nil; saver?.cancel(); sending?.cancel(); replaceMessages([]); events = [:]; quoted = [:]; seq = 0; state = ""; theme = ChatTheme(); pinned = []; olderOnServer = false; hasOlder = false; from = nil; hasNewer = false; unread = 0; arrivals = 0; rows = []; scope = ""; typing = nil; hearing = nil; marks = [:]; plans = []; surprises = []; SurpriseStage.shared.reset(); NoticeCenter.shared.reset(); DuetCenter.shared.reset()
     }
     /// Signing out removes the copy on this iPhone, never anything on the server.
     func signOut() { ChatAudio.shared.stop(); reset(); badge = nil; AppBadge.set(0); ChatArchive.clear(); ChatMedia.shared.clear(); ChatAccess.save(nil); PhoneWatchLink.shared.tell(urgent: true); for item in ChatSender.shared.items { ChatSender.shared.discard(item.id) } }
@@ -307,7 +309,7 @@ final class ChatRow: Identifiable, Equatable {
         if seq == 0 {
             let page = try await app.api.chat("", asking(["limit": "50"], live: true), as: ChatPage.self, session: Self.line)
             guard run == generation, !Task.isCancelled else { return false }
-            replaceMessages(page.messages); from = nil; events = [:]; olderOnServer = page.hasOlder ?? false; hasNewer = false
+            parked = nil; replaceMessages(page.messages); from = nil; events = [:]; olderOnServer = page.hasOlder ?? false; hasNewer = false
             absorb(page, replacing: true); return true
         }
         let page = try await app.api.chat("", asking(["after": String(seq), "wait": String(wait), "state": wait > 0 ? state : ""], live: true), as: ChatPage.self, session: Self.line)
@@ -351,6 +353,7 @@ final class ChatRow: Identifiable, Equatable {
     }
     private func merge(_ incoming: [ChatMessage], live: Bool) {
         guard !incoming.isEmpty else { return }
+        if hasNewer { park(incoming) }
         var needsSort = false
         let oldest = messages.first, fresh = messages.last
         for message in incoming {
@@ -377,8 +380,26 @@ final class ChatRow: Identifiable, Equatable {
         if item.payload.guarded == nil { ChatMedia.shared.adopt(item, as: message) }  // a protected one leaves no copy here
         // The live feed counts arrivals while reading a search result. Only the original
         // send may ask to return to the latest page, never a delayed acknowledgement.
-        guard !hasNewer else { return }
+        guard !hasNewer else { park([message]); return }
         merge([message], live: false); save()
+    }
+    /// Keeps the waiting end up to date: changes, and everything after its first message.
+    private func park(_ incoming: [ChatMessage]) {
+        guard var end = parked?.messages, let first = end.first else { return }
+        var added = false
+        for message in incoming {
+            if let index = end.lastIndex(where: { $0.id == message.id }) { if message.seq >= end[index].seq { end[index] = message } }
+            else if first < message { end.append(message); added = true }
+        }
+        if added { end.sort(by: <) }
+        parked?.messages = end
+    }
+    /// The end is here already: back to it at once. False when it has to be asked for.
+    func returnToEnd() -> Bool {
+        guard hasNewer, let end = parked else { return !hasNewer }
+        navigation += 1; parked = nil; hasNewer = false; arrivals = 0; olderOnServer = end.older
+        replaceMessages(end.messages); from = end.messages.count > Self.shownAtOnce ? end.messages[end.messages.count - Self.shownAtOnce].id : nil
+        rebuild(); save(); return true
     }
 
     // MARK: Pages
@@ -411,7 +432,7 @@ final class ChatRow: Identifiable, Equatable {
         let run = generation, request = navigation
         guard let page = try? await app.api.chat("", asking(["newer": last.id, "limit": "50"]), as: ChatPage.self), run == generation, request == navigation, hasNewer, messages.last?.id == last.id else { return }
         for message in page.replies ?? [] { quoted[message.id] = message }
-        hasNewer = page.hasNewer ?? false; if !hasNewer { arrivals = 0 }
+        hasNewer = page.hasNewer ?? false; if !hasNewer { arrivals = 0; parked = nil }
         take(page.events)
         merge(page.messages, live: false); rebuild()
     }
@@ -423,6 +444,7 @@ final class ChatRow: Identifiable, Equatable {
         if let index = slots[id] { let next = max(0, index - 20); from = next == 0 ? nil : messages[next].id; rebuild(); return true }
         guard let app, !legacy, let page = try? await app.api.chat("", asking(["around": id, "limit": "40"]), as: ChatPage.self), request == navigation, !Task.isCancelled, page.messages.contains(where: { $0.id == id }) else { return false }
         for message in page.replies ?? [] { quoted[message.id] = message }
+        if !hasNewer, page.hasNewer == true, !messages.isEmpty { parked = (Array(messages.suffix(250)), olderOnServer || messages.count > 250) }
         take(page.events); replaceMessages(page.messages); from = nil; olderOnServer = page.hasOlder ?? false; hasNewer = page.hasNewer ?? false; rebuild()
         return true
     }
@@ -435,6 +457,7 @@ final class ChatRow: Identifiable, Equatable {
     func showNewest() async {
         navigation += 1
         let request = navigation
+        if returnToEnd() { return }
         guard let app, hasNewer, let page = try? await app.api.chat("", asking(["limit": "50"]), as: ChatPage.self),
               request == navigation, !Task.isCancelled, hasNewer else { return }
         replaceMessages(page.messages); from = nil; olderOnServer = page.hasOlder ?? false; hasNewer = false; arrivals = 0; absorb(page, position: false, replacing: true)
@@ -533,7 +556,7 @@ final class ChatRow: Identifiable, Equatable {
     func send(_ payload: ChatPayload, drafts: [ChatDraft] = [], shrink: Bool = ChatShrink.on) {
         if legacy { Task { await sendLegacy(payload, drafts) }; return }
         #if DEBUG
-        if scope == "preview" { localSend += 1; appendMessage(ChatMessage(id: UUID().uuidString, ownerID: me, date: .now, payload: payload)); rebuild(); if let name = payload.effect { effect = (UUID().uuidString, name) }; return }
+        if scope == "preview" { let sent = ChatMessage(id: UUID().uuidString, ownerID: me, date: .now, payload: payload); if hasNewer { park([sent]) } else { appendMessage(sent) }; rebuild(); localSend += 1; if let name = payload.effect { effect = (UUID().uuidString, name) }; return }
         #endif
         do {
             let item = try ChatSender.shared.add(payload, drafts: drafts, shrink: shrink)
@@ -672,7 +695,7 @@ final class ChatRow: Identifiable, Equatable {
     /// Nothing lies above the conversation or the start page.
     var uncovered: Bool {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return window?.rootViewController?.presentedViewController == nil
+        return window?.rootViewController?.presentedViewController == nil && NoticeCenter.shared.showing == nil
     }
     var playing: Bool { burst != nil || effect != nil }
     func burstEnded() { burst = nil; Task { try? await Task.sleep(for: .milliseconds(250)); playSupers() } }
@@ -735,6 +758,10 @@ final class ChatRow: Identifiable, Equatable {
         case 3: if let index = messages.indices.last { messages[index].reactions = [ChatReaction(userID: me, emoji: "❤️")]; rebuild() }
         default: if messages.count > 900 { messages.removeFirst(messages.count - 60); indexMessages(); rebuild() }
         }
+    }
+    /// Like a search result far back: what is newest is not here.
+    func pretendFar(_ on: Bool = true) {
+        if on { parked = (messages, olderOnServer); hasNewer = true; replaceMessages(Array(messages.prefix(40))); from = nil; rebuild() } else { _ = returnToEnd() }
     }
     func pretendTyping(_ kind: String) { typing = kind; rebuild() }
     func loadPreview() { let sample = ChatSamples.make(); replaceMessages(sample.messages); for event in ChatSamples.events() { events[event.id] = event }; theme = sample.theme; typing = ProcessInfo.processInfo.arguments.contains("--typing") ? "text" : nil; pinned = sample.pinned; rebuild() }

@@ -158,7 +158,7 @@ struct WatchBubble: View {
         let hidden = message.payload.effect == "ink" && !mine && !revealed
         return Button { if hidden { withAnimation(.easeOut(duration: 0.5)) { revealed = true } } else { choose(message) } } label: {
             if big { Text(message.payload.words).font(.system(size: 40)) }
-            else { bubble(Text(message.payload.words.isEmpty ? message.payload.summary : message.payload.words).font(.body).multilineTextAlignment(.leading).blur(radius: hidden ? 7 : 0)) }
+            else { bubble(Text(message.payload.words.isEmpty ? message.payload.summary : message.payload.words).font(.body).multilineTextAlignment(.leading).modifier(WatchInk(hides: message.payload.effect == "ink" && !mine, hidden: hidden))) }
         }.buttonStyle(.plain).privacySensitive().accessibilityLabel(hidden ? "Geheimtinte, tippe zum Lesen" : message.payload.words)
     }
     private func bubble(_ inside: some View) -> some View {
@@ -180,15 +180,27 @@ struct WatchBubble: View {
     }
 }
 
+/// Only secret ink gets a blur. Even one of zero would be a layer of its own for every message.
+private struct WatchInk: ViewModifier {
+    let hides: Bool, hidden: Bool
+    @ViewBuilder func body(content: Content) -> some View { if hides { content.blur(radius: hidden ? 7 : 0) } else { content } }
+}
+
 struct WatchThumb: View {
+    /// The tiny previews inside the messages, opened once and not in every pass.
+    private static let stills: NSCache<NSString, UIImage> = { let cache = NSCache<NSString, UIImage>(); cache.countLimit = 60; return cache }()
+    private var still: UIImage? {
+        if let known = Self.stills.object(forKey: item.assetID as NSString) { return known }
+        guard let text = item.preview, let data = Data(base64Encoded: text.components(separatedBy: ",").last ?? text), let image = UIImage(data: data) else { return nil }
+        Self.stills.setObject(image, forKey: item.assetID as NSString); return image
+    }
     let item: ChatAttachment
     @Environment(WatchModel.self) private var model
     @State private var picture: UIImage?
     var body: some View {
-        let still = item.preview.flatMap { Data(base64Encoded: $0.components(separatedBy: ",").last ?? $0) }.flatMap(UIImage.init(data:))
         ZStack {
             Rectangle().fill(.white.opacity(0.1))
-            if let shown = picture ?? still { Image(uiImage: shown).resizable().scaledToFill().blur(radius: picture == nil ? 6 : 0) } else { Image(systemName: "photo").foregroundStyle(.secondary) }
+            if let shown = picture ?? WatchMedia.known("/v1/assets/\(item.assetID)/thumbnail", pixels: 420) ?? still { Image(uiImage: shown).resizable().scaledToFill().blur(radius: picture == nil ? 6 : 0) } else { Image(systemName: "photo").foregroundStyle(.secondary) }
             if item.kind == .video { Image(systemName: "play.fill").font(.title3).padding(11).background(.ultraThinMaterial, in: Circle()) }
         }
         .aspectRatio(item.kind == .sticker ? 1 : item.ratio, contentMode: .fit).frame(maxWidth: item.ratio < 1 ? 112 : 150)

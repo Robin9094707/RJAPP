@@ -40,7 +40,11 @@ struct SleepMix: View {
             let whole = CGFloat(max(1, parts.map(\.1).reduce(0, +)))
             VStack(alignment: .leading, spacing: 7) {
                 GeometryReader { space in
-                    HStack(spacing: 2) { ForEach(parts, id: \.0) { stage, minutes in RoundedRectangle(cornerRadius: 3).fill(ink.map { AnyShapeStyle($0.opacity(shade(stage))) } ?? AnyShapeStyle(stage.glow)).frame(width: max(4, (space.size.width - CGFloat(parts.count - 1) * 2) * CGFloat(minutes) / whole)) } }
+                    HStack(spacing: 2) { ForEach(parts, id: \.0) { stage, minutes in 
+                        let room: CGFloat = space.size.width - CGFloat(parts.count - 1) * 2, width: CGFloat = max(4, room * CGFloat(minutes) / whole)
+                        let paint: AnyShapeStyle = if let ink { AnyShapeStyle(ink.opacity(shade(stage))) } else { AnyShapeStyle(stage.glow) }
+                        RoundedRectangle(cornerRadius: 3).fill(paint).frame(width: width)
+                    } }
                 }.frame(height: 10).accessibilityHidden(true)
                 ViewThatFits(in: .horizontal) { HStack(spacing: 10) { names }; LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 4) { names } }
             }

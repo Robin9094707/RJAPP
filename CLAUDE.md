@@ -119,3 +119,4 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Akku: `BatteryService` schreibt über `_after_presence` mit, Tageswerte in `battery_days`. Chat-Zahlen: `ChatNumbers.work` rechnet in kleinen Stücken; sieben Tage von selbst, alles nur nach `start`. `write_book` zählt die Monate höchstens einmal am Tag.
 - Wer ein Nickerchen begann oder beendete (`hand`, `wrist`, `watch`, `phone`, `app`, `health`, `time`), steht in `nap_log`. Neue Wege, es zu beenden, geben `by` an.
 - `DayStrip`: Gezeichnet wird der Tag einmal (`StripDrawing`, `Equatable`), beim Ziehen wird nur nachgeschlagen.
+- GitHub baut mit Xcode 26, dessen Compiler gibt bei langen Ausdrücken auf („unable to type-check“), auch wenn es auf dem Mac klappt. Lange Ketten in Schritte mit Typen teilen.

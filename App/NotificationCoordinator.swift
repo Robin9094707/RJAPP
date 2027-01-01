@@ -26,10 +26,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let action = UNNotificationAction(identifier: "RJ_SCHEDULE_WAKE", title: "Weckruf jetzt einplanen", options: [])
         let awake = UNNotificationAction(identifier: "RJ_AWAKE", title: "Ich bin wach", options: [.authenticationRequired])
         let open = UNNotificationAction(identifier: "RJ_OPEN_WAKE", title: "App öffnen & prüfen", options: [.foreground])
-        UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: "RJ_WAKE", actions: [awake, action, open], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: "RJ_TRIP", actions: ["car", "bus", "tram", "train"].map { UNNotificationAction(identifier: "RJ_TRIP_" + $0, title: "Es war " + ($0 == "car" ? "das Auto" : $0 == "bus" ? "der Bus" : $0 == "tram" ? "die Bahn" : "der Zug"), options: [], icon: UNNotificationActionIcon(systemImageName: PresencePayload.Ride.symbol($0))) } + [UNNotificationAction(identifier: "RJ_TRIP_none", title: "Ich bin nicht gefahren", options: [.destructive], icon: UNNotificationActionIcon(systemImageName: "trash"))], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: "RJ_CHAT", actions: [UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")], intentIdentifiers: ["INSendMessageIntent"], options: [])])
+        // Small steps with types: the older compiler on GitHub gives up on one long expression.
+        let wake = UNNotificationCategory(identifier: "RJ_WAKE", actions: [awake, action, open], intentIdentifiers: [], options: [])
+        let rides: [(String, String)] = [("car", "das Auto"), ("bus", "der Bus"), ("tram", "die Bahn"), ("train", "der Zug")]
+        var answers: [UNNotificationAction] = rides.map { (ride: (String, String)) -> UNNotificationAction in
+            let icon = UNNotificationActionIcon(systemImageName: PresencePayload.Ride.symbol(ride.0))
+            return UNNotificationAction(identifier: "RJ_TRIP_" + ride.0, title: "Es war " + ride.1, options: [], icon: icon)
+        }
+        answers.append(UNNotificationAction(identifier: "RJ_TRIP_none", title: "Ich bin nicht gefahren", options: [.destructive], icon: UNNotificationActionIcon(systemImageName: "trash")))
+        let trip = UNNotificationCategory(identifier: "RJ_TRIP", actions: answers, intentIdentifiers: [], options: [])
+        let reply = UNTextInputNotificationAction(identifier: "RJ_REPLY", title: "Antworten", options: [], textInputButtonTitle: "Senden", textInputPlaceholder: "Nachricht")
+        let chat = UNNotificationCategory(identifier: "RJ_CHAT", actions: [reply], intentIdentifiers: ["INSendMessageIntent"], options: [])
+        let categories: Set<UNNotificationCategory> = [wake, trip, chat]
+        UNUserNotificationCenter.current().setNotificationCategories(categories)
         application.registerForRemoteNotifications()
         #if DEBUG
         // Quiet delivery needs no question, so notifications can be looked at in the simulator.

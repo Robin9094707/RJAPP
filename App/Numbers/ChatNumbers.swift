@@ -224,7 +224,15 @@ struct ChatNumbersPage: View {
         }
     }
     private static let weekdays = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], full = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
-    static func hour(_ value: ChatNumbers) -> Int? { (0..<24).map { h in (h, value.grid.reduce(0) { $0 + ($1.indices.contains(h) ? $1[h] : 0) }) }.max { $0.1 < $1.1 }.flatMap { $0.1 > 0 ? $0.0 : nil } }
+    static func hour(_ value: ChatNumbers) -> Int? {
+        var best: Int?, most = 0
+        for hour in 0..<24 {
+            var sum = 0
+            for row in value.grid where row.indices.contains(hour) { sum += row[hour] }
+            if sum > most { most = sum; best = hour }
+        }
+        return best
+    }
     private func times(_ value: ChatNumbers) -> some View {
         let most = Double(value.grid.flatMap { $0 }.max() ?? 1), night = value.grid.reduce(0) { $0 + $1.prefix(5).reduce(0, +) }
         return VStack(alignment: .leading, spacing: 12) {

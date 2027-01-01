@@ -107,6 +107,7 @@ final class AppState {
     private var updateOfferedVersion:String?
     private var updateOfferedDay=""
     private var archiveKinds:Set<RecordKind> = []
+    @ObservationIgnored private var fullArchives:Set<RecordKind> = []
 
     var myStatus: PresencePayload?
     var statusMessage: String {
@@ -321,7 +322,7 @@ final class AppState {
         activity=[:]
         partners = []
         homeLayout = .standard; homeRevision = 0
-        records = []; deletedRecordIDs=[]; archiveKinds=[];thoughtHistory=[];lastOpened=[:];openedRecords=[];storageByUser=[:]
+        records = []; deletedRecordIDs=[]; archiveKinds=[];fullArchives=[];fullFarts=false;thoughtHistory=[];lastOpened=[:];openedRecords=[];storageByUser=[:]
         farts = []
         studio.discard()
         showingFartRecorder = false
@@ -376,12 +377,17 @@ final class AppState {
     func adopt(clips: [FartClip]) {
         for clip in clips { if let index = farts.firstIndex(where: { $0.id == clip.id }), farts[index] != clip, (clip.revision ?? 0) >= (farts[index].revision ?? 0) { farts[index] = clip } }
     }
+    /// Whether the older recordings are here as well, not only the newest.
+    @ObservationIgnored private var fullFarts = false
+    private func freshen(_ page: [FartClip]) {
+        let known = Set(page.map(\.id)), oldest = page.last?.createdAt ?? ""
+        keep(\.farts, page + farts.filter { !known.contains($0.id) && !page.isEmpty && $0.createdAt < oldest })
+    }
     private func refreshFarts() async {
         if fartArchiveVisible { await loadFartArchive(); return }
         let revision = sessionRevision
         guard let page = try? await api.newestFarts(), revision == sessionRevision else { return }
-        let known = Set(page.map(\.id)), oldest = page.last?.createdAt ?? ""
-        keep(\.farts, page + farts.filter { !known.contains($0.id) && !page.isEmpty && $0.createdAt < oldest })
+        freshen(page)
     }
     /// Something changed while a comparison was already running: it may have missed it, so one more follows.
     @ObservationIgnored private var syncAgain = false
@@ -417,11 +423,7 @@ final class AppState {
             let history=records.filter{archiveKinds.contains($0.kind) && !snapshotIDs.contains($0.id) && !deletedRecordIDs.contains($0.id)}
             keep(\.records, snapshot.records.filter { !deletedRecordIDs.contains($0.id) } + history)
             dismissRecalledPhotoRequest(); hurryPhotoWish(ask: false)
-            let clips: [FartClip]
-            if fartArchiveVisible { clips = try await syncAPI.loadFartArchive() }
-            else { clips = snapshot.farts ?? [] }
-            guard revision == sessionRevision else { return false }
-            keep(\.farts, clips)
+            if fullFarts, let newest = snapshot.farts { freshen(newest) } else { keep(\.farts, snapshot.farts ?? []) }
             keep(\.thoughts, snapshot.thoughts)
             keep(\.serverLocalDay, snapshot.localDay)
             keep(\.storageUsedBytes, snapshot.storageUsedBytes)
@@ -506,7 +508,16 @@ final class AppState {
         if ProcessInfo.processInfo.arguments.contains("--preview") { return }
         #endif
         loadingFartArchive = true; defer { loadingFartArchive = false }
-        do { farts = try await api.loadFartArchive() }
+        do {
+            // The newest at once, everything further back once and quietly. Afterwards only when the number no longer fits.
+            let revision = sessionRevision, page = try await api.fartPage(limit: 60)
+            guard revision == sessionRevision else { return }
+            freshen(page.clips)
+            if fullFarts, let total = page.total, total == farts.count { return }
+            let all = try await api.loadFartArchive()
+            guard revision == sessionRevision else { return }
+            keep(\.farts, all); fullFarts = true
+        }
         catch { if !Task.isCancelled && !(error is CancellationError) { alert = AppAlert(title: "Archiv konnte nicht geladen werden", message: error.localizedDescription) } }
     }
     private func receiveFart(_ clip: FartClip) {
@@ -831,18 +842,34 @@ final class AppState {
     private func dismissRecalledPhotoRequest() {
         if let pendingPhotoRequest,!records.contains(where:{$0.id==pendingPhotoRequest.id && $0.kind == .photo_request && $0.payload.completed != true}) {self.pendingPhotoRequest=nil}
     }
-    func requestPhoto(title: String, id: String) async -> Bool {
-        guard !sendingPhotoRequest else{return false}
-        guard outgoingPhotoRequest==nil else{alert=AppAlert(title:"Ein Fotowunsch wartet schon",message:"Lass deinen offenen Wunsch beantworten oder rufe ihn zuerst zurück.");return false}
-        sendingPhotoRequest=true;defer{sendingPhotoRequest=false}
-        do {
-            let photoRequest = try await api.createPhotoRequest(id: id, title: title.trimmingCharacters(in: .whitespacesAndNewlines))
-            records.removeAll { $0.id == photoRequest.id }; records.insert(photoRequest, at: 0)
-            persistCache(); return true
-        } catch {
-            if case APIClientError.server(status:409,message:_) = error {_ = try? await refreshPhotoRequests()}
-            alert = AppAlert(title: "Fotowunsch", message: error.localizedDescription)
-            return false
+    /// Goes out at once and never holds anybody up. Only one wish is open at a time, so a new one takes the place of the old one.
+    func wishPhoto(_ title: String) {
+        guard !sendingPhotoRequest, let me else { return }
+        sendingPhotoRequest = true
+        UserDefaults.standard.set(title, forKey: "rjlove.photo-wish-draft")
+        let id = UUID().uuidString, before = outgoingPhotoRequest, revision = sessionRevision, now = Date.now.rjISO8601
+        records.removeAll { $0.id == before?.id }
+        records.insert(SharedRecord(id: id, kind: .photo_request, ownerID: me.id, payload: RecordPayload(title: title, targetID: partner?.id, completed: false), createdAt: now, updatedAt: now), at: 0)
+        Task {
+            defer { sendingPhotoRequest = false }
+            do {
+                if let before { try? await api.recallPhotoRequest(id: before.id) }
+                let saved: SharedRecord
+                // The same number again after a lost answer: the server never makes two wishes of it.
+                do { saved = try await api.createPhotoRequest(id: id, title: title) }
+                catch {
+                    if case APIClientError.server(status: 409, message: _) = error, let open = try await api.photoRequestState().outgoing, open.id != id { try await api.recallPhotoRequest(id: open.id) }
+                    else { try await Task.sleep(for: .seconds(1)) }
+                    saved = try await api.createPhotoRequest(id: id, title: title)
+                }
+                guard revision == sessionRevision else { return }
+                records.removeAll { $0.id == id }; records.insert(saved, at: 0)
+                UserDefaults.standard.removeObject(forKey: "rjlove.photo-wish-draft"); Haptics.success(); persistCache()
+            } catch {
+                guard revision == sessionRevision else { return }
+                records.removeAll { $0.id == id }; _ = try? await refreshPhotoRequests()
+                alert = AppAlert(title: "Fotowunsch nicht gesendet", message: error.localizedDescription + "\nDein Text bleibt gespeichert.")
+            }
         }
     }
     func nudgePhotoRequest(_ request:SharedRecord) async -> Bool {
@@ -894,8 +921,21 @@ final class AppState {
         if ProcessInfo.processInfo.arguments.contains("--preview"), !ProcessInfo.processInfo.arguments.contains("--ui-test-server"){return}
         #endif
         do {
-            let archive = try await api.recordArchive(kind:kind)
-            records.removeAll { $0.kind == kind }; records += archive;archiveKinds.insert(kind)
+            // The newest are there at once. What lies further back follows once, quietly; after that only what is new is asked for.
+            var offset = 0, first = true, fresh: [SharedRecord] = []
+            while true {
+                let page = try await api.recordArchive(kind: kind, offset: offset)
+                try Task.checkCancellation()
+                fresh += page; offset += page.count
+                if first || page.count < 200 {
+                    let known = Set(fresh.map(\.id)), oldest = fresh.last?.createdAt ?? "", all = page.count < 200
+                    let older = all ? [] : records.filter { $0.kind == kind && !known.contains($0.id) && $0.createdAt <= oldest }
+                    records = records.filter { $0.kind != kind } + fresh.filter { !deletedRecordIDs.contains($0.id) } + older
+                }
+                if page.count < 200 { archiveKinds.insert(kind); fullArchives.insert(kind); return }
+                if first, fullArchives.contains(kind) { return }
+                first = false; await Task.yield()
+            }
         } catch { if !Task.isCancelled { alert = AppAlert(title:"Archiv",message:error.localizedDescription) } }
     }
 

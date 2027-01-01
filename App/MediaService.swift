@@ -64,15 +64,18 @@ extension APIClient {
         }
     }
     func recordArchive(kind:RecordKind) async throws -> [SharedRecord] {
-        struct Page:Decodable { let records:[SharedRecord] }
         var all:[SharedRecord] = [];var offset=0
         while true {
             try Task.checkCancellation()
+            let page=try await recordArchive(kind:kind,offset:offset);all += page
+            if page.count < 200 { return all };offset += page.count
+        }
+    }
+    func recordArchive(kind:RecordKind,offset:Int) async throws -> [SharedRecord] {
+        struct Page:Decodable { let records:[SharedRecord] }
             var req=try request(path:"/v1/records/archive",method:"GET")
             var url=URLComponents(url:req.url!,resolvingAgainstBaseURL:false)!;url.queryItems=[URLQueryItem(name:"kind",value:kind.rawValue),URLQueryItem(name:"offset",value:String(offset))];req.url=url.url
-            let page=try await execute(req,as:Page.self);all += page.records
-            if page.records.count < 200 { return all };offset += page.records.count
-        }
+            return try await execute(req,as:Page.self).records
     }
     func uploadAsset(file:URL,mime:String,progress:@escaping @Sendable (Double)->Void) async throws -> String {
         struct ID:Decodable {let id:String}

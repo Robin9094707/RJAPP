@@ -1,3 +1,4 @@
+import CryptoKit
 import AVFoundation
 import BackgroundTasks
 import ImageIO
@@ -242,7 +243,7 @@ extension Array { subscript(safe index: Int) -> Element? { indices.contains(inde
 /// Title and picture of a web page, loaded by this iPhone itself and remembered.
 @MainActor final class ChatLinks {
     static let shared = ChatLinks()
-    struct Card { let title: String?; let host: String; let image: UIImage? }
+    struct Card { let title: String?; let host: String; let image: UIImage?; var author: String? = nil }
     private var cards: [URL: Card] = [:]
     private var running: [URL: Task<Card, Never>] = [:]
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
@@ -256,14 +257,48 @@ extension Array { subscript(safe index: Int) -> Element? { indices.contains(inde
         if let task = running[url] { return await task.value }
         let task = Task { () -> Card in
             let host = (url.host() ?? "").replacingOccurrences(of: "www.", with: "")
+            if let saved = await LinkShelf.read(url) { return Card(title: saved.0.title, host: host, image: saved.1, author: saved.0.author) }
+            // The services say title and picture themselves, much faster than reading their whole page.
+            if let about = LinkVideo.find(url)?.about, let (data, answer) = try? await URLSession.shared.data(for: URLRequest(url: about, timeoutInterval: 10)), (answer as? HTTPURLResponse)?.statusCode == 200, let told = try? JSONDecoder().decode(LinkShelf.About.self, from: data), told.title?.isEmpty == false || told.author?.isEmpty == false {
+                var image: UIImage?
+                if let source = told.thumbnail.flatMap(URL.init(string:)), source.scheme == "https", let (bytes, _) = try? await URLSession.shared.data(from: source) { image = await LinkShelf.small(bytes) }
+                let note = LinkShelf.Note(title: told.title?.nonEmpty ?? told.author.map { "Video von " + $0 }, author: told.author)
+                if image != nil { LinkShelf.write(url, note, image) }
+                return Card(title: note.title, host: host, image: image, author: note.author)
+            }
             let provider = LPMetadataProvider(); provider.timeout = 12
             guard let data = try? await provider.startFetchingMetadata(for: url) else { return Card(title: nil, host: host, image: nil) }
             var image: UIImage?
             if let source = data.imageProvider ?? data.iconProvider { image = await withCheckedContinuation { done in _ = source.loadObject(ofClass: UIImage.self) { value, _ in done.resume(returning: (value as? UIImage)?.preparingThumbnail(of: CGSize(width: 700, height: 700 * ((value as? UIImage).map { $0.size.height / max(1, $0.size.width) } ?? 1)))) } } }
+            if data.title != nil { LinkShelf.write(url, .init(title: data.title, author: nil), image) }
             return Card(title: data.title, host: host, image: image)
         }
         running[url] = task; let card = await task.value; running[url] = nil
         if cards.count > 120 { cards.removeAll() }
         cards[url] = card; return card
+    }
+}
+
+/// Titles and pictures of links that were shown before. iOS may clear them away whenever it needs the room.
+enum LinkShelf {
+    struct Note: Codable, Sendable { let title, author: String? }
+    struct About: Decodable, Sendable { let title, author, thumbnail: String?; enum CodingKeys: String, CodingKey { case title, author = "author_name", thumbnail = "thumbnail_url" } }
+    private static let folder: URL = { let place = URL.cachesDirectory.appending(path: "links"); try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true); return place }()
+    private static func base(_ url: URL) -> URL { folder.appending(path: SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()) }
+    @concurrent static func read(_ url: URL) async -> (Note, UIImage?)? {
+        let base = base(url)
+        guard let data = try? Data(contentsOf: base.appendingPathExtension("json")), let note = try? JSONDecoder().decode(Note.self, from: data) else { return nil }
+        return (note, UIImage(contentsOfFile: base.appendingPathExtension("jpg").path)?.preparingForDisplay())
+    }
+    static func write(_ url: URL, _ note: Note, _ image: UIImage?) {
+        Task.detached(priority: .utility) {
+            let base = base(url)
+            if let image { try? image.jpegData(compressionQuality: 0.85)?.write(to: base.appendingPathExtension("jpg"), options: .atomic) }
+            try? JSONEncoder().encode(note).write(to: base.appendingPathExtension("json"), options: .atomic)
+        }
+    }
+    @concurrent static func small(_ data: Data) async -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 900] as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
     }
 }

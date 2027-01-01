@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.14.0"
+APP_VERSION = "13.15.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -521,6 +521,92 @@ class Database:
         except BaseException:
             db.execute("ROLLBACK"); raise
 
+    def upgrade_registers(self, db) -> None:
+        """Small registers that SQLite itself keeps up to date, so that nothing has to go through the whole history.
+
+        Which medium belongs to which entry, which messages carry a photo, and a few sums. They only repeat what stands
+        elsewhere, are filled once, and stay right with an older server as well, because the triggers live in the database.
+        """
+        def bump(name, change="1"):
+            return f"INSERT INTO tallies SELECT {name},0 WHERE NOT EXISTS(SELECT 1 FROM tallies WHERE name={name}); UPDATE tallies SET value=value+({change}) WHERE name={name};"
+        media = lambda row: f"INSERT INTO record_media SELECT DISTINCT a.value,{row}.id FROM json_each({row}.payload,'$.asset_ids') a WHERE a.type='text'"
+        shelf = lambda row: (f"INSERT INTO chat_shelf SELECT DISTINCT x.kind,{row}.created_at,{row}.id FROM ("
+            "SELECT CASE json_extract(a.value,'$.kind') WHEN 'image' THEN 'media' WHEN 'video' THEN 'media' WHEN 'live' THEN 'media' WHEN 'gif' THEN 'media' WHEN 'file' THEN 'files' WHEN 'audio' THEN 'audio' WHEN 'sticker' THEN 'stickers' END kind "
+            f"FROM json_each({row}.payload,'$.attachments') a UNION ALL SELECT CASE WHEN json_extract({row}.payload,'$.attachments') IS NULL THEN CASE json_extract({row}.payload,'$.media_kind') WHEN 'image' THEN 'media' WHEN 'video' THEN 'media' WHEN 'live' THEN 'media' WHEN 'audio' THEN 'audio' END END "
+            f"UNION ALL SELECT CASE WHEN json_extract({row}.payload,'$.text') LIKE '%http://%' OR json_extract({row}.payload,'$.text') LIKE '%https://%' THEN 'links' END "
+            f"UNION ALL SELECT CASE WHEN json_extract({row}.payload,'$.place') IS NOT NULL THEN 'places' END) x WHERE x.kind IS NOT NULL")
+        live = lambda row: f"CASE WHEN {row}.deleted_at IS NULL THEN {row}.size_bytes ELSE 0 END"
+        triggers = {
+            "media_add": f"AFTER INSERT ON records WHEN json_valid(NEW.payload) BEGIN {media('NEW')}; END",
+            "media_change": f"AFTER UPDATE OF payload ON records WHEN OLD.payload IS NOT NEW.payload AND json_valid(NEW.payload) BEGIN DELETE FROM record_media WHERE record_id=NEW.id; {media('NEW')}; END",
+            "media_gone": "AFTER DELETE ON records BEGIN DELETE FROM record_media WHERE record_id=OLD.id; DELETE FROM chat_shelf WHERE record_id=OLD.id; END",
+            "shelf_add": f"AFTER INSERT ON records WHEN NEW.kind='chat' AND json_valid(NEW.payload) BEGIN {shelf('NEW')}; END",
+            "shelf_change": f"AFTER UPDATE OF payload,created_at ON records WHEN NEW.kind='chat' AND (OLD.payload IS NOT NEW.payload OR OLD.created_at IS NOT NEW.created_at) AND json_valid(NEW.payload) BEGIN DELETE FROM chat_shelf WHERE record_id=NEW.id; {shelf('NEW')}; END",
+            "size_add": f"AFTER INSERT ON records BEGIN {bump(chr(39)+'records:'+chr(39)+'||NEW.owner_id', live('NEW'))} END",
+            "size_change": f"AFTER UPDATE OF size_bytes,deleted_at ON records BEGIN {bump(chr(39)+'records:'+chr(39)+'||NEW.owner_id', live('NEW')+'-'+live('OLD'))} END",
+            "size_gone": f"AFTER DELETE ON records BEGIN {bump(chr(39)+'records:'+chr(39)+'||OLD.owner_id', '-'+live('OLD'))} END",
+            "asset_add": f"AFTER INSERT ON assets BEGIN {bump(chr(39)+'assets:'+chr(39)+'||NEW.owner_id', 'NEW.size_bytes')} END",
+            "asset_change": f"AFTER UPDATE OF size_bytes ON assets BEGIN {bump(chr(39)+'assets:'+chr(39)+'||NEW.owner_id', 'NEW.size_bytes-OLD.size_bytes')} END",
+            "asset_gone": f"AFTER DELETE ON assets BEGIN {bump(chr(39)+'assets:'+chr(39)+'||OLD.owner_id', '-OLD.size_bytes')} END",
+            "rest_add": f"AFTER INSERT ON records WHEN NEW.kind<>'chat' BEGIN {bump(repr('rest'))} END",
+            "rest_change": f"AFTER UPDATE ON records WHEN NEW.kind<>'chat' AND (OLD.updated_at IS NOT NEW.updated_at OR OLD.deleted_at IS NOT NEW.deleted_at) BEGIN {bump(repr('rest'))} END",
+            "rest_gone": f"AFTER DELETE ON records WHEN OLD.kind<>'chat' BEGIN {bump(repr('rest'))} END",
+            "rest_opened": f"AFTER INSERT ON opened_records WHEN EXISTS(SELECT 1 FROM records WHERE id=NEW.record_id AND kind<>'chat') BEGIN {bump(repr('rest'))} END",
+            "rest_walkie_add": f"AFTER INSERT ON walkie_messages BEGIN {bump(repr('rest'))} END",
+            "rest_walkie_change": f"AFTER UPDATE ON walkie_messages WHEN OLD.played_at IS NOT NEW.played_at OR OLD.deleted_at IS NOT NEW.deleted_at BEGIN {bump(repr('rest'))} END",
+            "rest_walkie_gone": f"AFTER DELETE ON walkie_messages BEGIN {bump(repr('rest'))} END",
+            "farts_change": f"AFTER UPDATE ON fart_clips WHEN OLD.updated_at IS NOT NEW.updated_at OR OLD.location IS NOT NEW.location BEGIN {bump(repr('farts'))} END",
+            "farts_rating": f"AFTER UPDATE ON fart_ratings BEGIN {bump(repr('farts'))} END",
+            "farts_reaction": f"AFTER UPDATE ON fart_reactions BEGIN {bump(repr('farts'))} END",
+            "farts_receipt": f"AFTER UPDATE ON fart_receipts WHEN OLD.delivered_at IS NOT NEW.delivered_at OR OLD.heard_at IS NOT NEW.heard_at BEGIN {bump(repr('farts'))} END",
+        }
+        for table in ("fart_clips", "fart_ratings", "fart_reactions", "fart_comments", "fart_receipts", "audio_versions"):
+            triggers[table + "_add"] = f"AFTER INSERT ON {table} BEGIN {bump(repr('farts'))} END"
+            triggers[table + "_gone"] = f"AFTER DELETE ON {table} BEGIN {bump(repr('farts'))} END"
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in (
+                "CREATE TABLE IF NOT EXISTS record_media (asset_id TEXT NOT NULL, record_id TEXT NOT NULL, PRIMARY KEY(asset_id,record_id)) WITHOUT ROWID",
+                "CREATE INDEX IF NOT EXISTS record_media_record ON record_media(record_id)",
+                "CREATE TABLE IF NOT EXISTS chat_shelf (kind TEXT NOT NULL, created_at TEXT NOT NULL, record_id TEXT NOT NULL, PRIMARY KEY(kind,created_at,record_id)) WITHOUT ROWID",
+                "CREATE INDEX IF NOT EXISTS chat_shelf_record ON chat_shelf(record_id)",
+                "CREATE TABLE IF NOT EXISTS tallies (name TEXT PRIMARY KEY, value INTEGER NOT NULL)",
+                "CREATE INDEX IF NOT EXISTS opened_time ON opened_records(opened_at)",
+                "CREATE INDEX IF NOT EXISTS records_recent ON records(updated_at) WHERE deleted_at IS NULL AND kind NOT IN ('chat','group')",
+                "CREATE INDEX IF NOT EXISTS records_gone ON records(deleted_at) WHERE deleted_at IS NOT NULL",
+            ): db.execute(statement)
+            for name, body in triggers.items(): db.execute(f"CREATE TRIGGER IF NOT EXISTS reg_{name} {body}")
+            if not db.execute("SELECT 1 FROM tallies WHERE name='filled'").fetchone():
+                db.execute("DELETE FROM record_media"); db.execute("DELETE FROM chat_shelf")
+                db.execute("INSERT INTO record_media SELECT DISTINCT a.value,r.id FROM records r,json_each(r.payload,'$.asset_ids') a WHERE json_valid(r.payload) AND a.type='text'")
+                for row in db.execute("SELECT id,kind,created_at,payload FROM records WHERE kind='chat' AND json_valid(payload)").fetchall():
+                    for kind in self.shelves(json.loads(row["payload"])): db.execute("INSERT OR IGNORE INTO chat_shelf VALUES(?,?,?)", (kind, row["created_at"], row["id"]))
+                db.execute("INSERT INTO tallies VALUES('filled',1)")
+            # Looked at afresh with every start, so a sum can never stay wrong.
+            db.execute("DELETE FROM tallies WHERE name LIKE 'records:%' OR name LIKE 'assets:%'")
+            db.execute("INSERT INTO tallies SELECT 'records:'||owner_id,SUM(CASE WHEN deleted_at IS NULL THEN size_bytes ELSE 0 END) FROM records GROUP BY owner_id")
+            db.execute("INSERT INTO tallies SELECT 'assets:'||owner_id,SUM(size_bytes) FROM assets GROUP BY owner_id")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK"); raise
+
+    @staticmethod
+    def shelves(payload) -> set[str]:
+        """Where a message can be found again. The same as the trigger above, for everything from before it."""
+        if not isinstance(payload, dict): return set()
+        names = {"image": "media", "video": "media", "live": "media", "gif": "media", "file": "files", "audio": "audio", "sticker": "stickers"}
+        found = {names.get(a.get("kind")) for a in payload.get("attachments") or [] if isinstance(a, dict)}
+        if payload.get("attachments") is None and payload.get("media_kind") in {"image", "video", "live", "audio"}: found.add(names[payload["media_kind"]])
+        text = str(payload.get("text") or "").lower()
+        if "http://" in text or "https://" in text: found.add("links")
+        if payload.get("place") is not None: found.add("places")
+        return found - {None}
+
+    @staticmethod
+    def tally(db, name) -> int:
+        row = db.execute("SELECT value FROM tallies WHERE name=?", (name,)).fetchone()
+        return int(row[0]) if row else 0
+
     def initialize(self) -> None:
         self.secure_before_upgrade()
         with self.connect() as db:
@@ -764,6 +850,7 @@ class Database:
                     db.execute(f"ALTER TABLE fart_clips ADD COLUMN {name} {declaration}")
             db.execute("CREATE TABLE IF NOT EXISTS audio_versions (clip_id TEXT NOT NULL, revision INTEGER NOT NULL, path TEXT NOT NULL, size_bytes INTEGER NOT NULL, PRIMARY KEY(clip_id,revision))")
             self.upgrade_chat(db)
+            self.upgrade_registers(db)
 
 
 class LoginLimiter:
@@ -2816,6 +2903,7 @@ class RJLoveApplication:
         self._release_signature: tuple | None = None
         with contextlib.suppress(OSError):
             (self.data_directory / "updates").mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(Exception): self.close_stale_wishes()
         self.plans.start()  # last: everything a message needs is there now
 
     def upload_lock(self, asset_id: str) -> threading.Lock:
@@ -3720,17 +3808,20 @@ class RJLoveApplication:
         owns_connection = db is None
         connection = db or self.database.connect()
         try:
-            row = connection.execute(
-                "SELECT COALESCE(SUM(size_bytes),0) AS total FROM records WHERE owner_id=? AND deleted_at IS NULL",
-                (user_id,),
-            ).fetchone()
-            audio = connection.execute("SELECT COALESCE(SUM(v.size_bytes),0) AS total FROM audio_versions v JOIN fart_clips f ON f.id=v.clip_id WHERE f.owner_id=?", (user_id,)).fetchone()
-            assets=connection.execute("SELECT COALESCE(SUM(size_bytes),0) FROM assets WHERE owner_id=?",(user_id,)).fetchone()[0]
-            comments=connection.execute("SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) FROM fart_comments WHERE user_id=?",(user_id,)).fetchone()[0]
-            return int(row["total"]) + int(audio["total"]) + int(assets) + int(comments)
+            return Database.tally(connection, "records:" + user_id) + Database.tally(connection, "assets:" + user_id) + self.fart_storage(connection).get(user_id, 0)
         finally:
             if owns_connection:
                 connection.close()
+
+    def fart_storage(self, db) -> dict[str, int]:
+        """Farts and the words below them. Counted again only after something about them changed."""
+        mark, known = Database.tally(db, "farts"), getattr(self, "_fart_storage", None)
+        if known and known[0] == mark and not db.in_transaction: return known[1]
+        found: dict[str, int] = {}
+        for row in db.execute("SELECT f.owner_id,COALESCE(SUM(v.size_bytes),0) FROM audio_versions v JOIN fart_clips f ON f.id=v.clip_id GROUP BY f.owner_id"): found[row[0]] = int(row[1])
+        for row in db.execute("SELECT user_id,COALESCE(SUM(length(CAST(text AS BLOB))),0) FROM fart_comments GROUP BY user_id"): found[row[0]] = found.get(row[0], 0) + int(row[1])
+        if not db.in_transaction: self._fart_storage = (mark, found)
+        return found
 
     def enforce_quota(self, user_id: str, new_size: int, previous_size: int = 0, db: sqlite3.Connection | None = None) -> None:
         user = self.user_by_id(user_id)
@@ -3916,7 +4007,7 @@ class RJLoveApplication:
         return [{"id":r["id"],"due_at":r["due_at"],"message":json.loads(r["payload"])["message"],"status":r["status"] or "pending","reason":r["reason"],"updated_at":r["updated_at"]} for r in rows]
 
     def deleted_record_ids(self):
-        with self.database.connect() as db:return [r[0] for r in db.execute("SELECT id FROM records WHERE deleted_at IS NOT NULL")]
+        with self.database.connect() as db:return [r[0] for r in db.execute("SELECT id FROM records WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 3000")]
     def thought_history(self,limit=200,offset=0):
         with self.database.connect() as db:return [dict(r) for r in db.execute("SELECT * FROM thought_events ORDER BY received_at DESC,id DESC LIMIT ? OFFSET ?",(limit,offset))]
     def record_activity(self,user_id,mode,source="",db=None):
@@ -4617,11 +4708,11 @@ class RJLoveApplication:
     def asset_in_use(db, asset_id, plans=True):
         """Every place that may point to a medium. Whatever is found here is never cleaned up."""
         return any(db.execute(sql, (asset_id,)).fetchone() for sql in (
-            "SELECT 1 FROM records,json_each(json_extract(payload,'$.asset_ids')) AS a WHERE deleted_at IS NULL AND a.value=? LIMIT 1",
+            "SELECT 1 FROM record_media m CROSS JOIN records r ON r.id=m.record_id WHERE m.asset_id=? AND r.deleted_at IS NULL LIMIT 1",
             "SELECT 1 FROM shared_documents WHERE asset_id=?", "SELECT 1 FROM app_releases WHERE asset_id=?",
             "SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL",
             "SELECT 1 FROM chat_theme WHERE json_extract(payload,'$.asset_id')=?",
-            "SELECT 1 FROM guarded_media g JOIN records r ON r.id=g.record_id WHERE r.deleted_at IS NULL AND g.gone_at IS NULL AND g.asset_id=?",
+            "SELECT 1 FROM guarded_media g CROSS JOIN records r ON r.id=g.record_id WHERE r.deleted_at IS NULL AND g.gone_at IS NULL AND g.asset_id=?",
             *(["SELECT 1 FROM scheduled_messages,json_each(json_extract(payload,'$.asset_ids')) AS a WHERE state IN ('waiting','failed') AND a.value=? LIMIT 1"] if plans else [])))
 
     def cleanup_assets(self):
@@ -4629,9 +4720,15 @@ class RJLoveApplication:
         import shutil
         limit=utc_now()-dt.timedelta(hours=24)
         cutoff=limit.isoformat().replace("+00:00","Z")
+        # Looked up without holding anything up. Only what really seems unused is checked again, one by one, before it goes.
+        with self.database.connect() as db:
+            spare=[r[0] for r in db.execute("SELECT id FROM assets a WHERE created_at<? AND NOT EXISTS(SELECT 1 FROM record_media m CROSS JOIN records r ON r.id=m.record_id WHERE m.asset_id=a.id AND r.deleted_at IS NULL)",(cutoff,))]
+            spare=[i for i in spare if not self.asset_in_use(db,i)]
+        due=time.monotonic()-self.last_media_sweep>6*3600 or not self.last_media_sweep
+        if not spare and not due:return
         with self.media_lock,self.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            for row in db.execute("SELECT * FROM assets WHERE created_at<?",(cutoff,)).fetchall():
+            for row in [r for i in spare for r in db.execute("SELECT * FROM assets WHERE id=?",(i,))]:
                 if self.asset_in_use(db,row["id"]):continue
                 folder=self.media_path(row["path"]).parent
                 part=folder/"upload.part"
@@ -4639,7 +4736,7 @@ class RJLoveApplication:
                 if not row["ready"] and part.exists() and part.stat().st_mtime>limit.timestamp():continue
                 shutil.rmtree(folder,ignore_errors=True)
                 db.execute("DELETE FROM assets WHERE id=?",(row["id"],))
-            if time.monotonic()-self.last_media_sweep>6*3600 or not self.last_media_sweep:
+            if due:
                 self.last_media_sweep=time.monotonic();self.sweep_media(db,limit.timestamp())
 
     def sweep_media(self,db,limit):
@@ -4671,10 +4768,19 @@ class RJLoveApplication:
             for row in rows:
                 connection.execute("UPDATE records SET deleted_at=?,updated_at=? WHERE id=?", (now, now, row["id"]))
                 connection.execute("UPDATE events SET read_at=? WHERE kind='record_photo_request' AND json_extract(payload,'$.record_id')=? AND read_at IS NULL", (now, row["id"]))
+            # The card in the chat goes with the wish. Otherwise it would look open for ever.
+            if rows and hasattr(self, "happenings"):
+                for row in rows: self.happenings.gone("photo_request", row["id"], None if owns else connection)
             return len(rows)
         finally:
             if owns:
                 connection.close()
+
+    def close_stale_wishes(self):
+        """Once at the start: cards of wishes that ran out before this update and still look open."""
+        with self.database.connect() as db:
+            stale = [r[0] for r in db.execute("SELECT x.ref FROM chat_events e JOIN chat_event_refs x ON x.event_id=e.id JOIN records r ON r.id=x.ref WHERE e.kind='photo_request' AND e.deleted_at IS NULL AND r.deleted_at IS NOT NULL")]
+        for ref in stale: self.happenings.gone("photo_request", ref)
 
     def walkie_wire(self, row):
         wire = {"id": row["id"], "sender_id": row["sender_id"], "target_id": row["target_id"], "asset_id": row["asset_id"],
@@ -4713,8 +4819,8 @@ class RJLoveApplication:
             days = [r["day"] for r in db.execute("SELECT day FROM daily_answers WHERE user_id=? ORDER BY day DESC LIMIT ?", (user_id, limit))]
         return [self.daily_question(user_id, d) for d in days]
 
-    def cleanup(self) -> None:
-        self.cleanup_assets()
+    def cleanup(self, media=True) -> None:
+        if media: self.cleanup_assets()
         with contextlib.suppress(Exception):
             self.expire_photo_requests()
         with contextlib.suppress(Exception):
@@ -4752,13 +4858,14 @@ class RJLoveApplication:
                 if hasattr(self, "happenings"): self.care.pulse()
 
     def _cleanup_loop(self) -> None:
+        rounds = 0
         while not self._cleanup_stop.wait(60):
             with contextlib.suppress(Exception):
                 if hasattr(self, "journeys"): self.journeys.tick()
             with contextlib.suppress(Exception):
                 if hasattr(self, "happenings"): self.care.tick()
             with contextlib.suppress(Exception):
-                self.cleanup()
+                rounds += 1; self.cleanup(media=rounds % 30 == 1)  # unused media twice an hour, everything small every minute
                 self.configure_push_automatically()
                 if self.apns.live_checks and self.apns.enabled and not (self.apns.check or {}).get("ok"): self.apns.verify()
 
@@ -5917,6 +6024,7 @@ class ChatService:
         self.widget_timer: threading.Timer | None = None
         self.widget_time = -1000.0
         self.version = 0
+        self.floors: dict[str, tuple[int, str]] = {}
 
     # Changes
 
@@ -6030,13 +6138,13 @@ class ChatService:
         theme = db.execute("SELECT * FROM chat_theme WHERE id=1").fetchone()
         value = {"typing": kind if until > time.monotonic() else None, "hearing": self.heard_now(partner),
                  "theme": json.loads(theme["payload"]) | {"changed_by": theme["user_id"], "changed_at": theme["updated_at"]} if theme else None,
-                 "pinned": [r[0] for r in db.execute("SELECT p.record_id FROM chat_pins p JOIN records r ON r.id=p.record_id WHERE r.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50")]}
+                 "pinned": [r[0] for r in db.execute("SELECT p.record_id FROM chat_pins p CROSS JOIN records r ON r.id=p.record_id WHERE r.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50")]}
         # Part of what a waiting chat reacts to: going offline and coming back appear at once.
         value["offline"] = self.app.life.offline(partner) if partner else None
         # An open chat learns of a call even when Apple's wake-up is late.
         value["call"] = self.app.calls.hint(user_id)
         # Big reactions this person has not seen yet. They wait here until the chat is really open.
-        value["supers"] = [{"record_id": r["record_id"], "emoji": r["emoji"], "at": r["created_at"]} for r in db.execute("SELECT s.* FROM chat_super s JOIN records r ON r.id=s.record_id WHERE s.user_id<>? AND s.seen_at IS NULL AND r.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 5", (user_id,))]
+        value["supers"] = [{"record_id": r["record_id"], "emoji": r["emoji"], "at": r["created_at"]} for r in db.execute("SELECT s.* FROM chat_super s CROSS JOIN records r ON r.id=s.record_id WHERE s.user_id<>? AND s.seen_at IS NULL AND r.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 5", (user_id,))]
         value["state"] = hashlib.sha256(json_bytes(value)).hexdigest()[:16]
         value["unread"] = self.unread(user_id, db)
         return value
@@ -6045,7 +6153,17 @@ class ChatService:
         """Messages of the other one that were not seen yet: in the chat and as the number on the icon."""
         if db is None:
             with self.app.database.connect() as own: return self.unread(user_id, own)
-        return db.execute("SELECT count(*) FROM records r WHERE r.kind='chat' AND r.deleted_at IS NULL AND r.owner_id<>? AND r.created_at>? AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.unread_floor(db), user_id)).fetchone()[0]
+        rows = db.execute("SELECT r.created_at FROM records r WHERE r.kind='chat' AND r.created_at>? AND r.deleted_at IS NULL AND r.owner_id<>? AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?) ORDER BY r.created_at", (self.read_floor(db, user_id), user_id, user_id)).fetchall()
+        newest = rows[0][0] if rows else (db.execute("SELECT max(created_at) FROM records WHERE kind='chat'").fetchone()[0] or "")
+        at = parse_iso(newest)
+        if at: self.floors[user_id] = (db.execute("SELECT value FROM chat_counter WHERE id=1").fetchone()[0], iso(min(at, utc_now()) - dt.timedelta(days=1)))
+        return len(rows)
+
+    def read_floor(self, db, user_id):
+        """Everything up to here was seen, so nobody has to look there again. A day is left as room; a restored database starts anew."""
+        floor, known = self.unread_floor(db), self.floors.get(user_id)
+        if not known or db.execute("SELECT value FROM chat_counter WHERE id=1").fetchone()[0] < known[0]: return floor
+        return max(floor, known[1])
 
     @staticmethod
     def unread_floor(db):
@@ -6072,7 +6190,7 @@ class ChatService:
         activity = app.activity(db)
         opened = {r["user_id"]: r["opened_at"] for r in db.execute("SELECT * FROM app_openings")}
         put("activity", {"activity": activity, "last_opened": opened}, [opened, {k: [v["foreground_ended_at"], v["online"]] for k, v in activity.items()}])
-        put("storage", {k: v["total"] for k, v in app.storage.usage(user_id, db).items()})
+        put("storage", {k: v for k, v in app.storage.totals(user_id, db).items()})
         put("care", app.care.overview(db, user_id))
         put("duet", app.duet.overview(db, user_id))
         put("notice", app.notice.overview(db, user_id))
@@ -6080,11 +6198,11 @@ class ChatService:
         put("plans", app.plans.list(user_id, db))
         put("surprises", {"mine": app.surprises.own(user_id, db), "waiting": app.surprises.waiting(user_id, db)})
         one = lambda sql, *args: list(db.execute(sql, args).fetchone())
-        put("farts", self.mark([one("SELECT count(*),max(COALESCE(updated_at,created_at)) FROM fart_clips"), one("SELECT count(*),max(updated_at) FROM fart_ratings"), one("SELECT count(*),max(rowid) FROM fart_reactions"), one("SELECT count(*),max(rowid) FROM fart_comments"), one("SELECT count(delivered_at),count(heard_at) FROM fart_receipts"), one("SELECT count(location) FROM fart_clips")]))
+        put("farts", self.mark(Database.tally(db, "farts")))
         # Everything the general comparison would bring. When this changes, the app compares at once instead of every few seconds.
-        put("rest", self.mark([one("SELECT count(*),max(updated_at) FROM records WHERE kind<>'chat'"), one("SELECT max(rowid) FROM commands WHERE target_id=?", user_id), one("SELECT count(*),max(created_at),max(seen_at) FROM love_notes"),
-                               one("SELECT count(*),max(updated_at) FROM daily_answers"), one("SELECT sum(count) FROM thoughts"), one("SELECT count(*) FROM opened_records o JOIN records r ON r.id=o.record_id WHERE r.kind<>'chat'"),
-                               one("SELECT count(*),max(played_at),max(deleted_at) FROM walkie_messages"), one("SELECT max(revision) FROM user_preferences WHERE user_id=?", user_id), one("SELECT count(*) FROM shared_documents"),
+        put("rest", self.mark([Database.tally(db, "rest"), one("SELECT max(rowid) FROM commands WHERE target_id=?", user_id), one("SELECT count(*),max(created_at),max(seen_at) FROM love_notes"),
+                               one("SELECT count(*),max(updated_at) FROM daily_answers"), one("SELECT sum(count) FROM thoughts"), 
+                               one("SELECT max(revision) FROM user_preferences WHERE user_id=?", user_id), one("SELECT count(*) FROM shared_documents"),
                                one("SELECT max(updated_at) FROM surroundings"), bool(app.speech.key())]))
         return parts
 
@@ -6101,7 +6219,7 @@ class ChatService:
             with self.app.database.connect() as db:
                 db.execute("BEGIN")
                 seq = db.execute("SELECT value FROM chat_counter WHERE id=1").fetchone()[0]
-                rows = db.execute("SELECT r.*,c.seq s FROM chat_changes c JOIN records r ON r.id=c.record_id WHERE c.seq>? AND r.kind='chat' ORDER BY c.seq LIMIT 201", (after,)).fetchall()
+                rows = db.execute("SELECT r.*,c.seq s FROM chat_changes c CROSS JOIN records r ON r.id=c.record_id WHERE c.seq>? AND r.kind='chat' ORDER BY c.seq LIMIT 201", (after,)).fetchall()
                 more = len(rows) > 200; rows = rows[:200]
                 state = self.state(db, user_id)
                 messages = self.wire(db, rows) if rows else []
@@ -6174,19 +6292,20 @@ class ChatService:
     def shared(self, query):
         """Photos, videos, files, links and voice messages of the whole chat, newest first."""
         kind = query.get("kind", ["media"])[0]
-        has = lambda names: "EXISTS(SELECT 1 FROM json_each(json_extract(payload,'$.attachments')) a WHERE json_extract(a.value,'$.kind') IN (" + names + "))"
-        where = {"media": "(" + has("'image','video','live','gif'") + " OR (json_extract(payload,'$.attachments') IS NULL AND json_extract(payload,'$.media_kind') IN ('image','video','live')))",
-                 "files": has("'file'"), "links": "(json_extract(payload,'$.text') LIKE '%http://%' OR json_extract(payload,'$.text') LIKE '%https://%')",
-                 "audio": "(" + has("'audio'") + " OR (json_extract(payload,'$.attachments') IS NULL AND json_extract(payload,'$.media_kind')='audio'))",
-                 "stickers": has("'sticker'"),
-                 "places": "json_extract(payload,'$.place') IS NOT NULL", "pinned": "id IN (SELECT record_id FROM chat_pins)", "tag": "id IN (SELECT record_id FROM chat_tags WHERE tag=?)"}.get(kind)
+        shelf = kind in {"media", "files", "links", "audio", "stickers", "places"}
+        where = "s.kind=?" if shelf else {"pinned": "r.id IN (SELECT record_id FROM chat_pins)", "tag": "r.id IN (SELECT record_id FROM chat_tags WHERE tag=?)"}.get(kind)
         if not where: raise APIError(400, "invalid_kind", "Diese Sammlung gibt es nicht.")
-        values = [self.tag_name(query.get("tag", [""])[0])] if kind == "tag" else []
+        values = [self.tag_name(query.get("tag", [""])[0])] if kind == "tag" else [kind] if shelf else []
+        at = "s.created_at" if shelf else "r.created_at"; key = "s.record_id" if shelf else "r.id"
         until = parse_iso(query.get("until", [""])[0])
-        if until: where += " AND created_at<?"; values.append(until.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"))
+        if until: where += f" AND {at}<?"; values.append(until.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"))
         offset = RJLoveRequestHandler._page_number(query, "offset", 0, 1000000)
         with self.app.database.connect() as db:
-            rows = db.execute(f"SELECT * FROM records WHERE kind='chat' AND deleted_at IS NULL AND {where} ORDER BY created_at DESC,id DESC LIMIT 61 OFFSET ?", (*values, offset)).fetchall()
+            # Going on after a known message costs the same on the first page and after a hundred thousand photos.
+            after = query.get("before", [""])[0]
+            if after: place = self.anchor(db, after); where += f" AND ({at},{key})<(?,?)"; values += place
+            source = "chat_shelf s CROSS JOIN records r ON r.id=s.record_id" if shelf else "records r"
+            rows = db.execute(f"SELECT r.* FROM {source} WHERE {where} AND r.kind='chat' AND r.deleted_at IS NULL ORDER BY {at} DESC,{key} DESC LIMIT 61 OFFSET ?", (*values, offset)).fetchall()
             return {"messages": self.wire(db, rows[:60]), "has_more": len(rows) > 60}
 
     # Topics: a label on a message that both can look for. The conversation itself does not change.
@@ -6200,7 +6319,7 @@ class ChatService:
     def tags(self, query):
         message = query.get("message", [""])[0]
         with self.app.database.connect() as db:
-            rows = db.execute("SELECT t.tag name,count(*) count,max(t.record_id=?) chosen FROM chat_tags t JOIN records r ON r.id=t.record_id WHERE r.deleted_at IS NULL GROUP BY t.tag ORDER BY max(t.created_at) DESC", (message,)).fetchall()
+            rows = db.execute("SELECT t.tag name,count(*) count,max(t.record_id=?) chosen FROM chat_tags t CROSS JOIN records r ON r.id=t.record_id WHERE r.deleted_at IS NULL GROUP BY t.tag ORDER BY max(t.created_at) DESC", (message,)).fetchall()
         return {"tags": [{"name": r["name"], "count": r["count"], "chosen": bool(r["chosen"])} for r in rows]}
 
     def set_tags(self, user_id, record_id, body):
@@ -6515,10 +6634,10 @@ class ChatService:
         with self.app.database.connect() as db:
             at, key = self.anchor(db, safe_text(body.get("through"), 64, allow_empty=False))
             db.execute("BEGIN IMMEDIATE"); now = iso_now()
-            rows = db.execute("SELECT id FROM records r WHERE kind='chat' AND deleted_at IS NULL AND owner_id<>? AND created_at>? AND (created_at<? OR (created_at=? AND id<=?)) AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.unread_floor(db), at, at, key, user_id)).fetchall()
+            rows = db.execute("SELECT id FROM records r WHERE kind='chat' AND deleted_at IS NULL AND owner_id<>? AND created_at>? AND (created_at<? OR (created_at=? AND id<=?)) AND NOT EXISTS(SELECT 1 FROM opened_records o WHERE o.record_id=r.id AND o.user_id=?)", (user_id, self.read_floor(db, user_id), at, at, key, user_id)).fetchall()
             for row in rows:
                 db.execute("INSERT OR IGNORE INTO opened_records VALUES(?,?,?)", (row["id"], user_id, now)); self.touch(db, row["id"])
-            db.execute("UPDATE events SET read_at=? WHERE target_id=? AND kind='record_chat' AND read_at IS NULL AND json_extract(payload,'$.record_id') IN (SELECT id FROM records WHERE kind='chat' AND created_at<=?)", (now, user_id, at))
+            db.execute("UPDATE events SET read_at=? WHERE target_id=? AND kind='record_chat' AND read_at IS NULL AND (SELECT created_at FROM records WHERE id=json_extract(events.payload,'$.record_id') AND kind='chat')<=?", (now, user_id, at))
             db.execute("COMMIT")
         if rows:
             self.wake(); self.widgets()
@@ -6565,7 +6684,7 @@ class ChatService:
         found = {}
         with self.app.database.connect() as db:
             marks = {r["asset_id"]: r for r in db.execute("SELECT * FROM sticker_marks WHERE user_id=?", (user_id,))}
-            for row in db.execute("SELECT id,owner_id,created_at,payload FROM records WHERE kind='chat' AND deleted_at IS NULL AND instr(payload,'\"sticker\"')>0 ORDER BY created_at,id"):
+            for row in db.execute("SELECT r.id,r.owner_id,r.created_at,r.payload FROM chat_shelf s CROSS JOIN records r ON r.id=s.record_id WHERE s.kind='stickers' AND r.deleted_at IS NULL ORDER BY s.created_at,s.record_id"):
                 for item in json.loads(row["payload"]).get("attachments") or []:
                     if item.get("kind") != "sticker": continue
                     key = item["asset_id"]
@@ -6754,7 +6873,7 @@ class GuardService:
         if version_tuple(handler.headers.get("X-RJ-App-Version", "")) < self.FIRST_APP: raise APIError(426, "app_update_required", "Bitte RJ Love aktualisieren, um geschützte Bilder anzusehen.")
 
     def row(self, db, record_id):
-        row = db.execute("SELECT g.* FROM guarded_media g JOIN records r ON r.id=g.record_id WHERE g.record_id=? AND r.deleted_at IS NULL", (record_id,)).fetchone()
+        row = db.execute("SELECT g.* FROM guarded_media g CROSS JOIN records r ON r.id=g.record_id WHERE g.record_id=? AND r.deleted_at IS NULL", (record_id,)).fetchone()
         if not row: raise APIError(404, "message_missing", "Diese Nachricht gibt es nicht mehr.")
         return row
 
@@ -7492,6 +7611,14 @@ class StorageService:
         wanted = {r[0] for r in db.execute("SELECT DISTINCT a.value FROM scheduled_messages,json_each(json_extract(payload,'$.asset_ids')) a WHERE user_id=? AND state IN ('waiting','failed')", (user_id,))}
         return {i for i in wanted if not self.app.asset_in_use(db, i, plans=False)}
 
+    def totals(self, viewer, db):
+        """Only the sums, without going through everything."""
+        found = {}
+        for user in self.app.config["users"]:
+            key = user["id"]; found[key] = self.app.storage_usage(key, db)
+            if key != viewer: found[key] -= sum(r["size_bytes"] for i in self.secret(db, key) for r in db.execute("SELECT size_bytes FROM assets WHERE id=? AND owner_id=?", (i, key)))
+        return found
+
     def usage(self, viewer, db):
         """The sum of all parts is exactly what the storage limit counts."""
         moving = {r[0] for r in db.execute("SELECT json_extract(a.value,'$.video_id') FROM records,json_each(json_extract(payload,'$.attachments')) a WHERE kind='chat' AND deleted_at IS NULL AND json_extract(a.value,'$.kind')='live' AND json_extract(a.value,'$.video_id') IS NOT NULL")}
@@ -7527,7 +7654,7 @@ class StorageService:
         """Where else a medium is needed, in words for the one who asks."""
         found = []
         for asset_id in ids:
-            for row in db.execute("SELECT kind,owner_id,json_extract(payload,'$.album_id') album FROM records,json_each(json_extract(payload,'$.asset_ids')) a WHERE deleted_at IS NULL AND kind<>'chat' AND a.value=?", (asset_id,)):
+            for row in db.execute("SELECT kind,owner_id,json_extract(payload,'$.album_id') album FROM record_media m CROSS JOIN records r ON r.id=m.record_id WHERE r.deleted_at IS NULL AND r.kind<>'chat' AND m.asset_id=?", (asset_id,)):
                 found.append({"moment": "moment", "instant": "bereal", "diary": "diary", "group": "group"}.get(row["kind"], "entry"))
                 if row["album"]: found.append("album")
             if db.execute("SELECT 1 FROM chat_theme WHERE json_extract(payload,'$.asset_id')=?", (asset_id,)).fetchone(): found.append("background")
@@ -9187,7 +9314,8 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 if parse_iso(before) is None:
                     raise APIError(400, "invalid_page", "Ungültiger Archivzeitpunkt.")
                 clips = self.app.list_farts(limit + 1, offset, before)
-                self.send_json(200, {"clips": clips[:limit], "has_more": len(clips)>limit, "next_offset": offset+min(limit,len(clips)), "before": before})
+                with self.app.database.connect() as db: total = db.execute("SELECT COUNT(*) FROM fart_clips").fetchone()[0]
+                self.send_json(200, {"total": total, "clips": clips[:limit], "has_more": len(clips)>limit, "next_offset": offset+min(limit,len(clips)), "before": before})
                 return
             if len(parts) == 4 and parts[:2] == ["v1", "farts"] and parts[3] == "audio":
                 self.current_user()
@@ -9488,7 +9616,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                     db.execute("BEGIN IMMEDIATE")
                     asset=db.execute("SELECT * FROM assets WHERE id=? AND owner_id=?",(parts[2],user_id)).fetchone()
                     if not asset:raise APIError(404,"asset_missing","Upload nicht gefunden.")
-                    referenced=db.execute("SELECT 1 FROM records,json_each(json_extract(payload,'$.asset_ids')) AS a WHERE deleted_at IS NULL AND a.value=? LIMIT 1",(parts[2],)).fetchone()
+                    referenced=db.execute("SELECT 1 FROM record_media m CROSS JOIN records r ON r.id=m.record_id WHERE m.asset_id=? AND r.deleted_at IS NULL LIMIT 1",(parts[2],)).fetchone()
                     if self.app.asset_in_use(db,parts[2]) or referenced or db.execute("SELECT 1 FROM shared_documents WHERE asset_id=?",(parts[2],)).fetchone() or db.execute("SELECT 1 FROM app_releases WHERE asset_id=?",(parts[2],)).fetchone() or db.execute("SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL",(parts[2],)).fetchone():raise APIError(409,"asset_in_use","Geteilte Medien über den zugehörigen Eintrag entfernen.")
                     db.execute("DELETE FROM assets WHERE id=?",(parts[2],))
                     import shutil
@@ -9632,6 +9760,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             records=[self._record_dict(r) for r in rows]
             if kind=="chat" and version_tuple(self.headers.get("X-RJ-App-Version",""))<(12,0,0):
                 for record in records:record["payload"]=self.app.chat.legacy(record["payload"])
+            # The list stays light; the picture itself comes with its own thumbnail address as soon as it is on the screen.
+            if kind in {"moment","instant"} and version_tuple(self.headers.get("X-RJ-App-Version",""))>=(13,15,0):
+                for record in records:
+                    if record["payload"].get("asset_ids"):record["payload"].pop("poster_base64",None)
             self.send_json(200,{"records":records});return True
         if len(parts)==3 and parts[:2]==["v1","assets"]:
             user_id=self.current_user();self._asset_bytes(parts[2],user_id=user_id);return True
@@ -9678,7 +9810,7 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
         return row
 
     def _asset_shared(self,db,asset_id,user_id):
-        return (db.execute("SELECT 1 FROM records,json_each(json_extract(records.payload,'$.asset_ids')) AS a WHERE records.deleted_at IS NULL AND a.value=? LIMIT 1",(asset_id,)).fetchone()
+        return (db.execute("SELECT 1 FROM record_media m CROSS JOIN records r ON r.id=m.record_id WHERE m.asset_id=? AND r.deleted_at IS NULL LIMIT 1",(asset_id,)).fetchone()
             or db.execute("SELECT 1 FROM shared_documents WHERE asset_id=?",(asset_id,)).fetchone()
             or db.execute("SELECT 1 FROM walkie_messages WHERE asset_id=? AND deleted_at IS NULL AND (sender_id=? OR target_id=?)",(asset_id,user_id,user_id)).fetchone()
             or db.execute("SELECT 1 FROM chat_theme WHERE json_extract(payload,'$.asset_id')=?",(asset_id,)).fetchone())

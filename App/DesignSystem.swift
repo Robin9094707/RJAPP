@@ -513,3 +513,5 @@ extension Binding {
                          set: { new in if let index = wrappedValue.firstIndex(where: { $0.id == element.id }) { wrappedValue[index] = new } })
     }
 }
+
+extension String { var nonEmpty: String? { isEmpty ? nil : self } }

@@ -454,6 +454,20 @@ final class ChatRow: Identifiable, Equatable {
         let next = messages[messages.count - Self.shownAtOnce].id
         if from != next { from = next; rebuild() }
     }
+    /// A conversation never gets heavier the longer somebody scrolls: what lies far away from the place being read is put away again.
+    /// The end stays at hand, so the way back needs no connection.
+    static let most = 700
+    func lighten(around id: String?) {
+        guard !paging, !legacy, messages.count > Self.most, let id, let index = slots[id] else { return }
+        let low = max(0, min(index - Self.most / 2, messages.count - Self.most)), high = min(messages.count, low + Self.most)
+        if high < messages.count, messages.count - high > 100 {
+            if !hasNewer { parked = (Array(messages.suffix(250)), true) }
+            replaceMessages(Array(messages[..<high])); hasNewer = true
+        }
+        if low > 100 { if let from, let at = slots[from], at <= low { self.from = nil }; replaceMessages(Array(messages[low...])); olderOnServer = true }
+        if let first = messages.first?.date, let last = messages.last?.date { events = events.filter { $0.value.date >= first && (!hasNewer || $0.value.date <= last) } }
+        rebuild()
+    }
     func showNewest() async {
         navigation += 1
         let request = navigation

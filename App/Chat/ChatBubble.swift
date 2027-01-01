@@ -13,7 +13,7 @@ import UIKit.UIGestureRecognizerSubclass
     var failed: (ChatRow) -> Void = { _ in }
     var original: (ChatEvent) -> Void = { _ in }
     var answer: (ChatEvent) -> Void = { _ in }
-    var more: (ChatEvent) -> Void = { _ in }
+    var more: (ChatEvent, CGRect) -> Void = { _, _ in }
 }
 
 struct BubbleShape: Shape {
@@ -63,6 +63,8 @@ struct ChatRowView: View, Equatable {
 
     @State private var pressed = false
     @State private var frame = FrameBox()
+    /// Set in the conversation. There the row does not hear when the list scrolls, so its place is asked for when it is needed.
+    @Environment(\.chatRowBox) private var box
     @State private var pull: CGFloat = 0
     @State private var arrival = 0
     private final class FrameBox {
@@ -94,12 +96,12 @@ struct ChatRowView: View, Equatable {
                 ChatBubbleContent(row: row, message: message, mine: mine, theme: theme, partner: partner, actions: actions)
                     .modifier(ChatArrival(effect: effect, trigger: arrival, mine: mine)).modifier(EffectDance(id: message.id, active: effect?.fullScreen == true))
                     .overlay(alignment: mine ? .topLeading : .topTrailing) { if !message.reactions.isEmpty { ReactionBadge(reactions: message.reactions, own: ChatStore.shared.me, theme: theme).offset(x: mine ? -15 : 15, y: -19) } }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [frame] value in frame.rect = value }
+                    .onGeometryChange(for: CGRect.self) { [inside = box != nil] in inside ? $0.frame(in: .named("chat-row")) : $0.frame(in: .global) } action: { [frame, box] value in frame.rect = value; box?.bubble = value }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { [frame] value in frame.size = value }
                     .modifier(ChatLiftedAway(id: row.id))
                     .scaleEffect(pressed ? 0.955 : 1).animation(.spring(duration: 0.3, bounce: 0.3), value: pressed)
                     .gesture(ChatHold(pressing: { pressed = $0 && !message.deleted }) {
-                        if row.outgoing != nil { actions.failed(row) } else if !message.deleted { Haptics.impact(.medium); actions.hold(row, frame.full) }
+                        if row.outgoing != nil { actions.failed(row) } else if !message.deleted { Haptics.impact(.medium); actions.hold(row, box?.onScreen(frame.full) ?? frame.full) }
                     })
                 if !mine { Spacer(minLength: 58) }
             }
@@ -116,7 +118,7 @@ struct ChatRowView: View, Equatable {
         .background { if highlighted { RoundedRectangle(cornerRadius: 16).fill(theme.tint.opacity(0.16)).padding(.horizontal, -8).padding(.vertical, -4).transition(.opacity) } }
         .offset(x: pull)
         .overlay(alignment: .leading) { if pull > 4 { Image(systemName: "arrowshape.turn.up.left.fill").font(.subheadline).foregroundStyle(theme.tint).frame(width: 32, height: 32).background(.regularMaterial, in: Circle()).scaleEffect(min(1, pull / 52)).opacity(min(1, pull / 40)) } }
-        .overlay(alignment: .bottomTrailing) { Text(message.date.formatted(date: .omitted, time: .shortened)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).frame(width: 54, alignment: .leading).offset(x: 78, y: -6).accessibilityHidden(true) }
+        .overlay(alignment: .bottomTrailing) { Text(message.date.formatted(date: .omitted, time: .shortened)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).frame(width: 54, alignment: .leading).offset(x: 78, y: -6).modifier(ChatRevealOnly()).accessibilityHidden(true) }
         .gesture(ChatSwipe(replyable: !message.deleted && row.outgoing == nil) { distance in pull = distance } ended: { reply in withAnimation(.spring(duration: 0.35, bounce: 0.3)) { pull = 0 }; if reply { actions.reply(message) } })
         .onAppear {
             guard effect != nil, arrival == 0 else { return }
@@ -125,7 +127,7 @@ struct ChatRowView: View, Equatable {
         .onReceive(NotificationCenter.default.publisher(for: .chatEffectLanded)) { note in if effect != nil, note.object as? String == message.id { ChatStore.shared.landing = nil; arrival += 1 } }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Antworten") { actions.reply(message) }
-        .accessibilityAction(named: "Reaktion und mehr") { actions.hold(row, frame.full) }
+        .accessibilityAction(named: "Reaktion und mehr") { actions.hold(row, box?.onScreen(frame.full) ?? frame.full) }
     }
     private func replay(_ message: ChatMessage, _ effect: ChatEffect) { if effect.fullScreen { actions.replay(message) } else { arrival += 1 } }
     @ViewBuilder private func sending(_ message: ChatMessage) -> some View {
@@ -270,9 +272,12 @@ private struct ChatFarewell: View {
             .onAppear { guard spare > 0 else { return }; ChatLifted.shared.leaving[id] = nil; withAnimation(.smooth(duration: 0.4)) { spare = 0 } }
     }
 }
-private struct ChatLiftedAway: ViewModifier { let id: String; func body(content: Content) -> some View { content.opacity(ChatLifted.shared.id == id ? 0 : 1) } }
+struct ChatLiftedAway: ViewModifier { let id: String; func body(content: Content) -> some View { content.opacity(ChatLifted.shared.id == id ? 0 : 1) } }
 /// Pulling the conversation to the left shows the time of every message.
 @MainActor @Observable final class ChatReveal { static let shared = ChatReveal(); var offset: CGFloat = 0 }
+
+/// The time at the side exists only while somebody pulls.
+struct ChatRevealOnly: ViewModifier { func body(content: Content) -> some View { content.opacity(ChatReveal.shared.offset < 0 ? 1 : 0) } }
 
 // MARK: Contents
 
@@ -547,15 +552,27 @@ private struct ChatLinkCard: View {
     let ink: Color
     /// Nothing but the link: the card is the whole bubble and has its round corners below as well.
     let alone: Bool
+    private let video: LinkVideo?
     @State private var card: ChatLinks.Card?
     @Environment(\.openURL) private var openURL
     init(url: URL, mine: Bool, ink: Color, alone: Bool) {
-        self.url = url; self.mine = mine; self.ink = ink; self.alone = alone
+        self.url = url; self.mine = mine; self.ink = ink; self.alone = alone; video = LinkVideo.find(url)
         // Known already: right from the start in its final size, also in the lifted copy.
         _card = State(initialValue: ChatLinks.shared.peek(url))
     }
     /// The whole picture, not a strip of it. Only very tall ones are cut, evenly above and below.
     private func height(_ image: UIImage) -> CGFloat { min(Self.width * 1.25, Self.width * image.size.height / max(1, image.size.width)) }
+    private var under: String { [video?.service, card?.author == video?.service ? nil : card?.author].compactMap { $0 }.joined(separator: " · ").nonEmpty ?? card?.host ?? url.host() ?? "" }
+    /// Its size is known from the address alone, so nothing moves when the picture arrives.
+    private func stage(_ video: LinkVideo) -> some View {
+        let tall: CGFloat = video.shape == .tall ? 330 : video.shape == .sound ? 196 : Self.width * 9 / 16
+        return ZStack {
+            LinearGradient(colors: [LovePalette.violet.opacity(0.85), LovePalette.pink.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let image = card?.image { Image(uiImage: image).resizable().scaledToFill().frame(width: Self.width, height: tall).clipped().transition(.opacity) }
+            Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).offset(x: 2).frame(width: 60, height: 60).background(.ultraThinMaterial, in: Circle()).environment(\.colorScheme, .dark).shadow(color: .black.opacity(0.2), radius: 8)
+        }.frame(width: Self.width, height: tall).clipped()
+            .overlay(alignment: .topLeading) { Label(video.service, systemImage: video.symbol).font(.caption.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.45), in: Capsule()).padding(10) }
+    }
     /// Small signs of a page stay small. Stretched over the whole width they were blurred and cut off.
     private var wide: UIImage? { card?.image.flatMap { $0.size.width * $0.scale >= 300 && $0.size.width > $0.size.height * 0.6 ? $0 : nil } }
     @ViewBuilder private var sign: some View {
@@ -568,10 +585,11 @@ private struct ChatLinkCard: View {
     var body: some View {
         Button { openURL(url) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                if let image = wide { Image(uiImage: image).resizable().scaledToFill().frame(width: Self.width, height: height(image)).clipped() }
+                if let video, video.shape != .page { stage(video) }
+                else if let image = wide { Image(uiImage: image).resizable().scaledToFill().frame(width: Self.width, height: height(image)).clipped() }
                 HStack(spacing: 10) {
-                    sign
-                    VStack(alignment: .leading, spacing: 2) { Text(card?.title ?? url.host() ?? url.absoluteString).font(.subheadline.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Text(card?.host ?? url.host() ?? "").font(.caption).opacity(0.7).lineLimit(1) }
+                    if video == nil || video?.shape == .page { sign }
+                    VStack(alignment: .leading, spacing: 2) { Text(card?.title ?? url.host() ?? url.absoluteString).font(.subheadline.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Text(under).font(.caption).opacity(0.7).lineLimit(1) }
                     Spacer(minLength: 0)
                 }.foregroundStyle(ink).padding(.horizontal, 13).padding(.vertical, 10).background(ink.opacity(0.10))
             }.frame(width: Self.width).clipShape(UnevenRoundedRectangle(topLeadingRadius: 18.5, bottomLeadingRadius: alone ? 18.5 : 0, bottomTrailingRadius: alone ? 18.5 : 0, topTrailingRadius: 18.5, style: .continuous))

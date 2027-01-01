@@ -2,8 +2,9 @@
 
 Privater iOS-Raum für zwei: gemeinsames Kino, Nachrichten, Momente, Karte, Widgets und Alltag.
 
-**Aktueller Stand: iOS-App 13.14.0 (Build 1440), Python-Server 13.14.0, Protokoll 5.**
+**Aktueller Stand: iOS-App 13.15.0 (Build 1450), Python-Server 13.15.0, Protokoll 5.**
 
+- **[13.15.0 – Chat neu gebaut, Videos in der App](RELEASE-13.15.0.md):** Neue Chatliste ohne Springen, auch bei riesigen Verläufen, Videos von TikTok, YouTube, Instagram, Facebook und mehr direkt in der App, Fotowunsch über das Plus, modernere Karten.
 - **[13.14.0 – Effekte für euch](RELEASE-13.14.0.md):** 20 neue Effekte zu Liebe, Kuscheln und Quatsch, eigene Effekte mit Farben und Malfläche, Favoriten, und die Nachricht leuchtet mit. Auch auf der Apple Watch.
 - **[13.13.0 – Füreinander und flüssig](RELEASE-13.13.0.md):** eine Notiz, die sich beim Öffnen des Chats zeigt, Senden landet immer ganz unten, Diktat ohne doppelten Text, Themen und Malverlauf aufräumen, schnellere Profile und Uhr.
 - **[13.12.0 – Flüssiger schreiben](RELEASE-13.12.0.md)** verbessert das Tippen und hält beim Lesen älterer Nachrichten die Position. Das Update funktioniert mit dem bisherigen Server.

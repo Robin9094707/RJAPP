@@ -34,45 +34,70 @@ struct ChatEventView: View {
     let actions: ChatActions
     @State private var pressed = false
     @State private var pull: CGFloat = 0
+    @State private var place = Place()
+    @Environment(\.chatRowBox) private var box
+    private final class Place {
+        var rect = CGRect.zero, size = CGSize.zero
+        /// Under the finger the card is a little smaller; lifted out it needs its full size, or its words would wrap anew.
+        var full: CGRect { CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height) }
+    }
     var body: some View {
-        Group {
-            if event.kind == "fart", let clip = event.details.clip { sided { ChatFartCard(clip: clip, mine: mine, theme: theme, partner: partner, open: open) } }
-            else if event.kind == "call" { sided { ChatCallCard(event: event, mine: mine, theme: theme, partner: partner, open: open) } }
-            else if event.kind == "instant", event.details.picture == true { sided { ChatInstantCard(event: event, mine: mine, partner: partner, original: open) } }
-            else if event.quiet { line.frame(maxWidth: .infinity).padding(.vertical, 5) }
-            else { sided { card } }
+        HStack(spacing: 0) {
+            if mine || event.quiet { Spacer(minLength: event.quiet ? 0 : 58) }
+            ChatEventFace(event: event, mine: mine, theme: theme, partner: partner, open: { actions.original(event) })
+                .onGeometryChange(for: CGRect.self) { [inside = box != nil] in inside ? $0.frame(in: .named("chat-row")) : $0.frame(in: .global) } action: { [place, box] value in place.rect = value; box?.bubble = value }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { [place] value in place.size = value }
+                .modifier(ChatLiftedAway(id: event.id))
+                .scaleEffect(pressed ? 0.97 : 1).animation(.spring(duration: 0.3, bounce: 0.3), value: pressed)
+                .gesture(ChatHold(pressing: { pressed = $0 }) { Haptics.impact(.medium); more() })
+            if !mine || event.quiet { Spacer(minLength: event.quiet ? 0 : 58) }
         }
-        .scaleEffect(pressed ? 0.97 : 1).animation(.spring(duration: 0.3, bounce: 0.3), value: pressed)
+        .padding(.vertical, 5)
         .offset(x: pull)
         .overlay(alignment: .leading) { if pull > 4 { Image(systemName: "arrowshape.turn.up.left.fill").font(.subheadline).foregroundStyle(theme.tint).frame(width: 32, height: 32).background(.regularMaterial, in: Circle()).scaleEffect(min(1, pull / 52)).opacity(min(1, pull / 40)) } }
-        .overlay(alignment: .bottomTrailing) { Text(event.date.formatted(date: .omitted, time: .shortened)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).frame(width: 54, alignment: .leading).offset(x: 78, y: -6).accessibilityHidden(true) }
+        .overlay(alignment: .bottomTrailing) { Text(event.date.formatted(date: .omitted, time: .shortened)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).frame(width: 54, alignment: .leading).offset(x: 78, y: -6).modifier(ChatRevealOnly()).accessibilityHidden(true) }
         .gesture(ChatSwipe(replyable: true) { pull = $0 } ended: { reply in withAnimation(.spring(duration: 0.35, bounce: 0.3)) { pull = 0 }; if reply { actions.answer(event) } })
-        .accessibilityElement(children: .contain).accessibilityAction(named: "Antworten") { actions.answer(event) }.accessibilityIdentifier("chat-event-" + event.kind)
+        .accessibilityElement(children: .contain).accessibilityAction(named: "Antworten") { actions.answer(event) }.accessibilityAction(named: "Mehr") { more() }.accessibilityIdentifier("chat-event-" + event.kind)
     }
-    private func open() { actions.original(event) }
-    private var hold: ChatHold { ChatHold(pressing: { pressed = $0 }) { actions.more(event) } }
-    private func sided<Card: View>(@ViewBuilder _ card: () -> Card) -> some View { HStack(spacing: 0) { if mine { Spacer(minLength: 58) }; card().gesture(hold); if !mine { Spacer(minLength: 58) } }.padding(.vertical, 5) }
+    private func more() { actions.more(event, box?.onScreen(place.full) ?? place.full) }
+}
+
+/// The card itself, in the conversation and lifted out of it.
+struct ChatEventFace: View {
+    let event: ChatEvent
+    let mine: Bool
+    let theme: ChatTheme
+    let partner: String
+    let open: () -> Void
+    var body: some View {
+        if event.kind == "fart", let clip = event.details.clip { ChatFartCard(clip: clip, mine: mine, theme: theme, partner: partner, open: open) }
+        else if event.kind == "call" { ChatCallCard(event: event, mine: mine, theme: theme, partner: partner, open: open) }
+        else if event.kind == "instant", event.details.picture == true { ChatInstantCard(event: event, mine: mine, partner: partner, original: open) }
+        else if ["moment", "lovenote"].contains(event.kind), event.details.picture == true { ChatPictureCard(event: event, mine: mine, partner: partner, open: open) }
+        else if event.quiet { line }
+        else { card }
+    }
     private var line: some View {
         Button(action: open) {
             HStack(spacing: 6) { symbol(.caption); Text(event.title(mine: mine, partner: partner)).multilineTextAlignment(.center); Text(event.date.formatted(date: .omitted, time: .shortened)).foregroundStyle(.secondary).monospacedDigit() }
                 .font(.caption.weight(.medium)).foregroundStyle(.primary.opacity(0.8)).padding(.horizontal, 13).padding(.vertical, 7).background(Color.chatPage.opacity(theme.backdrop == "none" ? 0 : 0.6), in: Capsule()).background { if theme.backdrop == "none" { Capsule().fill(event.group.tint.opacity(0.09)) } }.contentShape(Capsule())
-        }.buttonStyle(.plain).gesture(hold)
+        }.buttonStyle(.plain)
     }
     @ViewBuilder private func symbol(_ font: Font) -> some View {
         if let emoji = event.details.emoji, !emoji.isEmpty { Text(emoji).font(font) } else { Image(systemName: event.group.symbol).font(font.weight(.semibold)).foregroundStyle(event.group.tint) }
     }
+    /// A bubble like every other one: same colour, same tail, same corners.
     private var card: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
-                if event.details.picture == true, let id = event.refs.last { ChatEventPicture(path: event.kind == "lovenote" ? "/v1/love-notes/\(id)/image" : "/v1/moments/\(id)/thumbnail", fit: event.kind == "lovenote").frame(width: 236, height: 170).clipped() }
-                HStack(alignment: .top, spacing: 11) {
-                    symbol(.body).frame(width: 34, height: 34).background(event.group.tint.opacity(0.14), in: Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(event.title(mine: mine, partner: partner)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                        if let detail = event.detail { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
-                    }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                }.padding(12).frame(width: event.details.picture == true ? 236 : nil, alignment: .leading)
-            }.background(Color.chatTheirs).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)).contentShape(RoundedRectangle(cornerRadius: 20))
+        let ink: Color = mine ? theme.ink : .primary
+        return Button(action: open) {
+            HStack(spacing: 11) {
+                Group { if let emoji = event.details.emoji, !emoji.isEmpty { Text(emoji).font(.title2) } else { Image(systemName: event.group.symbol).font(.body.weight(.semibold)).foregroundStyle(mine ? ink : event.group.tint) } }
+                    .frame(width: 38, height: 38).background(mine ? ink.opacity(0.18) : event.group.tint.opacity(0.15), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.title(mine: mine, partner: partner)).font(.subheadline.weight(.semibold))
+                    if let detail = event.detail { Text(detail).font(.footnote).opacity(0.75).lineLimit(3) }
+                }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }.foregroundStyle(ink).padding(.leading, 10).padding(.trailing, 15).padding(.vertical, 9).background { BubbleFill(mine: mine, theme: theme) }.contentShape(BubbleShape(mine: mine, tail: false))
         }.buttonStyle(.plain)
     }
 }
@@ -88,6 +113,7 @@ struct ChatInstantCard: View {
     @State private var page: String?
     @State private var viewing: ChatViewerItem?
     @State private var visible = false
+    @Environment(\.chatRowBox) private var box
     /// Older servers only name the pictures; the rest then comes from the own copy.
     private var pictures: [ChatEvent.Picture] {
         if let given = event.details.pictures, !given.isEmpty { return given }
@@ -117,7 +143,7 @@ struct ChatInstantCard: View {
                     .font(.caption2.weight(.medium)).foregroundStyle(when == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.blue)).contentTransition(.opacity).animation(.easeOut(duration: 0.25), value: when).padding(.trailing, 6).accessibilityIdentifier("instant-seen")
             }
         }
-        .onScrollVisibilityChange(threshold: 0.6) { visible = $0; tell() }
+        .onChange(of: box?.seen ?? true, initial: true) { _, now in visible = now; tell() }
         .onChange(of: page) { _, _ in tell() }.onChange(of: phase) { _, _ in tell() }.onChange(of: app.path.isEmpty) { _, _ in tell() }
         .fullScreenCover(item: $viewing) { item in ChatViewer(items: all.compactMap(viewerItem), selection: item.id) }
     }
@@ -169,7 +195,7 @@ struct ChatEventPicture: View {
     @State private var image: UIImage?
     private static let cache = NSCache<NSString, UIImage>()
     var body: some View {
-        ZStack { Rectangle().fill(.quaternary); if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill).transition(.opacity) } else { Image(systemName: "photo").foregroundStyle(.tertiary) } }
+        ZStack { Rectangle().fill(.quaternary); if fit, let image { Image(uiImage: image).resizable().scaledToFill().blur(radius: 26).opacity(0.55) }; if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill).transition(.opacity) } else { Image(systemName: "photo").foregroundStyle(.tertiary) } }
             .task(id: path) {
                 if let known = Self.cache.object(forKey: path as NSString) { image = known; return }
                 guard let data = try? await app.api.eventPicture(path), let picture = UIImage(data: data) else { return }
@@ -200,20 +226,20 @@ struct ChatFartCard: View {
     var body: some View {
         let clip = live, studio = app.studio, playing = studio.playingID == clip.id, ink: Color = mine ? theme.ink : .primary
         VStack(alignment: .leading, spacing: 10) {
-            Button(action: open) {
-                HStack(spacing: 9) {
-                    Text(FartCategory(rawValue: clip.category)?.emoji ?? "💨").font(.title3)
-                    VStack(alignment: .leading, spacing: 0) { Text(clip.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading); Text(clip.category).font(.caption).opacity(0.75) }
-                    Spacer(minLength: 0); Image(systemName: "chevron.right").font(.caption.weight(.bold)).opacity(0.5)
-                }.contentShape(Rectangle())
-            }.accessibilityHint("Öffnet das Furzstudio")
-            HStack(spacing: 10) {
+            HStack(spacing: 11) {
                 Button { Haptics.impact(.light); studio.togglePlayback(clip, api: app.api) } label: {
                     ZStack { if studio.loadingID == clip.id { ProgressView().tint(mine ? theme.tint : .white) } else { Image(systemName: playing ? "stop.fill" : "play.fill").contentTransition(.symbolEffect(.replace)) } }
-                        .font(.body.weight(.semibold)).foregroundStyle(mine ? AnyShapeStyle(theme.tint) : AnyShapeStyle(.white)).frame(width: 38, height: 38).background(mine ? AnyShapeStyle(theme.ink) : AnyShapeStyle(LovePalette.violet), in: Circle()).contentShape(Circle())
+                        .font(.title3.weight(.semibold)).foregroundStyle(mine ? AnyShapeStyle(theme.tint) : AnyShapeStyle(.white)).frame(width: 46, height: 46).background(mine ? AnyShapeStyle(theme.ink) : AnyShapeStyle(LovePalette.violet), in: Circle()).contentShape(Circle())
                 }.accessibilityLabel(playing ? "Wiedergabe stoppen" : "Furz abspielen").accessibilityIdentifier("chat-fart-play")
-                AudioWaveform(values: clip.waveform, tint: mine ? theme.ink : LovePalette.violet, progress: playing && studio.playbackDuration > 0 ? studio.playbackTime / studio.playbackDuration : 0).frame(height: 30)
-                Text(String(format: "%.1f s", clip.duration)).font(.caption.monospacedDigit()).opacity(0.8)
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(action: open) {
+                        HStack(spacing: 5) { Text((FartCategory(rawValue: clip.category)?.emoji ?? "💨") + " " + clip.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading); Spacer(minLength: 0); Image(systemName: "chevron.right").font(.caption2.weight(.bold)).opacity(0.5) }.contentShape(Rectangle())
+                    }.accessibilityHint("Öffnet das Furzstudio")
+                    HStack(spacing: 8) {
+                        AudioWaveform(values: clip.waveform, tint: mine ? theme.ink : LovePalette.violet, progress: playing && studio.playbackDuration > 0 ? studio.playbackTime / studio.playbackDuration : 0).frame(height: 24)
+                        Text(String(format: "%.1f s", clip.duration).replacingOccurrences(of: ".", with: ",")).font(.caption.monospacedDigit()).opacity(0.75)
+                    }
+                }
             }
             if !clip.caption.isEmpty { Text(clip.caption).font(.footnote).opacity(0.9) }
             FartStateLine(clip: clip, mine: mine)
@@ -230,7 +256,7 @@ struct ChatFartCard: View {
                 }
             }
         }
-        .buttonStyle(.plain).foregroundStyle(ink).padding(13).frame(width: 272).background { BubbleFill(mine: mine, theme: theme) }
+        .buttonStyle(.plain).foregroundStyle(ink).padding(12).frame(width: 268).background { BubbleFill(mine: mine, theme: theme) }
         .sheet(isPresented: $rating) { FartRatingView(clip: clip) }.sheet(isPresented: $comments) { FartCommentsView(clip: clip) }
     }
 }

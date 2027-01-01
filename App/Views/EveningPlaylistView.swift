@@ -38,7 +38,9 @@ struct EveningPlaylistView:View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--preview"),!ProcessInfo.processInfo.arguments.contains("--ui-test-server"){available=app.farts.map(EveningTrack.init)+app.records.compactMap(EveningTrack.init);return}
         #endif
-        do {let clips=try await app.api.loadFartArchive();let moments=try await app.api.recordArchive(kind:.moment);try Task.checkCancellation();available=clips.map(EveningTrack.init)+moments.compactMap(EveningTrack.init)}catch{if !Task.isCancelled{self.error=error.localizedDescription}}
+        func show(){available=app.farts.map(EveningTrack.init)+app.records.compactMap(EveningTrack.init)}
+        if !app.farts.isEmpty{show()}
+        do {_=try await app.api.fartPage(limit:1);await app.loadFartArchive();show();await app.loadRecordArchive(kind:.moment);try Task.checkCancellation();show()}catch{if !Task.isCancelled{self.error=error.localizedDescription}}
     }
 }
 private struct EveningNowPlayingView:View {

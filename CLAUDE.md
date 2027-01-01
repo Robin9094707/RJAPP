@@ -8,7 +8,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - `App/Chat/`: Messenger. `ChatKit/`: Nachrichten, Versand und Ausgang, gemeinsam mit der Teilen-Erweiterung.
 - `WatchApp/`, `WatchWidgets/`, `WatchShared/`: freiwillige Uhr-App ab watchOS 26 mit Zifferblatt-Anzeigen; Überblick in `WATCH.md`. `App/PhoneWatchLink.swift` ist das Gegenstück auf dem iPhone.
 - `Backend/rj_love_server.py`: kompletter Server in einer Datei, nur Python-Standardbibliothek, SQLite, APNs.
-- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
+- `Tests/`: Servertests (`python3 -m unittest Tests.test_server134`) und Swift-Kurztests (`PreferencesSmoke`, `QuickCaptureSmoke`, `CallAudioSmoke`, `GuardDepthSmoke`, `FloorSmoke`, `ChatScrollSmoke`, `DraftEchoSmoke`, `LinkVideoSmoke`), die auch GitHub ausführt. `Scripts/validate_project.py`: Projektprüfung.
 
 ## Feste Regeln
 - Keine Funktion entfernen. Alle vorhandenen Daten erhalten; Datenbankänderungen nur ergänzend. Ältere Apps müssen mit dem neuen Server weiterlaufen.
@@ -17,7 +17,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Höchstens zwei Simulatoren gleichzeitig.
 
 ## Neue Version
-1. Version und Build erhöhen: `project.yml`, `APP_VERSION` im Server, README, INSTALLATION, neue `RELEASE-x.y.z.md`, `Scripts/package_release.py`, `Scripts/validate_project.py`, `.github/workflows/build-ios.yml`, `App/Views/WhatsNewView.swift`. Mit `grep -rn` nach der alten Nummer suchen.
+1. Version und Build erhöhen: `project.yml`, `APP_VERSION` im Server, README, INSTALLATION, neue `RELEASE-x.y.z.md`, `Scripts/package_release.py`, `Scripts/validate_project.py`, `.github/workflows/build-ios.yml`, `App/Views/WhatsNewView.swift` (nur das wirklich Neue dieser Version). Mit `grep -rn` nach der alten Nummer suchen.
 2. Alle Servertests, alle Swift-Kurztests (Befehle in `build-ios.yml`), Projektprüfung und Simulator-Build.
 3. TestFlight vom Mac aus, nicht über GitHub (GitHub baut nur eine unsignierte IPA).
 4. Bei Serveränderungen dem Nutzer nur `rj_love_server.py` geben: Server stoppen, Daten sichern, Datei ersetzen, starten. Ein Proxy muss `/v1/` und `/widget/` durchreichen.
@@ -35,7 +35,6 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Die App hat keine untere Leiste mehr: ein `NavigationStack` mit `AppPlace`, der Chat ist die Wurzel. Wo jede Funktion liegt, steht in `FUNKTIONSLISTE-13.0.0.md`.
 - iOS-Uploads im Hintergrund (`BGContinuedProcessingTask`) vibrieren von selbst und lassen sich nicht stumm schalten; deshalb nur beim Verlassen der App anfordern.
 - Mitteilungen mit `passive` schalten das Display nicht ein. In der Ruhezeit deshalb `active` ohne Ton.
-- Zeilen im Chat dürfen beim Scrollen nicht neu berechnet werden, wenn sich nichts geändert hat; liegt eine Seite über dem Chat, ist `\.resting` wahr und Bewegungen pausieren.
 - `allowsHitTesting(false)` auf dem Textfeld schließt die Tastatur. Lieber eine durchsichtige Fläche darüberlegen.
 - `rjlove://chat` öffnet den KI-Chat, `rjlove://open?target=chat` den Messenger.
 - Neue Effekte in `ChatEffect.fresh` (App) und `EFFECTS` (Server) eintragen; ältere Server lehnen unbekannte Effekte ab.
@@ -55,7 +54,6 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Live-Teile (`live` in `GET /v1/chat`): neue Dinge im Chat oder Chatprofil dort eintragen statt eigene Abfragen zu bauen. Ändert sich ein Original, die Karte mit `happenings.refresh` erneuern.
 - `NearbyInteraction` stürzt ab, wenn zwei Simulatoren gleichzeitig laufen; die Nahsuche ist im Simulator deshalb aus.
 - Die Fokus-Abfrage von iOS macht die App nicht inaktiv. Was ungestört spielen soll, zusätzlich an `FocusService.shared.asking` knüpfen.
-- Bilder misst die Chatliste zuerst zu klein. Wer am Ende war, wird durch `settleEnd` nachgeführt; nicht noch einen zweiten Mechanismus dafür bauen.
 - Die Uhr nutzt den Schlüssel des iPhones und darf sich nie selbst am Server anmelden: Eine Anmeldung beendet alle anderen. Übergeben wird er nur als Antwort auf ihre Frage, nie in `applicationContext`.
 - `WCSession.isReachable` kann veraltet sein. „Getrennt“ gilt erst, wenn das iPhone nicht antwortet und ein kleiner Probebrief liegen bleibt (`WatchReach`).
 - Im iPhone-Simulator fehlt `appconduitd`, deshalb verbindet sich die iPhone-App dort nie mit der Uhr. Zum Prüfen gibt es `--lab-wire=` und `--lab-account=`.
@@ -90,11 +88,7 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Verkleinert wird erst im Ausgang (`ChatShrink` in `ChatOutbox.deliver`), nie beim Auswählen.
 - Unter der Navigationsleiste kommen keine Berührungen an: Das Profilbild im Chatkopf öffnet ein unsichtbarer Knopf in der Leiste (`principal`).
 - Profil und Karte wachsen aus ihrer Vorlage (`GrowPlace`, `GrowSource`). `GrowGestures` schaltet dabei das Schließen durch Ziehen nach unten ab, sonst gehen Aktualisieren und Karte verschieben nicht.
-- Älteres im Chat lädt `fillUp` in `MessengerView`, nicht ein `.task(id:)`: Beim schnellen Wischen springt `edge` kurz hin und her, und der Auslöser ging verloren.
-- Ältere Nachrichten nur einfügen, wenn die Liste ruht (`seen.still`): Während sie rollt, hält SwiftUI die Stelle nicht und reißt bis zum Anfang durch.
-- Den Inhalt der Chatliste nie mit `.offset` bewegen, sonst misst sie neu, springt und zittert. Neue Zeilen gleiten über `watch` und `animateShift` (nur das Bild, nach dem echten Sprung); die gemeldete Inhaltshöhe ist zuerst nur geschätzt.
 - Lieder erkennt `isSong` (App) genau wie `ChatService.song` (Server). `ChatAudio` spielt im Hintergrund weiter; wer selbst Ton braucht, geht über `AudioSessionGate.settle` oder `activate`, dann macht es Platz.
-- Das Chatende nie über `position` ansteuern (`scrollTo(edge: .bottom)` bleibt als Dauerwunsch, der Abstand unten zählt dann doppelt): `rest()` setzt es sofort, `toEnd()` gleitet mit `ChatGlide` dorthin. Wer sendet, landet immer unten, auch beim Ausrollen.
 - Das Diktat von iOS setzt nach dem Senden manchmal den alten Text wieder ins Feld. `ChatInput.sent()` leert das Feld sofort, `DraftEcho` erkennt das Echo (Test `DraftEchoSmoke`).
 - Neue Live-Teile in `ChatLiveParts` an drei Stellen eintragen: Feld, `CodingKeys` und `init`. Fehlt eine, kommt still nichts an.
 - Notiz füreinander: `NoticeService` (Server, Live-Teil `notice`), `NoticeCenter` und `ChatNotice.swift` (App). Sie wartet wie die Überraschungen auf `SurpriseStage.free` und gilt für `uncovered` als Blatt über dem Chat.
@@ -104,3 +98,9 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Effekte: `EffectKit/` gehört iPhone und Uhr (`ChatEffect`, `EffectPainter`, `EffectScenes`, `EffectStage`). Neue Effekte in `ChatEffect.groups` und `since1314` (oder eine neuere Liste) eintragen und in `EFFECTS` im Server. Gezeichnet wird nur aus der vergangenen Zeit. Jeden einzeln ansehen: `--preview --chat-show=pummel`.
 - Die Nachricht zu einem Effekt hebt `EffectSpot` hervor: `EffectDance` an der Blase meldet, wo sie ist, und bewegt sie nur als Bild. Sie darf die Chatliste nie neu berechnen.
 - Eigene Effekte (`custom`) reisen als geprüfte Kopie in der Nachricht (`custom_effect`). Gespeicherte und Favoriten: Live-Teil `effects`, `EffectCenter`, Name eines eigenen `own:<ID>`.
+- Chatliste: `App/Chat/ChatList.swift` ist ein eigenes `UIScrollView`, kein `LazyVStack`. Jede Änderung geht durch `change(...)`; die Plätze rechnet `ChatPlaces` immer von einer festen Zeile aus (Test `ChatScrollSmoke`). Sichtbare Bewegung ist nur eine Ebenen-Animation je Zeile. Keinen zweiten Weg bauen, der `contentOffset` setzt.
+- In den Zeilen melden SwiftUI-Helfer wie `onScrollVisibilityChange` nichts. Ob eine Karte zu sehen ist, sagt `ChatRowBox.seen`, ihren Platz `box.onScreen`. Prüfen: `--preview --chat-show=flow`, `sendfar`, `voice`, `stress`, mit `--list-log`.
+- Nichts darf mit der Geschichte wachsen. Im Server halten Auslöser (`upgrade_registers`, Tabellen `record_media`, `chat_shelf`, `tallies`) Verzeichnisse und Summen aktuell; neue Zählungen dort eintragen, nie alle Nachrichten durchgehen. In der App zeigen Archive zuerst die erste Seite, `ChatStore.lighten` legt weit Entferntes ab.
+- SQLite wählt bei großen Beständen manchmal den falschen Weg. Wo `CROSS JOIN` steht, legt es die Reihenfolge fest und muss bleiben.
+- Links: `LinkVideo` (ohne UIKit, Test `LinkVideoSmoke`) erkennt den Dienst, `LinkDoor` öffnet alles in der App. Nur offizielle Player, immer im Rahmen (`iframe`): TikTok zeigt direkt geladen nur Werbung für die eigene App. Nur geprüfte Zeichen dürfen in eine Player-Adresse.
+- Ein Fotowunsch läuft nach 12 Stunden ab; `expire_photo_requests` nimmt auch die Karte aus dem Chat. Je Person ist nur einer offen, `wishPhoto` ersetzt den alten.

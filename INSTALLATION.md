@@ -1,6 +1,6 @@
 # RJ Love installieren und aktualisieren
 
-**Aktuell:** App **13.14.0 (Build 1440)** mit Python-Server **13.14.0** und Protokoll **5**. Die neuen und eigenen Effekte und die Favoriten brauchen das Serverupdate. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.14.0.md](RELEASE-13.14.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
+**Aktuell:** App **13.15.0 (Build 1450)** mit Python-Server **13.15.0** und Protokoll **5**. Das Serverupdate macht große Verläufe schnell und schließt abgelaufene Fotowünsche. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.15.0.md](RELEASE-13.15.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
 
 ## Bestehende Installation aktualisieren
 

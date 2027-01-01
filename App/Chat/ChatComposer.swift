@@ -34,7 +34,7 @@ import UniformTypeIdentifiers
     var note: String?
     var menu = false
     var importing = false
-    enum Sheet: String, Identifiable { case photos, camera, place, stickers, voice, plan, look; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case photos, camera, place, stickers, voice, plan, look, wish; var id: String { rawValue } }
 
     func add(_ results: [PHPickerResult]) {
         for result in results { preparing += 1; Task { if let draft = await ChatPhotoPicker.load(result) { withAnimation(.spring(duration: 0.3)) { drafts.append(draft) } } else { note = "Ein Bild konnte nicht geladen werden." }; preparing -= 1 } }
@@ -266,7 +266,7 @@ struct ChatPlusMenu: View {
         Item(id: "Funk", symbol: "antenna.radiowaves.left.and.right", color: LovePalette.coral) { app.open(.walkie) },
         Item(id: "Malen", symbol: "paintbrush.pointed.fill", color: LovePalette.pink) { app.open(.loveNotes) },
         Item(id: "Moment", symbol: "sparkles", color: LovePalette.blue) { app.open(.captureMoment) },
-        Item(id: "Fotowunsch", symbol: "camera.on.rectangle.fill", color: LovePalette.blue) { app.open(.instant) },
+        Item(id: "Fotowunsch", symbol: "camera.on.rectangle.fill", color: LovePalette.blue) { model.sheet = .wish },
         Item(id: "Frage", symbol: "questionmark.bubble.fill", color: LovePalette.violet) { app.open(.question) },
         Item(id: "Drop-Poop", symbol: "toilet.fill", color: LovePalette.coral) { app.open(.logPoop) },
         Item(id: "KI-Chat", symbol: "wand.and.sparkles", color: LovePalette.violet) { app.open(.aiChat) },

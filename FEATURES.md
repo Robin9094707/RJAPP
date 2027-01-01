@@ -1,4 +1,10 @@
-# RJ Love – aktuelle Funktionen (App 13.14.0)
+# RJ Love – aktuelle Funktionen (App 13.15.0)
+
+## Stand 13.15.0
+
+- Chatliste neu gebaut: zeigt und rechnet nur, was zu sehen ist.
+- Linkvorschau mit Player für TikTok, YouTube, Instagram, Facebook, Vimeo, Twitch, X, Reddit, Spotify, SoundCloud, Apple Music und mehr. Andere Seiten öffnen sich über dem Chat.
+- Fotowunsch über das Plus anpassen und senden, im Chat durch Gedrückthalten für beide löschen.
 
 ## Stand 13.14.0
 - 20 neue Effekte in den Gruppen Liebe, Kuscheln, Lustig und Bildschirm.

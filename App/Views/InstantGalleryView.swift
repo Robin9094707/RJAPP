@@ -3,22 +3,16 @@ import SwiftUI
 struct InstantGalleryView:View {
     @Environment(AppState.self) private var app
     @State private var creating=false
-    @State private var title="Bitte lächeln, nur für mich 💗"
-    @State private var sendingRequest=false
-    @State private var sent=false
-    @State private var requestID=UUID().uuidString
     @State private var deleting:SharedRecord?
     @State private var editing:SharedRecord?
     @State private var selectedDay=Date.now
-    @State private var recalling:SharedRecord?
     @State private var nudged=false
     private var photos:[SharedRecord]{app.records.filter{$0.kind == .instant}.sorted{(JournalDates.date($0) ?? .distantPast)>(JournalDates.date($1) ?? .distantPast)}}
     private var dayPhotos:[SharedRecord]{photos.filter{Calendar.current.isDate(JournalDates.date($0) ?? .distantPast,inSameDayAs:selectedDay)}}
-    private var requests:[SharedRecord]{app.records.filter{$0.kind == .photo_request && $0.payload.targetID==app.me?.id && $0.payload.completed != true}}
+    private var requests:[SharedRecord]{app.incomingPhotoRequests}
     var body:some View {
         ScrollView {LazyVStack(alignment:.leading,spacing:22) {
             introduction
-            if let request=app.outgoingPhotoRequest {outgoingCard(request)}
             VStack(alignment:.leading,spacing:10) {
                 HStack{Label("Euer Fotokalender",systemImage:"calendar").font(.headline);Spacer();Button("Heute"){selectedDay = .now}}
                 PhotoCalendarView(selection:$selectedDay,photos:photos)
@@ -36,35 +30,36 @@ struct InstantGalleryView:View {
             }}.loveCard()}
         }.padding(20)}.background(LoveBackground()).chatReturn().navigationTitle("Unser BeReal").navigationBarTitleDisplayMode(.inline)
         .sheet(item:$editing){MomentMetadataEditor(record:$0)}
-        .alert("Ein Foto für dich",isPresented:$creating){TextField("Fotowunsch",text:$title);Button("Wünschen"){sendingRequest=true;Task{if await app.requestPhoto(title:title,id:requestID){sent=true};requestID=UUID().uuidString;sendingRequest=false}};Button("Abbrechen",role:.cancel){}}
-        .confirmationDialog("Fotowunsch zurückrufen?",isPresented:Binding(get:{recalling != nil},set:{if !$0{recalling=nil}}),titleVisibility:.visible){Button("Fotowunsch zurückrufen",role:.destructive){if let request=recalling{Task{_ = await app.recallPhotoRequest(request)}};recalling=nil};Button("Behalten",role:.cancel){recalling=nil}}message:{Text("Dein Gegenüber kann diesen Wunsch danach nicht mehr beantworten. Ein bereits fertig gesendetes Foto wird nicht gelöscht.")}
+        .sheet(isPresented:$creating){PhotoWishSheet{nudged=false}}
         .alert("Foto für beide zurückrufen?",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}})){Button("Zurückrufen",role:.destructive){if let photo=deleting{Task{_ = await app.deleteRecord(photo)}};deleting=nil};Button("Abbrechen",role:.cancel){deleting=nil}}
         .task{await app.loadRecordArchive(kind:.instant);_ = try? await app.refreshPhotoRequests()}
         .refreshable{_ = await app.syncNow(showErrors:false);await app.loadRecordArchive(kind:.instant)}
     }
-    private var introduction:some View {
-        VStack(alignment:.leading,spacing:16) {
-            LoveEyebrow(text:"Echte Augenblicke. Unser kleines Leben.")
-            HStack{Text("Ein Tag. Ein Blick.\nGanz viel wir.").font(.system(size:33,weight: .bold, design: .rounded));Spacer(minLength:0);Image(systemName:"camera.on.rectangle.fill").font(.system(size:46)).foregroundStyle(LovePalette.pink.gradient)}
-            Text("Blättert durch eure Tage und findet das Lächeln dazwischen. Ein Fotowunsch öffnet beim Gegenüber die sichtbare Kamera, wenn die App geöffnet und die Funktion erlaubt ist.").font(.subheadline).foregroundStyle(.secondary)
-            Button(sendingRequest ? "Wird gewünscht …":"Ein Foto wünschen",systemImage:"camera.badge.ellipsis"){creating=true}.disabled(sendingRequest || app.sendingPhotoRequest || app.outgoingPhotoRequest != nil || app.recallingPhotoRequest).buttonStyle(.glassProminent).controlSize(.large)
-            if let line=InstantClock.shared.line {Label(line,systemImage:"stopwatch").font(.caption).foregroundStyle(.secondary)}
-            if sent,app.outgoingPhotoRequest != nil {Label("Fotowunsch gesendet",systemImage:"checkmark.circle.fill").foregroundStyle(.green).accessibilityIdentifier("photo-request-sent")}
-        }.loveCard()
+    private var introduction: some View {
+        VStack(spacing: 0) {
+            Button { creating = true } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "camera.fill").font(.title2.weight(.semibold)).foregroundStyle(.white).frame(width: 56, height: 56).background(LovePalette.pink.gradient, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) { Text("Wünsch dir ein Foto").font(.title3.weight(.bold)); Text("Text anpassen, antippen, fertig.").font(.subheadline).foregroundStyle(.secondary) }
+                    Spacer(minLength: 0); Image(systemName: "chevron.right").font(.subheadline.weight(.bold)).foregroundStyle(.tertiary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.lovePress).accessibilityIdentifier("photo-request-create")
+            if let request = app.outgoingPhotoRequest { Divider().padding(.vertical, 15); waiting(request) }
+            if let line = InstantClock.shared.line { Label(line, systemImage: "stopwatch").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12) }
+        }.loveCard().animation(.smooth(duration: 0.3), value: app.outgoingPhotoRequest?.id)
     }
-    private func outgoingCard(_ request:SharedRecord)->some View {
-        VStack(alignment:.leading,spacing:16){
-            HStack(spacing:12){LoveIcon(symbol:"paperplane.fill",tint:LovePalette.violet);VStack(alignment:.leading,spacing:4){Text("Dein Fotowunsch wartet").font(.headline);Text("Bei "+(app.partner?.displayName ?? "deinem Lieblingsmenschen")).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"clock").foregroundStyle(LovePalette.violet)}
-            Text(request.payload.title ?? "Bitte lächeln").font(.system(.title3,design: .rounded).weight(.semibold))
-            if let date=request.createdAt.rjDate{Text("Gesendet "+date.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)}
-            Text("Ein Wunsch nach dem anderen. Sobald das Foto da ist, du zurückrufst oder der Wunsch nach 12 Stunden abläuft, kannst du einen neuen senden.").font(.subheadline).foregroundStyle(.secondary)
-            if let expiry=request.createdAt.rjDate?.addingTimeInterval(12*3600) {Label("Läuft "+expiry.formatted(.relative(presentation:.named))+" ab",systemImage:"hourglass").font(.caption).foregroundStyle(.secondary)}
-            HStack(spacing:10){
-                Button(app.nudgingPhotoRequest ? "Erinnert …":"Sanft erinnern",systemImage:"bell.badge"){Task{if await app.nudgePhotoRequest(request){nudged=true}}}.buttonStyle(.glassProminent).tint(LovePalette.violet).disabled(app.nudgingPhotoRequest || nudged)
-                Button(app.recallingPhotoRequest ? "Wird zurückgerufen …":"Zurückrufen",systemImage:"arrow.uturn.backward"){recalling=request}.buttonStyle(.glass).disabled(app.recallingPhotoRequest).accessibilityIdentifier("photo-request-recall")
+    private func waiting(_ request: SharedRecord) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "hourglass").font(.headline).foregroundStyle(LovePalette.violet).frame(width: 38, height: 38).background(LovePalette.violet.opacity(0.13), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(request.payload.title ?? "Bitte lächeln").font(.subheadline.weight(.semibold)).lineLimit(3)
+                Text(app.sendingPhotoRequest ? "Wird gesendet …" : "Wartet" + (request.createdAt.rjDate.map { ", verfällt " + $0.addingTimeInterval(12 * 3600).formatted(.relative(presentation: .named)) } ?? "")).font(.caption).foregroundStyle(.secondary)
             }
-            if nudged {Label("Erinnerung gesendet. Dein Lieblingsmensch bekommt eine Mitteilung.",systemImage:"checkmark.circle.fill").font(.caption).foregroundStyle(.green)}
-        }.loveCard().accessibilityIdentifier("outgoing-photo-request")
+            Spacer(minLength: 4)
+            Button(nudged ? "Erinnert" : "Erinnern") { Task { if await app.nudgePhotoRequest(request) { nudged = true } } }.font(.subheadline.weight(.semibold)).buttonStyle(.glass).disabled(app.sendingPhotoRequest || app.nudgingPhotoRequest || nudged).accessibilityIdentifier("photo-request-nudge")
+        }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18)).contextMenu { Button("Für beide löschen", systemImage: "trash", role: .destructive) { Task { _ = await app.recallPhotoRequest(request) } } }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("outgoing-photo-request")
     }
     private func photoCard(_ photo:SharedRecord)->some View {
         VStack(alignment:.leading,spacing:14) {

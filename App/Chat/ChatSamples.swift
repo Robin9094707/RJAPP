@@ -10,7 +10,7 @@ import UIKit
         func clip(_ mine: Bool) -> FartClip { FartClip(id: mine ? "fm" : "fp", ownerID: mine ? "me" : "partner", title: mine ? "Der leise Donner" : "Sonntagskonzert", caption: mine ? "" : "Direkt nach dem Frühstück", category: "Naturtalent", duration: 3.4, waveform: (0..<44).map { abs(sin(Double($0) * 0.4)) * (0.35 + 0.65 * abs(cos(Double($0) * 0.13))) }, sizeBytes: 1000, createdAt: ChatClock.text(.now), ratings: mine ? [FartRating(userID: "partner", overall: 4, power: 4, style: 5, comment: "Stark!", updatedAt: "")] : [], reactions: mine ? [FartReaction(userID: "partner", emoji: "😂")] : [], commentCount: mine ? 2 : 0) }
         return [event("heart", false, 1490, count: 3), event("moment", false, 1480) { $0.caption = "Unser Lieblingsplatz" }, event("fart", false, 170) { $0.clip = clip(false) }, event("question", false, 150) { $0.title = "Was war heute dein schönster Moment?"; $0.answered = false }, event("fart", true, 90) { $0.clip = clip(true) },
                 event("call", true, 9) { $0.reason = "ended"; $0.seconds = 754 }, event("call", false, 7) { $0.reason = "missed"; $0.seconds = 0 },
-                event("calendar", true, 58) { $0.title = "Konzert in der Stadt"; $0.startAt = ChatClock.text(.now.addingTimeInterval(86400 * 3)) }, event("poop", false, 45), event("lovenote", false, 36) { $0.noteKind = "signal"; $0.emoji = "💋" }]
+                event("calendar", true, 58) { $0.title = "Konzert in der Stadt"; $0.startAt = ChatClock.text(.now.addingTimeInterval(86400 * 3)) }, event("poop", false, 45), event("photo_request", true, 5) { $0.title = "Zeig mir deine Aussicht 🌤️" }, event("lovenote", false, 36) { $0.noteKind = "signal"; $0.emoji = "💋" }]
             + (arguments.contains("--bereal") ? [event("instant", false, 2.5) { $0.picture = true; $0.pictures = [.init(id: "b1", assetID: "p1", caption: "Bitte lächeln, nur für mich 💗", capturedAt: ChatClock.text(.now.addingTimeInterval(-150)))] }, event("instant", true, 1, count: 2) { $0.picture = true; $0.pictures = [.init(id: "b2", assetID: "g3", caption: "Unser Jetzt", capturedAt: ChatClock.text(.now.addingTimeInterval(-60)), seenAt: ChatClock.text(.now)), .init(id: "b3", assetID: "g1")] }] : [])
     }
     static func make() -> (messages: [ChatMessage], theme: ChatTheme, pinned: [String]) {
@@ -62,6 +62,9 @@ import UIKit
         var red = text("Mehr verrate ich nicht 🤫"); red.color = "#ff5a5f,#d7263d"; add("c16", false, 10, red)
         add("c17", true, 4, text("Jetzt bin ich aber neugierig!"), [ChatReaction(userID: "partner", emoji: "😂", big: true)])
         var green = text("Kuss 💋"); green.color = "#4cd17b,#16994b"; add("c18", true, 3, green)
+        if arguments.contains("--chat-links") {
+            for (index, address) in ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://www.tiktok.com/@scout2015/video/6718335390845095173", "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8", "https://vimeo.com/76979871"].enumerated() { add("k\(index)", index % 2 == 0, 2.5 - Double(index) * 0.5, text(address)) }
+        }
         if arguments.contains("--chat-long") {
             let words = ["Ja", "Das klingt richtig gut, lass uns das am Wochenende machen, wenn wir beide Zeit haben.", "Bin gleich da 💗", "Weißt du noch, wie wir damals im Regen standen und keinen Schirm hatten? Daran musste ich heute denken, als ich an der Haltestelle war. Es war so schön mit dir, und irgendwie war das Wetter ganz egal.", "Haha", "Kannst du noch Milch mitbringen?", "Klar, mache ich!"]
             for index in 0..<400 { add("l\(index)", index % 5 < 2, 9000 - Double(index) * 18, text(words[index % 7])) }

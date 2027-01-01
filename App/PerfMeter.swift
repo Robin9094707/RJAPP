@@ -11,7 +11,7 @@ import UIKit
     private var woke = 0.0
     private var link: CADisplayLink?
     private weak var list: UIScrollView?
-    private var began = 0.0
+    private var began = 0.0, lastStep: Double?, late = 0, steps = 0
     /// Moves the list like a finger. Otherwise the chat thinks nobody touches it and holds on to its end.
     static var touching = false
 
@@ -48,6 +48,12 @@ import UIKit
     }
     @objc private func step() {
         guard let list else { return }
+        if let chat = list as? ChatListView {
+            // A strong flick: three seconds up, three seconds down, however much is loaded meanwhile.
+            let now = CACurrentMediaTime(), away = now - began, step = min(0.05, now - (lastStep ?? now)) * 4000; lastStep = now
+            if step > 0.03 * 4000 { late += 1 }; steps += 1
+            chat.contentOffset.y += away < 3 ? -step : min(step, chat.gap); return
+        }
         let top = -list.adjustedContentInset.top, bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
         let wave = (1 - cos((CACurrentMediaTime() - began) / 3 * 2 * .pi)) / 2
         list.contentOffset.y = top + (bottom - top) * wave
@@ -55,7 +61,7 @@ import UIKit
     private func report() {
         let text = spans.sorted { $0.key < $1.key }.map { name, all in
             "\(name): laengste \(all.sorted(by: >).prefix(5).map { String(format: "%.0f", $0) }.joined(separator: "/")) ms, ueber 8 ms: \(all.filter { $0 > 8 }.count), ueber 16 ms: \(all.filter { $0 > 16 }.count), Summe \(Int(all.reduce(0, +))) ms"
-        }.joined(separator: "\n")
+        }.joined(separator: "\n") + (steps > 0 ? "\nBilder \(steps), spaet \(late)" : "")
         try? text.write(to: URL.documentsDirectory.appending(path: "perf.txt"), atomically: true, encoding: .utf8)
     }
 }

@@ -7,7 +7,10 @@ import WatchKit
 @MainActor final class EffectSpot {
     static let shared = EffectSpot()
     private(set) var id: String?
-    var rect: CGRect?
+    private var told: CGRect?
+    /// On the iPhone the list knows where a row is, also while it moves.
+    var find: ((String) -> CGRect?)?
+    var rect: CGRect? { get { id.flatMap { find?($0) } ?? told } set { told = newValue } }
     /// The row moves by itself from now on and tells where it is.
     func begin(_ id: String, light: EffectLight, seconds: Double) {
         self.id = id; rect = nil

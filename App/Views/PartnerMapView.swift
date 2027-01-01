@@ -34,6 +34,12 @@ struct PartnerMapView: View {
     @State private var arrived = false
     @State private var satellite = false
     @State private var track: [CLLocationCoordinate2D] = []
+    #if DEBUG
+    @State private var pace: [PacePoint] = SurroundingsService.preview ? (0..<50).map { PacePoint(at: .now.addingTimeInterval(Double($0) * 5 - 250), speed: 13 + 7 * sin(Double($0) / 7)) } : []
+    #else
+    @State private var pace: [PacePoint] = []
+    #endif
+    @State private var stoppedByHand = false
     @State private var placeName: String?
     @State private var walkMinutes: Double?
     @State private var asking = false
@@ -42,9 +48,9 @@ struct PartnerMapView: View {
     var body: some View {
         GeometryReader { area in
             ZStack(alignment: .bottom) {
-                map(bottom: level.height(area.size.height)).ignoresSafeArea()
+                map(bottom: level.height(area.size.height, stripRoom)).ignoresSafeArea()
                     .overlay { if grown == .map, !satellite, let spot = partnerCoordinate { StillMapVeil(latitude: spot.latitude, longitude: spot.longitude) } }
-                MapPanel(level: $level, room: area.size.height) { panelHead } content: { panelBody }
+                MapPanel(level: $level, room: area.size.height, extra: stripRoom) { VStack(spacing: 12) { panelHead; strip } } content: { panelBody }
                     .offset(y: arrived ? 0 : area.size.height * 0.6)
             }
             .overlay(alignment: .topTrailing) { mapButtons.padding(.trailing, 14).padding(.top, 10).opacity(level == .high ? 0 : 1) }
@@ -60,6 +66,8 @@ struct PartnerMapView: View {
         .sheet(isPresented: $sendingTrip) { CompanionSheet() }
         .modifier(CareProblem())
         .task { await arrive() }
+        // Somebody is on the way: then the map is live from the first moment.
+        .task(id: ride?.tripID) { if ride != nil, !live, !stoppedByHand { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled, ride != nil, !live { startLive() } } }
         .task { await care.refresh() }
         .task(id: ride?.tripID) { await followTrack() }
         .onAppear { resolveAddress() }
@@ -163,6 +171,7 @@ struct PartnerMapView: View {
         while !Task.isCancelled, ride != nil {
             if let journey = try? await appState.api.journey(user: person, from: .now.addingTimeInterval(-43_200), to: .now.addingTimeInterval(60)), let trip = journey.trips.last(where: \.open) {
                 var line = trip.line; if let here = partnerCoordinate { line.append(here) }
+                pace = trip.track.suffix(80).compactMap { point in point.at.rjDate.flatMap { date in point.speed.map { PacePoint(at: date, speed: $0) } } }
                 withAnimation(.smooth(duration: 0.6)) { track = line }
             }
             try? await Task.sleep(for: .seconds(8))
@@ -191,6 +200,13 @@ struct PartnerMapView: View {
             refreshButton
         }
     }
+    private var stripRoom: CGFloat { partnerCoordinate == nil ? 0 : live ? 104 : 56 }
+    /// Live, right under the name and always in reach.
+    @ViewBuilder private var strip: some View {
+        if partnerCoordinate != nil {
+            LiveStrip(name: partnerName, presence: presence, live: live, arrived: liveArrived, since: liveSince, seed: pace, problem: liveError) { if live { stoppedByHand = true; stopLive() } else { stoppedByHand = false; startLive() } }
+        }
+    }
     /// Always in reach, also when the card is small.
     private var refreshButton: some View {
         Button { locate() } label: {
@@ -211,7 +227,6 @@ struct PartnerMapView: View {
             }
             if let ride { LoveGroup("Gerade unterwegs") { ChatRideLine(ride: ride); Text("Die Strecke erscheint live auf der Karte. So genau wird nur während einer Fahrt gemessen.").font(.footnote).foregroundStyle(.secondary) } }
             if care.enabled { alerts; company }
-            liveButton
             PartnerNotice(only:["location","background-location","precise","refresh","closed"])
             LoveGroup("Standort") {
                 line("Ort aktualisieren", locateNote ?? (watchAsked ? "Fragt die Apple Watch nach der genauen Position" : "Fragt das iPhone nach der genauen Position"), "arrow.clockwise", LovePalette.violet, busy: refreshing) { locate() }.disabled(refreshing)
@@ -248,25 +263,6 @@ struct PartnerMapView: View {
             if let trip = care.theirsOnTheWay { CompanionCard(trip: trip) }
             if let trip = care.mineOnTheWay { if care.theirsOnTheWay != nil { Divider() }; CompanionCard(trip: trip) }
             else { line("Auf dem Weg sein", "\(partnerName) sieht, wann du ankommst", "figure.walk.motion", LovePalette.pink) { sendingTrip = true }.accessibilityIdentifier("companion-new") }
-        }
-    }
-    private var liveButton: some View {
-        VStack(spacing: 9) {
-            Button {if live {stopLive()} else {startLive()}} label: {
-                Label(live ? "Live beenden":"Live verfolgen",systemImage:live ? "stop.fill":"dot.radiowaves.left.and.right")
-                    .font(.system(.headline,design:.rounded)).frame(maxWidth:.infinity).contentTransition(.symbolEffect(.replace))
-            }.buttonStyle(.glassProminent).tint(live ? LovePalette.violet:LovePalette.pink).controlSize(.large).accessibilityIdentifier("map-live")
-            if live {
-                HStack(spacing:7) {
-                    LovePulseDot(color:liveArrived ? .green:.orange)
-                    Text(liveArrived ? "Live":"Verbinde …").font(.caption.weight(.heavy)).foregroundStyle(liveArrived ? .green:.orange).accessibilityIdentifier("map-live-state")
-                    if liveArrived {Text(liveSince,style:.timer).font(.caption.monospacedDigit())}
-                    if let speed=appState.partner?.presence?.speed,speed>0.7 {Text("· \(Int((speed*3.6).rounded())) km/h").font(.caption.monospacedDigit())}
-                    Spacer(minLength:0)
-                    Text("Endet beim Verlassen der Karte").font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                }
-            }
-            if let liveError {Text(liveError).font(.footnote).foregroundStyle(.orange)}
         }
     }
     private func tile(_ title: String, _ detail: String, _ symbol: String, _ tint: Color, act: @escaping () -> Void) -> some View {
@@ -450,19 +446,21 @@ struct PartnerMapView: View {
 }
 
 enum PanelLevel: CaseIterable { case low, middle, high
-    func height(_ room: CGFloat) -> CGFloat { switch self { case .low: 138; case .middle: max(300, room * 0.47); case .high: room - 8 } }
+    func height(_ room: CGFloat, _ extra: CGFloat = 0) -> CGFloat { switch self { case .low: 138 + extra; case .middle: max(300 + extra, room * 0.47); case .high: room - 8 } }
 }
 /// The card over the map. It follows the finger and rests at three heights; only fully open does its content scroll.
 struct MapPanel<Head: View, Content: View>: View {
     @Binding var level: PanelLevel
     let room: CGFloat
+    /// What the head needs beyond the name.
+    var extra: CGFloat = 0
     @ViewBuilder let head: () -> Head
     @ViewBuilder let content: () -> Content
     @State private var pull: CGFloat = 0
     @State private var atTop = true
     @Environment(\.accessibilityReduceMotion) private var calm
     var body: some View {
-        let height = max(120, min(room - 8, level.height(room) - pull))
+        let height = max(120, min(room - 8, level.height(room, extra) - pull))
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 Capsule().fill(.tertiary).frame(width: 38, height: 5).padding(.top, 7)
@@ -480,8 +478,8 @@ struct MapPanel<Head: View, Content: View>: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { value in if level != .high || value.translation.height > 0 { pull = value.translation.height } }
             .onEnded { value in
-                let goal = level.height(room) - value.predictedEndTranslation.height
-                let next = PanelLevel.allCases.min { abs($0.height(room) - goal) < abs($1.height(room) - goal) } ?? .middle
+                let goal = level.height(room, extra) - value.predictedEndTranslation.height
+                let next = PanelLevel.allCases.min { abs($0.height(room, extra) - goal) < abs($1.height(room, extra) - goal) } ?? .middle
                 if next != level { Haptics.selection() }
                 withAnimation(calm ? nil : .spring(duration: 0.42, bounce: 0.14)) { level = level == .high && value.translation.height <= 0 ? .high : next; pull = 0 }
             }

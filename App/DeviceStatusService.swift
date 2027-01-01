@@ -29,6 +29,9 @@ final class DeviceStatusService: ObservableObject {
     private let pathMonitor = NWPathMonitor()
     private let motionManager = CMMotionActivityManager()
     private var started = false
+    private var receptionTask: Task<Void, Never>?
+    private var receptionSent = Date.distantPast
+    private var receptionSaid: Reception?
 
     private init() {}
 
@@ -74,13 +77,26 @@ final class DeviceStatusService: ObservableObject {
                 self.networkType = type; self.networkDetail = detail
                 if type == "wifi" { self.refreshWiFiName() } else { self.wifiName = nil }
                 let better = self.reception != reception
-                if better { self.reception = reception }
-                // In the background the reception alone is not worth waking the network.
-                if changed || better && UIApplication.shared.applicationState == .active { self.onMeaningfulChange?() }
+                if better { self.reception = reception; if UIApplication.shared.applicationState == .active { self.receptionSaid = reception } }
+                if changed || better && UIApplication.shared.applicationState == .active { self.receptionTask?.cancel(); self.receptionTask = nil; self.receptionSent = .now; self.onMeaningfulChange?() }
+                else if better { self.tellReception() }
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "de.rj.love.network"))
         if motionAuthorization == .authorized { startMotionUpdates() }
+    }
+
+    /// In the background the bars go up and down all the time. What lasts a moment is told, at most once a minute.
+    private func tellReception() {
+        guard receptionTask == nil else { return }
+        let before = receptionSaid, wait = max(6, 60 - Date.now.timeIntervalSince(receptionSent))
+        receptionTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard let self, !Task.isCancelled else { return }
+            receptionTask = nil
+            guard reception != before || before == nil else { return }
+            receptionSent = .now; receptionSaid = reception; onMeaningfulChange?()
+        }
     }
 
     /// Mobile generation of the SIM that carries data.

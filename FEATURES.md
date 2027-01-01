@@ -1,4 +1,14 @@
-# RJ Love – aktuelle Funktionen (App 13.17.0)
+# RJ Love – aktuelle Funktionen (App 13.18.0)
+
+## Stand 13.18.0
+
+- **Fahrten** machen beim Schließen der App Pause und gehen als dieselbe weiter. Auto, Bus, Bahn und Zug unterscheidet der Server mit Fahrplan, Gleisen und Haltestellen.
+- **Live auf der Karte:** Tempo, Fortbewegung und Verlauf der letzten fünf Minuten direkt oben.
+- **Zeitleiste zum Ziehen** mit Orten, Fahrten, Stau und Akku, die Karte wandert mit.
+- **Unser Akku** (Seite „Vergleich“): Laufzeit, Verbrauch, Laden, Verlauf, freiwillig die maximale Kapazität.
+- **Unser Chat in Zahlen:** letzte sieben Tage von selbst, ganzer Verlauf auf Wunsch, abbrechbar. Gezählt wird nur auf dem eigenen Server.
+- **Seit dem ersten Tag:** Monatssummen seit Beginn der Nutzung.
+- **Herkunft von Nickerchen und Schlaf:** wer oder was sie gestartet und beendet hat, auch auf der Uhr.
 
 ## Stand 13.17.0
 

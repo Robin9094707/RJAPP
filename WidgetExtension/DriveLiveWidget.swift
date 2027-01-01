@@ -27,8 +27,8 @@ private struct DriveLiveCard: View {
     let since: Date
     let stale: Bool
     static func link(_ trip: String) -> URL? { URL(string: "rjlove://timeline?trip=" + trip) }
-    static func tint(_ ride: PresencePayload.Ride) -> Color { ride.arrived != nil ? .pink : ride.standing == true ? .orange : ride.vehicle == "bus" ? .teal : ride.vehicle == "tram" ? .mint : ride.vehicle == "train" ? .indigo : .cyan }
-    private var second: String { stale ? "Wartet auf den nächsten Stand" : ride.arrived != nil ? "Dein Lieblingsmensch weiß Bescheid" : ride.way ?? (ride.standing == true ? "Steht gerade" : "In Gedanken fahrt ihr zu zweit") }
+    static func tint(_ ride: PresencePayload.Ride) -> Color { ride.arrived != nil ? .pink : ride.paused == true ? .gray : ride.standing == true ? .orange : ride.vehicle == "bus" ? .teal : ride.vehicle == "tram" ? .mint : ride.vehicle == "train" ? .indigo : .cyan }
+    private var second: String { ride.paused == true ? "Tippe hier, dann geht sie weiter" : stale ? "Wartet auf den nächsten Stand" : ride.arrived != nil ? "Dein Lieblingsmensch weiß Bescheid" : ride.way ?? (ride.standing == true ? "Steht gerade" : "In Gedanken fahrt ihr zu zweit") }
     var body: some View {
         let tint = Self.tint(ride)
         VStack(alignment: .leading, spacing: 12) {

@@ -114,3 +114,8 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Was sich in Blasen bewegt (`formats`), läuft erst, wenn `watchCards` in `ChatList` die Zeile als sichtbar meldet. Neue bewegte Inhalte dort eintragen.
 - Linkkarten: `ChatLinkStack` macht Karte und Text gleich breit, Bilder laufen immer durch `whole`, nie beschneiden.
 - Eine Fahrt braucht Beweise: `DriveProof` (App, Test `DriveProofSmoke`) verlangt gemessenes Tempo passend zum Weg, der Bewegungssensor allein ist nur ein Verdacht (`suspectDrive`, `ShakeSense`). Im Server zählen `gps`, `reach` und `back` in `votes`; aus zwei Orten errechnetes Tempo ist nie ein Beweis. Von Hand: `/v1/journey/finish`.
+- Geschlossen während der Fahrt: `interrupt` (Server) setzt `paused_at`, nach 20 Minuten endet die Fahrt. `RideSense.catchUp` liest den Bewegungsverlauf nach (`RideStory`, Test in `DriveProofSmoke`) und meldet `ride.resumed`; `_resume` führt dieselbe Fahrt fort. `left` wird nie fortgesetzt.
+- `WayMap` (Server) fragt OpenStreetMap nur nach festen Kästchen, höchstens 80 am Tag, und nur im laufenden Server (`live`). Gleise sind ein Beweis, Straßenbahn und Bus nur ein Hinweis.
+- Akku: `BatteryService` schreibt über `_after_presence` mit, Tageswerte in `battery_days`. Chat-Zahlen: `ChatNumbers.work` rechnet in kleinen Stücken; sieben Tage von selbst, alles nur nach `start`. `write_book` zählt die Monate höchstens einmal am Tag.
+- Wer ein Nickerchen begann oder beendete (`hand`, `wrist`, `watch`, `phone`, `app`, `health`, `time`), steht in `nap_log`. Neue Wege, es zu beenden, geben `by` an.
+- `DayStrip`: Gezeichnet wird der Tag einmal (`StripDrawing`, `Equatable`), beim Ziehen wird nur nachgeschlagen.

@@ -66,7 +66,7 @@ jobs:
           /tmp/rj-quick-capture-smoke
           swiftc -parse-as-library App/Places/FloorGauge.swift Tests/FloorSmoke.swift -o /tmp/rj-floor-smoke
           /tmp/rj-floor-smoke
-          swiftc -parse-as-library App/DriveProof.swift Tests/DriveProofSmoke.swift -o /tmp/rj-drive-smoke
+          swiftc -parse-as-library App/DriveProof.swift App/RideStory.swift Tests/DriveProofSmoke.swift -o /tmp/rj-drive-smoke
           /tmp/rj-drive-smoke
           swiftc -parse-as-library App/Guard/GuardDepth.swift Tests/GuardDepthSmoke.swift -o /tmp/rj-guard-depth-smoke
           /tmp/rj-guard-depth-smoke
@@ -131,26 +131,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s RJ-Love-13.17.1-Komplettpaket.zip
-          unzip -t RJ-Love-13.17.1-Komplettpaket.zip
+          test -s RJ-Love-13.18.0-Komplettpaket.zip
+          unzip -t RJ-Love-13.18.0-Komplettpaket.zip
           python3 - <<'PY'
           import json, zipfile
-          archive = zipfile.ZipFile('RJ-Love-13.17.1-Komplettpaket.zip')
+          archive = zipfile.ZipFile('RJ-Love-13.18.0-Komplettpaket.zip')
           names = set(archive.namelist())
-          prefix = 'RJ-Love-13.17.1/'
+          prefix = 'RJ-Love-13.18.0/'
           required = {prefix + 'RJ-Love-unsigned.ipa', prefix + 'Backend/rj_love_server.py', prefix + 'manifest.json'}
           assert required <= names, 'Missing complete-package contents: ' + str(required - names)
           manifest = json.loads(archive.read(prefix + 'manifest.json'))
-          assert manifest['version'] == '13.17.1' and manifest['build'] == 1471
+          assert manifest['version'] == '13.18.0' and manifest['build'] == 1480
           PY
 
       - name: Upload complete package
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: RJ-Love-13.17.1-Komplettpaket
+          name: RJ-Love-13.18.0-Komplettpaket
           path: |
-            RJ-Love-13.17.1-Komplettpaket.zip
+            RJ-Love-13.18.0-Komplettpaket.zip
             Backend/rj_love_server.py
           if-no-files-found: error
           retention-days: 30

@@ -180,6 +180,22 @@ struct NapQuestion: View {
     }
 }
 
+/// Who or what began this nap, and when the sleep itself was noticed.
+struct NapTraceLines: View {
+    let nap: PresencePayload.Nap
+    var body: some View {
+        if let by = nap.startedBy {
+            VStack(alignment: .leading, spacing: 5) {
+                line(SleepBy.symbol(by), SleepBy.began(by), nap.start)
+                if nap.asleepBy != nil, by == "hand" || by == "wrist", let at = nap.asleepAt?.rjDate { line(SleepBy.symbol(nap.asleepBy), SleepBy.asleep(nap.asleepBy), at) }
+            }.accessibilityIdentifier("nap-trace")
+        }
+    }
+    private func line(_ symbol: String, _ words: String, _ at: Date) -> some View {
+        HStack(spacing: 7) { Image(systemName: symbol).frame(width: 18); Text(words).lineLimit(1).minimumScaleFactor(0.8); Spacer(minLength: 4); Text(CalmText.clock(at)).monospacedDigit() }.font(.footnote.weight(.medium)).foregroundStyle(.secondary).accessibilityElement(children: .combine)
+    }
+}
+
 /// Start a nap, lengthen it, wake up.
 struct NapPanel: View {
     @Environment(AppState.self) private var app
@@ -216,6 +232,7 @@ struct NapPanel: View {
                         Text("Seit \(CalmText.clock(nap.start))" + (nap.byWatch ? "" : " · \(CalmText.left(nap.end))")).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
+                NapTraceLines(nap: nap)
                 if !nap.byWatch {
                     Capsule().fill(.quaternary).frame(height: 8).overlay(alignment: .leading) { GeometryReader { space in Capsule().fill(NapLook.night).frame(width: max(8, space.size.width * gone)) } }.accessibilityHidden(true)
                 }

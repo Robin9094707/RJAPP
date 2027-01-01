@@ -67,10 +67,22 @@ import SwiftUI
 
     /// What stands at a spot: a shop, a café or simply the street. Netto instead of a house number.
     static func placeName(_ spot: CLLocationCoordinate2D, accuracy: Double = 50) async -> String? {
+        let here = CLLocation(latitude: spot.latitude, longitude: spot.longitude)
+        // Large places first, the way people speak: a station, an airport, a university. Their middle can be far from the platform.
+        if accuracy <= 150 {
+            let wide = MKLocalPointsOfInterestRequest(center: spot, radius: 260)
+            wide.pointOfInterestFilter = MKPointOfInterestFilter(including: [.publicTransport, .airport, .university, .stadium, .hospital, .amusementPark, .zoo])
+            let found = ((try? await MKLocalSearch(request: wide).start())?.mapItems ?? []).filter { $0.name?.isEmpty == false }
+            func reach(_ item: MKMapItem) -> Double {
+                if item.pointOfInterestCategory != .publicTransport { return 130 }
+                let name = item.name?.lowercased() ?? ""
+                return name.contains("hauptbahnhof") || name.hasSuffix(" hbf") ? 220 : name.contains("bahnhof") ? 130 : 0
+            }
+            if let big = found.filter({ $0.location.distance(from: here) <= reach($0) }).min(by: { $0.location.distance(from: here) < $1.location.distance(from: here) }) { return big.name?.replacingOccurrences(of: " Hbf", with: " Hauptbahnhof") }
+        }
         if accuracy <= 80 {
             let ask = MKLocalPointsOfInterestRequest(center: spot, radius: max(45, accuracy))
             if let items = try? await MKLocalSearch(request: ask).start().mapItems {
-                let here = CLLocation(latitude: spot.latitude, longitude: spot.longitude)
                 if let near = items.filter({ $0.name?.isEmpty == false }).min(by: { $0.location.distance(from: here) < $1.location.distance(from: here) }) { return near.name }
             }
         }

@@ -131,6 +131,16 @@ struct WatchNight: View {
 }
 
 /// The nap on the wrist: lie down, wake up.
+struct WatchTrace: View {
+    let trace: SleepTrace
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Zuletzt: " + trace.title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            Label(SleepText.clock(trace.start) + "  " + SleepBy.began(trace.startedBy), systemImage: SleepBy.symbol(trace.startedBy))
+            if let end = trace.end { Label(SleepText.clock(end) + "  " + SleepBy.ended(trace.endedBy), systemImage: SleepBy.symbol(trace.endedBy)) }
+        }.font(.caption2).padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous)).privacySensitive().accessibilityElement(children: .combine)
+    }
+}
 struct WatchNap: View {
     @Environment(WatchModel.self) private var model
     @State private var working = false
@@ -138,6 +148,7 @@ struct WatchNap: View {
         Section {
             if let nap = model.mine?.napping {
                 Label(nap.line.prefix(1).uppercased() + nap.line.dropFirst(), systemImage: nap.kind == "rest" ? "cup.and.saucer.fill" : "moon.zzz.fill").font(.headline)
+                if let by = nap.startedBy { Label(SleepBy.began(by) + ", " + SleepText.clock(nap.start), systemImage: SleepBy.symbol(by)).font(.caption2).foregroundStyle(.secondary) }
                 Button("Aufgewacht", systemImage: "sun.max.fill") { act { await model.nap("end") } }.foregroundStyle(.orange).accessibilityIdentifier("nap-awake")
             } else {
                 ForEach([30, 60, 120, 240], id: \.self) { minutes in Button(minutes < 60 ? "30 Min. Nickerchen" : "\(minutes / 60) Std. Nickerchen", systemImage: "moon.zzz.fill") { act { await model.nap("start", minutes: minutes) } } }

@@ -228,7 +228,11 @@ enum SleepSamples {
     }
     static func history(_ days: Int, who: SleepCenter.Who) -> SleepHistory {
         let naps = [2, 5, 11, 17].map { back in let start = Calendar.current.date(byAdding: .day, value: -back, to: Calendar.current.startOfDay(for: .now))!.addingTimeInterval(14.4 * 3600); return SleepHistory.Nap(startAt: SleepDates.string(start), endAt: SleepDates.string(start.addingTimeInterval(Double(25 + back * 3) * 60)), minutes: 25 + back * 3, source: "health") }
-        return .init(nights: (0..<min(days, 500)).filter { $0 % 23 != 6 }.map { night($0, who: who) }, naps: naps, first: nil)
+        return .init(nights: (0..<min(days, 500)).filter { $0 % 23 != 6 }.map { night($0, who: who) }, naps: naps, first: nil, log: traces)
+    }
+    static var traces: [SleepTrace] {
+        func at(_ hours: Double) -> String { SleepDates.string(.now.addingTimeInterval(-hours * 3600)) }
+        return [.init(kind: "nap", startAt: at(5), endAt: at(3.8), startedBy: "hand", asleepAt: at(4.7), asleepBy: "watch", endedBy: "watch"), .init(kind: "sleep", startAt: at(21), endAt: at(13.4), startedBy: "watch", asleepAt: at(21), asleepBy: "watch", endedBy: "app"), .init(kind: "rest", startAt: at(29), endAt: at(28.5), startedBy: "wrist", endedBy: "time"), .init(kind: "sleep", startAt: at(46), endAt: at(38), startedBy: "phone", asleepAt: at(46), asleepBy: "phone", endedBy: "phone")]
     }
     static var state: SleepState { .init(mine: .init(shared: true, night: night(0, who: .mine), wokeAt: nil), theirs: .init(shared: true, night: night(0), wokeAt: nil)) }
 }

@@ -11,6 +11,7 @@ struct SleepPage: View {
     @State private var measure = Measure.score
     @State private var touched: Date?
     @State private var shown = 10
+    @State private var allTraces = false
     enum Measure: String, CaseIterable { case score = "Index", length = "Dauer" }
     private var person: SleepState.Person { center.person(who) }
     private var night: SleepBrief? { let base = chosen ?? person.night ?? history?.nights.first; return base.map { center.opened[$0.id] ?? $0 } }
@@ -23,6 +24,7 @@ struct SleepPage: View {
                     if !person.shared, who == .theirs { empty("\(center.name) teilt gerade keinen Schlaf.", "eye.slash.fill") }
                     else {
                         if let night { NightCard(night: night).id("night"); if night.durationPoints != nil { points(night) }; wakes(night) } else { empty(who == .mine ? "Nach deiner nächsten Nacht steht hier, wie du geschlafen hast." : "Nach der nächsten Nacht steht hier, wie \(center.name) geschlafen hat.", "moon.stars.fill") }
+                        traces
                         past(jump)
                         naps
                     }
@@ -53,6 +55,31 @@ struct SleepPage: View {
                 .overlay { RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous).strokeBorder(LovePalette.violet.opacity(on ? 0.75 : 0), lineWidth: 2) }
                 .contentShape(Rectangle())
         }.buttonStyle(.lovePress).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("sleep-" + side.rawValue)
+    }
+
+    // Who began it, who ended it
+
+    @ViewBuilder private var traces: some View {
+        let list = history?.log ?? [], running = center.nap(who)
+        if running?.startedBy != nil || !list.isEmpty || person.lastNap != nil {
+            LoveGroup("Wer hat’s gemerkt?") {
+                if let running, running.startedBy != nil { VStack(alignment: .leading, spacing: 8) { Label("Läuft gerade", systemImage: "moon.zzz.fill").font(.subheadline.weight(.semibold)).foregroundStyle(LovePalette.violet); NapTraceLines(nap: running) } }
+                let past = list.isEmpty ? [person.lastNap].compactMap { $0 } : Array(list.prefix(allTraces ? 30 : 3))
+                ForEach(past) { trace in if running?.startedBy != nil || trace.id != past.first?.id { LoveRowDivider() }; row(trace) }
+                if list.count > 3 { Button(allTraces ? "Weniger zeigen" : "Mehr zeigen") { withAnimation(.smooth(duration: 0.3)) { allTraces.toggle() } }.font(.subheadline.weight(.semibold)).foregroundStyle(LovePalette.violet).frame(maxWidth: .infinity, minHeight: 40) }
+            }.accessibilityIdentifier("sleep-traces")
+        }
+    }
+    private func row(_ trace: SleepTrace) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack { Text(trace.title).font(.subheadline.weight(.semibold)); Spacer(); Text(trace.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))).font(.footnote).foregroundStyle(.secondary) }
+            step(trace.startedBy, SleepBy.began(trace.startedBy), trace.start)
+            if let at = trace.fellAsleep, trace.startedBy == "hand" || trace.startedBy == "wrist" { step(trace.asleepBy, SleepBy.asleep(trace.asleepBy), at) }
+            if let end = trace.end { step(trace.endedBy, SleepBy.ended(trace.endedBy), end) }
+        }.padding(.vertical, 2)
+    }
+    private func step(_ by: String?, _ words: String, _ at: Date) -> some View {
+        HStack(spacing: 8) { Image(systemName: SleepBy.symbol(by)).frame(width: 20).foregroundStyle(LovePalette.violet); Text(words).minimumScaleFactor(0.85).lineLimit(2); Spacer(minLength: 4); Text(SleepText.clock(at)).foregroundStyle(.secondary).monospacedDigit() }.font(.footnote).accessibilityElement(children: .combine)
     }
 
     // Why this index

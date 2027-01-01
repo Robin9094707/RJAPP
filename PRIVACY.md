@@ -1,4 +1,4 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.17.0)
+# RJ Love – Datenschutz und Datenflüsse (App 13.18.0)
 
 **Neu in 13.11.0:** Wer seinen Standort teilt, teilt auch Höhe, Stockwerk und ob er in einem Gebäude ist. Berechnet wird das auf dem iPhone aus Luftdruck, GPS und gezählten Treppen; gesendet und gespeichert wird nur das letzte Ergebnis. Ohne Standortfreigabe wird nichts davon gemessen. Für gemeinsame Orte merkt sich der Server, wer seit wann dort ist, bis die Person geht oder die Freigabe endet.
 
@@ -37,6 +37,14 @@
 **Neu in 13.2.0:** Übertragen werden zusätzlich die iOS-Version und die Temperaturstufe des iPhones. Ein Spitzname liegt auf eurem Server und wird nur demjenigen gezeigt, der ihn vergeben hat.
 
 **Neu in 13.1.0:** Der „Vergleich“ ist freiwillig. Vor jeder iOS-Frage wählt man in der App aus, was der andere sehen darf; ohne Auswahl wird nichts erfasst. Bildschirmzeit: nur Sekunden pro Tag, höchstens 14 Tage, nie Apps oder Webseiten (Apple erlaubt das nur in der EU ab iOS 26.4; die iOS-Freigabe ist technisch weiter gefasst, RJ Love wertet auf dem iPhone nur die Tagessummen aus). Bluetooth: Namen, Art und Signalstärke von Geräten in der Nähe, keine Hardware-Adressen; das können auch Geräte fremder Leute sein. Netzwerk: WLAN-Name und Geräte, die sich selbst per Bonjour melden. Gespeichert wird nur der letzte Stand. Ausschalten löscht ihn sofort auf dem Server. Für die Offline-Anzeige merkt sich der Server je Person den Zeitpunkt des letzten Lebenszeichens, der letzten bestätigten Mitteilung und der letzten Antwort auf eine leise Nachfrage.
+
+**Neu in 13.18.0:**
+
+- **Gleise und Haltestellen:** Ist „Bus und Bahn erkennen“ an, lädt euer Server während einer Fahrt Kartenausschnitte von OpenStreetMap (overpass-api.de). Gefragt wird nur nach festen Kästchen von etwa drei mal drei Kilometern, ohne Namen, Uhrzeit oder Strecke. Der Dienst sieht die Internetadresse eures Servers. Kästchen bleiben 150 Tage gespeichert, damit selten gefragt wird. Den Vergleich macht euer Server selbst.
+- **Akkuverlauf:** Der Server merkt sich die Akkustände, die er ohnehin bekommt, 400 Tage lang, zusätzlich Tageswerte. Beide sehen sie. Die maximale Kapazität steht nur dort, wenn jemand sie einträgt, und lässt sich entfernen.
+- **Chat-Zahlen und „Seit dem ersten Tag“:** Gezählt wird nur auf eurem Server, ohne KI und ohne fremde Dienste. Versteckte Stellen und gelöschte Nachrichten zählen nicht mit.
+- **Herkunft von Nickerchen und Schlaf:** Gespeichert werden Beginn, Ende und wodurch. Wer seinen Schlaf nicht teilt, teilt auch das nicht.
+- **Ortsnamen** für Bahnhöfe und andere große Orte kommen wie bisher von Apple Karten.
 
 **Neu in 13.17.0:** Die Schlaf-Erkennung ist ab Werk an und wird auf jedem iPhone einmal erklärt, mit der Möglichkeit, sie auszuschalten. Gelesen wird erst nach der Freigabe von iOS und watchOS. Auf den eigenen Server kommen Beginn, Ende, Phasen und Schlafindex jeder Nacht sowie Nickerchen, einmalig auch frühere Nächte aus Health bis zu zwei Jahre. Sie bleiben dort dauerhaft gespeichert und sind nur für euch zwei sichtbar. Der Puls wird zum Erkennen nur auf der Uhr ausgewertet. Ohne Uhr sendet das iPhone nachts nur, ob es gesperrt ist, seit wann es still liegt und die Schritte der letzten halben Stunde. Wer das Teilen ausschaltet, dessen Nächte sieht der andere nicht mehr.
 

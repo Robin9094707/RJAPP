@@ -13,4 +13,5 @@ Seit 13.4.0 dabei und freiwillig. Bedienung und Grenzen stehen in [RELEASE-13.4.
 
 ## Anrufe (ab 13.10.0)
 Die Uhr ruft an und nimmt an, auch ohne iPhone. Zuerst klingelt immer das iPhone; meldet es sich fünf Sekunden lang nicht oder ist die Uhr allein unterwegs, klingelt die Uhr selbst: mit einer Mitteilung (`RJ_CALL`, „Annehmen“ und „Ablehnen“) und dem eigenen `WatchCallScreen`, ohne CallKit. Geschützte Fotos und Videos zeigt sie nur als Hinweis.
+- Die Schlafseite und die Seite des Partners zeigen seit 13.18.0, wer oder was ein Nickerchen gestartet und beendet hat (`WatchTrace`, Daten aus `last_nap`).
 - `WatchSleep` (ab 13.17.0) erkennt Schlaf und Aufwachen aus Puls und Schritten, die watchOS ohnehin aufzeichnet, und schickt die Nacht, sobald Apple die Phasen geschrieben hat. Der Puls bleibt dafür auf der Uhr. `WatchNight` zeigt die Nacht bei Partner und Status.

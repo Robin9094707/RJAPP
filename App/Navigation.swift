@@ -15,6 +15,7 @@ enum AppPlace: Hashable {
     case hearts
     case calls
     case sleep
+    case numbers
 }
 
 extension AppState {
@@ -100,6 +101,7 @@ struct AppPlaceView: View {
         case .hearts: AnyView(HeartsPage())
         case .calls: AnyView(CallHistoryPage())
         case .sleep: AnyView(SleepPage())
+        case .numbers: AnyView(ChatNumbersPage())
         }
     }
 }

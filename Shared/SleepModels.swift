@@ -89,7 +89,8 @@ struct SleepState:Codable,Hashable,Sendable {
         var shared=true
         var night:SleepBrief?
         var wokeAt:String?
-        enum CodingKeys:String,CodingKey {case shared,night;case wokeAt="woke_at"}
+        var lastNap:SleepTrace?
+        enum CodingKeys:String,CodingKey {case shared,night;case wokeAt="woke_at",lastNap="last_nap"}
     }
     var mine=Person(),theirs=Person()
     var share=true,report=true
@@ -103,6 +104,25 @@ struct SleepHistory:Codable,Hashable,Sendable {
         enum CodingKeys:String,CodingKey {case minutes,source;case startAt="start_at",endAt="end_at"}
     }
     var nights:[SleepBrief],naps:[Nap],first:String?
+    /// Who or what began and ended them, newest first. From server 13.18.0 on.
+    var log:[SleepTrace]?
+}
+/// One nap or sleep with the one who began and the one who ended it.
+struct SleepTrace:Codable,Hashable,Identifiable,Sendable {
+    var kind:String,startAt:String,endAt:String?=nil,startedBy:String,asleepAt:String?=nil,asleepBy:String?=nil,endedBy:String?=nil
+    var id:String {startAt}
+    var start:Date {SleepDates.date(startAt) ?? .distantPast}
+    var end:Date? {endAt.flatMap(SleepDates.date)}
+    var fellAsleep:Date? {asleepAt.flatMap(SleepDates.date)}
+    var title:String {kind=="rest" ? "Ausruhen":kind=="sleep" ? "Schlaf":"Nickerchen"}
+    enum CodingKeys:String,CodingKey {case kind;case startAt="start_at",endAt="end_at",startedBy="started_by",asleepAt="asleep_at",asleepBy="asleep_by",endedBy="ended_by"}
+}
+/// Words for who or what noticed it.
+enum SleepBy {
+    static func began(_ by:String?)->String {switch by {case "hand":"Selbst gestartet, am iPhone";case "wrist":"Selbst gestartet, auf der Apple Watch";case "watch":"Von der Apple Watch erkannt";case "phone":"Vom iPhone vermutet";default:"Gestartet"}}
+    static func ended(_ by:String?)->String {switch by {case "hand":"Selbst beendet, am iPhone";case "wrist":"Selbst beendet, auf der Apple Watch";case "watch":"Aufwachen von der Apple Watch erkannt";case "phone":"Aufwachen vom iPhone erkannt";case "app":"RJ Love wurde geöffnet";case "health":"Apple Health hat das Ende gemeldet";case "time":"Die Zeit war um";default:"Beendet"}}
+    static func asleep(_ by:String?)->String {by=="phone" ? "Vermutlich eingeschlafen, sagt das iPhone":"Eingeschlafen, sagt die Apple Watch"}
+    static func symbol(_ by:String?)->String {switch by {case "wrist","watch":"applewatch";case "health":"heart.text.square.fill";case "time":"timer";default:"iphone"}}
 }
 enum SleepText {
     static func span(_ minutes:Int)->String {minutes<60 ? "\(minutes) Min.":minutes%60==0 ? "\(minutes/60) Std.":"\(minutes/60) Std. \(minutes%60) Min."}

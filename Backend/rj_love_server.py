@@ -57,7 +57,7 @@ from urllib.parse import parse_qs, urlparse, unquote, urlencode
 from zoneinfo import ZoneInfo
 
 
-APP_VERSION = "13.17.1"
+APP_VERSION = "13.18.0"
 # Apps older than this receive HTTP 426 and show their built-in "Zeit für die neue App" view.
 MINIMUM_APP_VERSION = "9.0.0"
 PHOTO_REQUEST_TTL_HOURS = 12
@@ -661,6 +661,13 @@ class Database:
                 CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, mode TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL, distance_m REAL NOT NULL, max_speed REAL NOT NULL, start_latitude REAL NOT NULL, start_longitude REAL NOT NULL, end_latitude REAL NOT NULL, end_longitude REAL NOT NULL, start_name TEXT, end_name TEXT, open INTEGER NOT NULL, votes TEXT NOT NULL, announced INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS trips_user ON trips(user_id,started_at);
                 CREATE TABLE IF NOT EXISTS trip_details (trip_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS way_tiles (tile TEXT PRIMARY KEY, at TEXT NOT NULL, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS battery_log (user_id TEXT NOT NULL, at TEXT NOT NULL, level INTEGER NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(user_id,at)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS battery_days (user_id TEXT NOT NULL, day TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(user_id,day)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS battery_health (user_id TEXT NOT NULL, day TEXT NOT NULL, capacity INTEGER NOT NULL, cycles INTEGER, PRIMARY KEY(user_id,day)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS chat_figures (user_id TEXT NOT NULL, name TEXT NOT NULL, key TEXT NOT NULL, value INTEGER NOT NULL, PRIMARY KEY(user_id,name,key)) WITHOUT ROWID;
+                CREATE INDEX IF NOT EXISTS chat_figures_top ON chat_figures(user_id,name,value DESC);
+                CREATE TABLE IF NOT EXISTS chat_figures_state (name TEXT PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS drive_activities (user_id TEXT NOT NULL, kind TEXT NOT NULL, activity_id TEXT NOT NULL, trip_id TEXT NOT NULL, token TEXT NOT NULL, environment TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,kind));
                 CREATE TABLE IF NOT EXISTS place_alerts (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, person_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL, armed INTEGER NOT NULL, hit_at TEXT, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS place_alerts_state ON place_alerts(state,person_id);
@@ -676,6 +683,7 @@ class Database:
                 CREATE TABLE IF NOT EXISTS sleep_state (user_id TEXT PRIMARY KEY, begun TEXT, source TEXT, woke_at TEXT);
                 CREATE TABLE IF NOT EXISTS sleep_choice (user_id TEXT PRIMARY KEY, share INTEGER NOT NULL DEFAULT 1, report INTEGER NOT NULL DEFAULT 1);
                 CREATE TABLE IF NOT EXISTS naps (user_id TEXT PRIMARY KEY, kind TEXT NOT NULL, since TEXT NOT NULL, until TEXT NOT NULL, quiet INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL DEFAULT 'hand', asleep INTEGER NOT NULL DEFAULT 0, note_id TEXT, ended_at TEXT);
+                CREATE TABLE IF NOT EXISTS nap_log (user_id TEXT NOT NULL, start_at TEXT NOT NULL, kind TEXT NOT NULL, started_by TEXT NOT NULL, asleep_at TEXT, asleep_by TEXT, end_at TEXT, ended_by TEXT, PRIMARY KEY(user_id,start_at)) WITHOUT ROWID;
                 CREATE TABLE IF NOT EXISTS nap_choice (user_id TEXT PRIMARY KEY, auto INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS duets (user_id TEXT PRIMARY KEY, words TEXT NOT NULL, sealed_at TEXT NOT NULL, seen_at TEXT);
                 CREATE TABLE IF NOT EXISTS care_told (key TEXT PRIMARY KEY, at TEXT NOT NULL);
@@ -2113,6 +2121,11 @@ class TransitService:
         journeys.transit_result(trip_id, best, open_rides=bool(state["rides"]), final=final)
         return best
 
+    def hopeful(self, trip_id):
+        """Whether one of the runs still fits a little."""
+        state = self.known.get(trip_id)
+        return bool(state and any(ride.get("score", 0) >= 0.3 for ride in state["rides"]))
+
     def follow(self, trip_id, *, final=False, after=None):
         """Looks in the background, at most once at a time and never too often."""
         def done():
@@ -2138,6 +2151,394 @@ class TransitService:
         threading.Thread(target=work, daemon=True).start()
 
 
+class WayMap:
+    """Rails and bus stops from OpenStreetMap, to tell a train from a car.
+
+    Asked for is only a box of about three kilometres, never a position, a name or an account. Every box is kept for months.
+    """
+    URL = "https://overpass-api.de/api/interpreter"
+    KEEP_DAYS, MAX_PER_DAY = 150, 80
+    LAT, LON = 0.03, 0.05
+
+    def __init__(self, app):
+        self.app, self.live = app, False
+        self.lock, self.busy, self.looked, self.asked, self.rest = threading.Lock(), set(), {}, [], 0.0
+
+    def ask(self, key):
+        row, column = map(int, key.split(":")); edge = 0.0015
+        box = ",".join(f"{v:.4f}" for v in (row * self.LAT - edge, column * self.LON - edge, (row + 1) * self.LAT + edge, (column + 1) * self.LON + edge))
+        words = f'[out:json][timeout:20];(way["railway"~"^(rail|light_rail|subway|tram)$"]({box});node["highway"="bus_stop"]({box}););out geom;'
+        request = urllib.request.Request(self.URL, urlencode({"data": words}).encode(), headers={"User-Agent": "waymap/1.0 (private timetable helper)", "Accept": "application/json"})
+        with urllib.request.urlopen(request, timeout=24, context=TransitService.trust()) as answer: found = json.loads(answer.read(12 << 20))
+        value = {"rails": [], "stops": []}
+        for item in found.get("elements") or []:
+            if item.get("type") == "node": value["stops"].append([round(item["lat"], 5), round(item["lon"], 5)])
+            elif item.get("geometry"): value["rails"].append([(item.get("tags") or {}).get("railway"), [[round(p["lat"], 5), round(p["lon"], 5)] for p in item["geometry"] if p]])
+        return value
+
+    def tile(self, key, network=True):
+        with self.app.database.connect() as db: row = db.execute("SELECT * FROM way_tiles WHERE tile=?", (key,)).fetchone()
+        if row and (utc_now() - parse_iso(row["at"])).days < self.KEEP_DAYS: return json.loads(row["payload"])
+        old = json.loads(row["payload"]) if row else None
+        now = time.time(); self.asked = [t for t in self.asked if now - t < 86400]
+        if not network or not self.live or now < self.rest or len(self.asked) >= self.MAX_PER_DAY: return old
+        self.asked.append(now)
+        try: value = self.ask(key)
+        except (OSError, ValueError, KeyError, TypeError):
+            self.rest = now + 900; return old
+        with self.app.database.connect() as db: db.execute("INSERT INTO way_tiles VALUES(?,?,?) ON CONFLICT(tile) DO UPDATE SET at=excluded.at,payload=excluded.payload", (key, iso_now(), json.dumps(value)))
+        return value
+
+    @classmethod
+    def key(cls, lat, lon): return f"{math.floor(lat / cls.LAT)}:{math.floor(lon / cls.LON)}"
+
+    @staticmethod
+    def beside(lat, lon, line):
+        """Metres from a point to a line on the map."""
+        cos, best = math.cos(math.radians(lat)), 1e9
+        flat = [((b - lon) * 111195 * cos, (a - lat) * 111195) for a, b in line]
+        for (ax, ay), (bx, by) in zip(flat, flat[1:]):
+            length = (bx - ax) ** 2 + (by - ay) ** 2
+            share = min(1.0, max(0.0, -(ax * (bx - ax) + ay * (by - ay)) / length)) if length else 0.0
+            best = min(best, math.hypot(ax + share * (bx - ax), ay + share * (by - ay)))
+        return best
+
+    KINDS = {"rail": "train", "light_rail": "tram", "subway": "tram", "tram": "street"}
+
+    @classmethod
+    def judge(cls, points, tile):
+        """(vehicle, sure) or None. `tile` gives the map around a key."""
+        quick = [p for p in points if p["pace"] > 6 and p["acc"] <= 60]
+        if len(quick) > 60: quick = [quick[round(i * (len(quick) - 1) / 59)] for i in range(60)]
+        maps = {k: tile(k) for k in {cls.key(p["lat"], p["lon"]) for p in points if p["acc"] <= 60}}
+        way = sum(distance_m(a["lat"], a["lon"], b["lat"], b["lon"]) for a, b in zip(quick, quick[1:]))
+        if len(quick) >= 8 and way >= 1500:
+            hits, gaps, known = {"train": 0, "tram": 0, "street": 0}, [], 0
+            for p in quick:
+                ground = maps.get(cls.key(p["lat"], p["lon"]))
+                if ground is None: continue
+                known += 1; best = {}
+                for kind, line in ground["rails"]:
+                    vehicle = cls.KINDS.get(kind)
+                    if vehicle and len(line) > 1 and min(a for a, _ in line) - 0.002 < p["lat"] < max(a for a, _ in line) + 0.002 and min(b for _, b in line) - 0.003 < p["lon"] < max(b for _, b in line) + 0.003: best[vehicle] = min(best.get(vehicle, 1e9), cls.beside(p["lat"], p["lon"], line))
+                room = 16 + min(p["acc"], 40) * 0.5
+                for vehicle, gap in best.items(): hits[vehicle] += gap <= room
+                solid = min((g for v, g in best.items() if v != "street"), default=1e9)
+                if solid <= room: gaps.append(solid)
+            if known >= 8:
+                if len(gaps) / known >= 0.85 and sorted(gaps)[len(gaps) // 2] <= 15: return ("train" if hits["train"] >= hits["tram"] else "tram"), True
+                if hits["street"] / known >= 0.85: return "tram", False      # cars drive on the same street
+        halts, stood = [], None
+        for p in points:
+            if p["pace"] < 1.5 and p["acc"] <= 60: stood = stood or [p, p["t"]]; stood[1] = p["t"]
+            elif p["pace"] > 4 and stood:
+                if stood[1] - stood[0]["t"] >= 6: halts.append(stood[0])
+                stood = None
+        if len(halts) >= 4:
+            near = sum(any(distance_m(h["lat"], h["lon"], a, b) <= 40 for a, b in (maps.get(cls.key(h["lat"], h["lon"])) or {"stops": []})["stops"]) for h in halts)
+            if near / len(halts) >= 0.75: return "bus", False
+        return None
+
+    def look(self, trip_id, network=True):
+        with self.app.database.connect() as db: rows = db.execute("SELECT latitude,longitude,accuracy,speed,at FROM journey_points WHERE trip_id=? ORDER BY at DESC LIMIT 600", (trip_id,)).fetchall()
+        found = self.judge(TransitService.paced(rows[::-1]), lambda key: self.tile(key, network))
+        if found: self.app.journeys.way_result(trip_id, *found)
+        return found
+
+    def follow(self, trip_id):
+        if not self.live: return
+        with self.lock:
+            if trip_id in self.busy or time.time() - self.looked.get(trip_id, 0) < 45: return
+            if len(self.looked) > 60: self.looked.clear()
+            self.busy.add(trip_id); self.looked[trip_id] = time.time()
+        def work():
+            try: self.look(trip_id)
+            except Exception: self.app.logger.exception("Schienenkarte konnte nicht ausgewertet werden")
+            finally:
+                with self.lock: self.busy.discard(trip_id)
+        threading.Thread(target=work, daemon=True).start()
+
+
+class BatteryService:
+    """The battery of both over time. Every change is one small row, and each day keeps its own sums, so nothing has to be added up again."""
+    KEEP_DAYS, GAP_SECONDS = 400, 12 * 3600
+
+    def __init__(self, app): self.app, self.lock = app, threading.Lock()
+
+    @staticmethod
+    def side(presence): return 2 if presence.get("battery_state") == "full" else 1 if presence.get("battery_state") == "charging" else 0
+
+    @staticmethod
+    def doing(presence):
+        motion = presence.get("motion")
+        return "ride" if motion == "Auto" else "foot" if motion in ("Zu Fuß", "Laufen", "Fahrrad") else "rest"
+
+    def note(self, user_id, presence):
+        level = presence.get("battery_level")
+        if type(level) is not int or presence.get("battery_state") not in ("charging", "full", "unplugged"): return
+        now, state = utc_now(), self.side(presence)
+        with self.lock, self.app.database.connect() as db:
+            last = db.execute("SELECT * FROM battery_log WHERE user_id=? ORDER BY at DESC LIMIT 1", (user_id,)).fetchone()
+            seconds = (now - parse_iso(last["at"])).total_seconds() if last else 0
+            if last and (seconds <= 0 or last["level"] == level and last["state"] == state and seconds < 1800): return
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR REPLACE INTO battery_log VALUES(?,?,?,?)", (user_id, JourneyService._iso(now), level, state))
+            day = now.astimezone(self.app.timezone).date().isoformat()
+            row = db.execute("SELECT payload FROM battery_days WHERE user_id=? AND day=?", (user_id, day)).fetchone(); value = json.loads(row[0]) if row else {}
+            def bump(key, by): value[key] = round(value.get(key, 0) + by, 1)
+            value["low"] = min(value.get("low", 100), level)
+            if last and seconds <= self.GAP_SECONDS:
+                change = level - last["level"]
+                if not last["state"] and not state and change <= 0:
+                    bump("used", -change); bump("used_s", seconds)
+                    if seconds <= 7200: kind = self.doing(presence); bump(kind, -change); bump(kind + "_s", seconds)
+                elif last["state"] and change >= 0:
+                    bump("got", change)
+                    if change and last["level"] < 80: bump("fast", change); bump("fast_s", seconds)
+            if state and (not last or not last["state"] or level > last["level"] + 15 and seconds > 3600) and not (last and last["state"]): bump("charges", 1)
+            db.execute("INSERT INTO battery_days VALUES(?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET payload=excluded.payload", (user_id, day, json.dumps(value)))
+            db.execute("DELETE FROM battery_log WHERE user_id=? AND at<?", (user_id, JourneyService._iso(now - dt.timedelta(days=self.KEEP_DAYS))))
+            db.execute("COMMIT")
+
+    def health(self, user_id, body):
+        capacity, cycles = body.get("capacity"), body.get("cycles")
+        with self.app.database.connect() as db:
+            if capacity is None: db.execute("DELETE FROM battery_health WHERE user_id=?", (user_id,))
+            else:
+                if type(capacity) is not int or not 40 <= capacity <= 100 or cycles is not None and (type(cycles) is not int or not 0 <= cycles <= 5000): raise APIError(400, "invalid_battery", "Bitte einen Wert zwischen 40 und 100 % eintragen.")
+                db.execute("INSERT INTO battery_health VALUES(?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET capacity=excluded.capacity,cycles=excluded.cycles", (user_id, utc_now().astimezone(self.app.timezone).date().isoformat(), capacity, cycles))
+        return self.overview()
+
+    @staticmethod
+    def rate(days, key, least=1800):
+        seconds = sum(d.get(key + "_s", 0) for d in days)
+        return sum(d.get(key, 0) for d in days) / seconds * 3600 if seconds >= least else None
+
+    def person(self, db, user_id):
+        today = utc_now().astimezone(self.app.timezone).date()
+        rows = [(dt.date.fromisoformat(r["day"]), json.loads(r["payload"])) for r in db.execute("SELECT day,payload FROM battery_days WHERE user_id=? AND day>=? ORDER BY day", (user_id, (today - dt.timedelta(days=83)).isoformat()))]
+        days = [v for day, v in rows if (today - day).days < 30]
+        used, hours = sum(d.get("used", 0) for d in days), sum(d.get("used_s", 0) for d in days) / 3600
+        ready = used >= 30 and hours >= 6; rate = self.rate(days, "used")
+        last = db.execute("SELECT * FROM battery_log WHERE user_id=? ORDER BY at DESC LIMIT 1", (user_id,)).fetchone()
+        value = {"ready": ready, "progress": round(min(1, used / 30, hours / 6), 2), "days": len(days), "level": last["level"] if last else None, "charging": bool(last and last["state"]), "at": last["at"] if last else None}
+        if ready and rate:
+            value |= {"hours": round(min(99, 100 / rate), 1), "rate": round(rate, 2), "charges": round(sum(d.get("charges", 0) for d in days) / len(days), 1), "low": min(d.get("low", 100) for d in days)}
+            speed = self.rate(days, "fast", 600)
+            if speed: value["charge_rate"] = round(speed)
+            value["doing"] = {k: round(v, 1) for k in ("rest", "foot", "ride") if (v := self.rate(days, k)) is not None}
+            weeks = []
+            for back in range(11, -1, -1):
+                week = [v for day, v in rows if back * 7 <= (today - day).days < back * 7 + 7]; pace = self.rate(week, "used")
+                if pace and sum(d.get("used", 0) for d in week) >= 20: weeks.append([(today - dt.timedelta(days=back * 7 + 6)).isoformat(), round(min(99, 100 / pace), 1)])
+            value["weeks"] = weeks
+        value["health"] = [[r["day"], r["capacity"], r["cycles"]] for r in db.execute("SELECT * FROM battery_health WHERE user_id=? ORDER BY day DESC LIMIT 24", (user_id,))][::-1]
+        return value
+
+    def overview(self):
+        with self.app.database.connect() as db: return {"people": {u["id"]: self.person(db, u["id"]) for u in self.app.config["users"]}}
+
+    def lines(self, start, end):
+        end = end or utc_now(); start = start or end - dt.timedelta(days=1)
+        if not dt.timedelta(0) < end - start <= dt.timedelta(days=32): raise APIError(400, "invalid_range", "Zeitraum ungültig.")
+        result = {}
+        with self.app.database.connect() as db:
+            for user in self.app.config["users"]:
+                before = db.execute("SELECT at,level,state FROM battery_log WHERE user_id=? AND at<? ORDER BY at DESC LIMIT 1", (user["id"], JourneyService._iso(start))).fetchall()
+                rows = before + db.execute("SELECT at,level,state FROM battery_log WHERE user_id=? AND at>=? AND at<=? ORDER BY at", (user["id"], JourneyService._iso(start), JourneyService._iso(end))).fetchall()
+                result[user["id"]] = [list(r) for r in JourneyService._thin(rows, 400)]
+        return {"lines": result}
+
+
+class ChatNumbers:
+    """Figures about the conversation, counted only here on the server and in small portions.
+
+    The last seven days come by themselves, now and then. The whole history is counted only when somebody asks for it; that can
+    be stopped and continued at any time. Once it is complete only what is new is added.
+    """
+    WAIT_SECONDS, SPEND, DAYS, EVERY = 600, 0.2, 7, 1800
+    STOP = frozenset("""aber alle allem allen aller alles als also am an ander andere anderen auch auf aus bei beim bin bis bist da dabei dadurch dafür dagegen daher damit dann daran darauf darum das dass dein deine deinem deinen deiner dem den denn der des dich die dies diese diesem diesen dieser dieses dir doch dort du durch ein eine einem einen einer eines einfach einmal er es etwas euch euer eure für gar gegen geht gerade gibt ging habe haben habt hab halt hast hat hatte hatten hier hin hinter ich ihm ihn ihnen ihr ihre ihrem ihren ihrer im immer in ins irgendwie ist ja jede jedem jeden jeder jetzt jetz kann kannst kein keine keinen klar können könnte machen mach mache machst macht mal man mehr mein meine meinem meinen meiner mich mir mit muss musst müssen nach nein nicht nichts noch nochmal nö nur ob oben oder ohne okay oki sagen sagt schon sehr sein seine seinem seinen seiner seit sich sicher sie sind so sogar soll sollen sollte sonst über um und uns unser unsere unter viel vom von vor war waren warst was weil weiter welche wenn wer werde werden wie wieder will willst wir wird wirst wo wollen wollte wurde würde zu zum zur zwar zwischen the and you that this http https www com ganz bisschen wohl eben eigentlich vielleicht haha hahaha ach ahh ohh naja mhm the ne nen nem is ists gehts grad hätte hätten wäre wären heute morgen gestern gut gute guten""".split())
+    WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
+    EMOJI = re.compile("(?:[\U0001F1E6-\U0001F1FF]{2}|[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2B55\u2764\u203C\u2049]\ufe0f?[\U0001F3FB-\U0001F3FF]?(?:\u200d[\U0001F300-\U0001FAFF\u2600-\u27BF\u2640\u2642]\ufe0f?[\U0001F3FB-\U0001F3FF]?)*)")
+    LOVE = re.compile(r"\b(lieb\w* dich|love you|ily|hdl|hdgdl|vermiss\w* dich)\b", re.I)
+
+    def __init__(self, app): self.app, self.lock, self.ready, self.week, self.due, self.book_due = app, threading.Lock(), None, None, 0.0, 0.0
+
+    def saved(self, db, name):
+        row = db.execute("SELECT payload FROM chat_figures_state WHERE name=?", (name,)).fetchone()
+        return json.loads(row[0]) if row else None
+    def save(self, db, name, value): db.execute("INSERT INTO chat_figures_state VALUES(?,?) ON CONFLICT(name) DO UPDATE SET payload=excluded.payload", (name, json.dumps(value, ensure_ascii=False)))
+
+    def rows(self, db, at, identifier, until):
+        return db.execute("SELECT id,owner_id,payload,created_at FROM records WHERE kind='chat' AND deleted_at IS NULL AND (created_at,id)>(?,?) AND created_at<? ORDER BY created_at,id LIMIT 300", (at, identifier, iso(until))).fetchall()
+
+    def work(self, until=None):
+        """One short turn every few seconds."""
+        begin = time.monotonic()
+        with self.lock:
+            while time.monotonic() - begin < self.SPEND and (self.recent() or self.turn(until or utc_now() - dt.timedelta(seconds=self.WAIT_SECONDS))): pass
+            if time.monotonic() >= self.book_due: self.book_due = time.monotonic() + 3600; self.write_book()
+
+    def write_book(self, force=False):
+        """Everything since the first day, month by month. Once a day, and only sums: an index answers each of them."""
+        today = utc_now().astimezone(self.app.timezone).date().isoformat()
+        with self.app.database.connect() as db:
+            old = self.saved(db, "life")
+            if old and old["day"] == today and not force: return
+            months = {}
+            def put(name, query):
+                for row in db.execute(query):
+                    if row[0] and re.fullmatch(r"20\d\d-\d\d", row[0]) and row[1]: months.setdefault(row[0], {})[name] = round(row[1], 1)
+            put("messages", "SELECT substr(created_at,1,7),COUNT(*) FROM records WHERE kind='chat' AND deleted_at IS NULL GROUP BY 1")
+            put("photos", "SELECT substr(created_at,1,7),COUNT(*) FROM chat_shelf WHERE kind='media' GROUP BY 1")
+            put("moments", "SELECT substr(created_at,1,7),COUNT(*) FROM records WHERE kind='moment' AND deleted_at IS NULL GROUP BY 1")
+            put("hearts", "SELECT substr(local_day,1,7),SUM(count) FROM thoughts GROUP BY 1")
+            put("calls", "SELECT substr(created_at,1,7),COUNT(*) FROM calls WHERE answered_at IS NOT NULL GROUP BY 1")
+            put("km", "SELECT substr(started_at,1,7),SUM(distance_m)/1000 FROM trips GROUP BY 1")
+            # Old ways are deleted after a while, their kilometres are remembered.
+            for month, value in (old or {}).get("months", {}).items():
+                if value.get("km", 0) > months.get(month, {}).get("km", 0): months.setdefault(month, {})["km"] = value["km"]
+            first = db.execute("SELECT MIN(created_at) FROM records WHERE kind='chat'").fetchone()[0]
+            self.save(db, "life", {"day": today, "first": first, "months": months})
+
+    def life(self):
+        with self.app.database.connect() as db: value = self.saved(db, "life")
+        if not value: return {"ready": False, "months": []}
+        return {"ready": True, "first": value["first"], "months": [{"month": m} | value["months"][m] for m in sorted(value["months"], reverse=True)]}
+
+    def recent(self):
+        """A piece of the last seven days. True while there is more to do."""
+        if not self.week:
+            if time.monotonic() < self.due: return False
+            with self.app.database.connect() as db:
+                old, mark = self.saved(db, "week"), (db.execute("SELECT created_at||id FROM records WHERE kind='chat' ORDER BY created_at DESC LIMIT 1").fetchone() or [""])[0]
+            today = utc_now().astimezone(self.app.timezone).date().isoformat()
+            if old and old["mark"] == mark and old["day"] == today: self.due = time.monotonic() + self.EVERY; return False
+            since = dt.datetime.combine(utc_now().astimezone(self.app.timezone).date() - dt.timedelta(days=self.DAYS - 1), dt.time(), self.app.timezone)
+            self.week = {"state": {"at": iso(since.astimezone(dt.timezone.utc)), "id": "", "last": None}, "sums": collections.Counter(), "tops": {}, "mark": mark, "day": today, "until": utc_now()}
+        run, state = self.week, self.week["state"]
+        with self.app.database.connect() as db:
+            rows = self.rows(db, state["at"], state["id"], run["until"])
+            for row in rows: self.step(row, state, run["sums"], run["tops"])
+            if len(rows) < 300:
+                data = {}
+                for (user, name, key), value in run["sums"].items():
+                    if value: data.setdefault((user, name), {})[key] = value
+                for (user, key), value in run["tops"].items(): data.setdefault((user, "most"), {})[key] = value
+                self.save(db, "week", {"mark": run["mark"], "day": run["day"], "at": iso_now(), "value": self.picture(lambda user, name: data.get((user, name), {}), lambda user, name, limit: [[k, v] for k, v in sorted(data.get((user, name), {}).items(), key=lambda p: (-p[1], p[0]))[:limit] if v >= 2])})
+                self.week, self.due = None, time.monotonic() + self.EVERY
+                return False
+        return True
+
+    def step(self, row, state, sums, tops):
+        state["at"], state["id"] = row["created_at"], row["id"]
+        with contextlib.suppress(KeyError, TypeError, ValueError, AttributeError): self.count(row, state, sums, tops)
+
+    def turn(self, until):
+        """A piece of the whole history, if somebody asked for it. What was written within the last minutes waits, it may still be changed."""
+        with self.app.database.connect() as db:
+            state = self.saved(db, "all")
+            if not state or state["run"] not in ("running", "done"): return False
+            rows = self.rows(db, state["at"], state["id"], until)
+            if not rows:
+                if state["run"] == "running": self.save(db, "all", state | {"run": "done", "total": state["done"]}); self.ready = None
+                return False
+            sums, tops = collections.Counter(), {}
+            for row in rows: self.step(row, state, sums, tops)
+            state["done"] += len(rows)
+            db.execute("BEGIN IMMEDIATE")
+            now = self.saved(db, "all")
+            if now["run"] != state["run"]: state["run"] = now["run"]     # stopped meanwhile; this piece still counts
+            db.executemany("INSERT INTO chat_figures VALUES(?,?,?,?) ON CONFLICT(user_id,name,key) DO UPDATE SET value=value+excluded.value", [(*key, value) for key, value in sums.items() if value])
+            db.executemany("INSERT INTO chat_figures VALUES(?,?,?,?) ON CONFLICT(user_id,name,key) DO UPDATE SET value=MAX(value,excluded.value)", [(user, "most", key, value) for (user, key), value in tops.items()])
+            self.save(db, "all", state)
+            db.execute("COMMIT")
+        self.ready = None
+        return len(rows) == 300
+
+    def post(self, body):
+        """Start or stop counting everything."""
+        action = body.get("action")
+        if action not in ("start", "stop"): raise APIError(400, "invalid_numbers", "Diese Auswahl ist ungültig.")
+        with self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            state = self.saved(db, "all") or {"at": "", "id": "", "last": None, "done": 0, "total": 0, "run": "idle"}
+            if action == "start" and state["run"] != "done":
+                state |= {"run": "running", "total": state["done"] + db.execute("SELECT COUNT(*) FROM records WHERE kind='chat' AND deleted_at IS NULL AND created_at>?", (state["at"],)).fetchone()[0]}
+                self.save(db, "all", state)
+            elif action == "stop" and state["run"] == "running": self.save(db, "all", state | {"run": "stopped"})
+            db.execute("COMMIT")
+        self.ready = None
+        return self.overview()
+
+    def count(self, row, state, sums, tops):
+        payload, user = json.loads(row["payload"]), row["owner_id"]
+        if payload.get("deleted"): return
+        when = parse_iso(row["created_at"]); local = when.astimezone(self.app.timezone)
+        add = lambda name, key, by=1: sums.update({(user, name, key): by})
+        add("sum", "messages"); add("day", local.date().isoformat()); add("hour", f"{local.weekday()}-{local.hour:02d}")
+        last = state.get("last")
+        if last:
+            gap = (when - parse_iso(last["at"])).total_seconds()
+            if gap > 21600: add("sum", "starts")
+            elif last["by"] != user and 0 <= gap: add("sum", "replies"); add("sum", "reply_s", round(gap)); add("sum", "quick", gap <= 60)
+        state["last"] = {"by": user, "at": row["created_at"]}
+        for item in payload.get("attachments") or []:
+            kind = item.get("kind"); name = {"image": "photos", "live": "photos", "video": "videos", "audio": "voices", "sticker": "stickers", "gif": "gifs", "file": "files"}.get(kind)
+            if name: add("sum", name)
+            if kind == "audio" and isinstance(item.get("duration"), (int, float)): add("sum", "voice_s", round(item["duration"]))
+        text = self.app.chat.shown(payload).replace("▒▒▒", " "); text, links = re.subn(r"https?://\S+", " ", text)
+        if links: add("sum", "links", links)
+        if not text.strip(): return
+        add("sum", "chars", len(text)); add("sum", "questions", "?" in text); add("sum", "loves", bool(self.LOVE.search(text)))
+        words = [w.lower() for w in self.WORD.findall(text)]; add("sum", "words", len(words)); tops[user, "words"] = max(tops.get((user, "words"), 0), len(words))
+        for word in words:
+            if 3 <= len(word) <= 24 and word not in self.STOP: add("word", word)
+        for sign in self.EMOJI.findall(text): add("emoji", sign.replace("\ufe0f", "") if len(sign) > 2 else sign[0])
+
+    def overview(self):
+        """Finished figures only. Nothing is counted while somebody waits."""
+        with self.app.database.connect() as db:
+            week, state = self.saved(db, "week"), self.saved(db, "all") or {"run": "idle", "done": 0, "total": 0}
+            if not self.ready or time.monotonic() - self.ready[0] > (20 if state["run"] == "running" else 600):
+                def figures(user, name): return {r["key"]: r["value"] for r in db.execute("SELECT key,value FROM chat_figures WHERE user_id=? AND name=?", (user, name))}
+                def top(user, name, limit): return [[r["key"], r["value"]] for r in db.execute("SELECT key,value FROM chat_figures WHERE user_id=? AND name=? AND value>=3 ORDER BY value DESC,key LIMIT ?", (user, name, limit))]
+                def many(user, name, keys): return {r["key"]: r["value"] for r in db.execute(f"SELECT key,value FROM chat_figures WHERE user_id=? AND name=? AND key IN ({','.join('?' * len(keys))})", (user, name, *keys))}
+                self.ready = (time.monotonic(), self.picture(figures, top, many) if state["done"] else None)
+        return {"week": week["value"] if week else None, "week_at": week["at"] if week else None, "all": self.ready[1], "run": {"state": state["run"], "done": state["done"], "total": max(state["total"], state["done"])}}
+
+    def picture(self, figures, top, many=None):
+        users = [u["id"] for u in self.app.config["users"]]; many = many or (lambda user, name, keys: figures(user, name))
+        people, days, grid, words, months = {}, collections.Counter(), [[0] * 24 for _ in range(7)], {}, {}
+        for index, user in enumerate(users):
+            sums, hours = figures(user, "sum"), [0] * 24
+            for key, value in figures(user, "hour").items(): day, hour = map(int, key.split("-")); grid[day][hour] += value; hours[hour] += value
+            for day, value in figures(user, "day").items(): days[day] += value; months.setdefault(day[:7], [0] * len(users))[index] += value
+            words[user] = top(user, "word", 80)
+            people[user] = {"sums": {k: v for k, v in sums.items() if k != "reply_s"}, "hours": hours, "emojis": top(user, "emoji", 8), "words": words[user][:12], "longest": figures(user, "most").get("words", 0),
+                            "reply_minutes": round(sums.get("reply_s", 0) / sums["replies"] / 60, 1) if sums.get("replies") else None}
+        for index, user in enumerate(users):
+            # What one says much more often than the other.
+            other = users[1 - index] if len(users) == 2 else None
+            mine, theirs = max(1, people[user]["sums"].get("words", 0)), max(1, people.get(other, {"sums": {}})["sums"].get("words", 0))
+            there = many(other, "word", [w for w, _ in words[user]]) if words[user] else {}
+            ranked = sorted(((n / mine) / ((there.get(w, 0) + 1) / theirs), w, n) for w, n in words[user]); people[user]["typical"] = [[w, n] for share, w, n in ranked[::-1] if share >= 1.8 and n >= 3][:5]
+        together = collections.Counter()
+        for user in users:
+            for word, n in words[user]: together[word] += n
+        best = max(days.items(), key=lambda d: d[1]) if days else None
+        return {"total": sum(days.values()), "since": min(days) if days else None, "active_days": len(days), "people": people, "grid": grid, "words": [list(w) for w in together.most_common(24)],
+                "best_day": list(best) if best else None, "streak": self.streak(days), "days": [[d, days[d]] for d in sorted(days)[-7:]], "months": [[m, *months[m]] for m in sorted(months)[-24:]]}
+
+    def streak(self, days):
+        """Days in a row with at least one message: now, and the longest ever."""
+        best = run = 0; before = None
+        for day in sorted(map(dt.date.fromisoformat, days)):
+            run = run + 1 if before and (day - before).days == 1 else 1; best = max(best, run); before = day
+        today = utc_now().astimezone(self.app.timezone).date()
+        return {"now": run if before and (today - before).days <= 1 else 0, "best": best}
+
+
 class JourneyService:
     """Timeline of visited places and trips for both people, built from the positions they share anyway."""
     STAY_SECONDS = 300      # standing still this long ends a trip
@@ -2150,6 +2551,8 @@ class JourneyService:
     VEHICLES = ("car", "bus", "tram", "train")
     JUMP_REACH = 800        # Wi-Fi and cell towers throw a position this far without anybody moving
     CALM_SECONDS = 900
+    PAUSE_SECONDS = 1200    # RJ Love was closed in the middle of a ride: so long it may come back before the ride ends where it was last seen
+    RESUME_SECONDS = 10800  # the motion chip goes on writing without the app, so a ride can be continued much later
     LEAVE_RADIUS = 150
     MERGE_SECONDS = 240     # a red light or a short stop is not a place
     MAX_ACCURACY = 1500
@@ -2159,6 +2562,7 @@ class JourneyService:
         self.app = app
         self.lock = threading.RLock()
         self.calm = {}          # who said that it is no drive is not contradicted by the next bad position
+        self.repaired = False
         self.rest_until = 0.0   # after a restart the iPhones first get time to hand in what they measured meanwhile
 
     # What else is known about a trip. The table of trips itself stays as older versions know it.
@@ -2252,13 +2656,67 @@ class JourneyService:
         db.execute("UPDATE trips SET open=0,ended_at=?,end_latitude=?,end_longitude=?,end_name=?,distance_m=MAX(0,distance_m-?),votes=? WHERE id=?", (stood["at"], spot["latitude"], spot["longitude"], name, walked, json.dumps(votes), trip_id))
         if trip["announced"] == 1 or trip["announced"] == 2 and (utc_now() - ended).total_seconds() < 1800: events.append(("end", trip_id))
 
+    def interrupt(self, user_id):
+        """Swiped away in the middle of a ride. It is no endless drive, only one nobody can follow at the moment."""
+        with self.lock, self.app.database.connect() as db:
+            trip = db.execute("SELECT * FROM trips WHERE user_id=? AND open=1 AND mode='car' ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
+            if not trip or self.details(db, trip["id"]).get("paused_at"): return
+            self.keep(db, trip["id"], self.details(db, trip["id"]) | {"paused_at": iso_now()})
+            row = db.execute("SELECT * FROM drive_activities WHERE user_id=? AND kind='update'", (user_id,)).fetchone()
+        ride = self.ride(user_id)
+        if row and ride and self.app.apns.enabled: self._push_activity(user_id, dict(row), {"event": "update", "content-state": self.activity_state(ride), "stale-date": int(time.time()) + self.PAUSE_SECONDS})
+        self.app.chat.wake()
+
+    def _resume(self, db, user_id, raw):
+        """The iPhone is back. Its motion chip remembers what happened meanwhile, so the same ride goes on."""
+        trip = db.execute("SELECT * FROM trips WHERE user_id=? AND open=1 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
+        if trip:
+            more = self.details(db, trip["id"])
+            if more.get("paused_at"): self.keep(db, trip["id"], more | {"paused_at": None})
+            if trip["mode"] == "car": return
+        since = parse_iso(raw.get("resumed")) if isinstance(raw, dict) and isinstance(raw.get("resumed"), str) else None
+        if not since or raw.get("phase") not in ("moving", "waiting"): return
+        last = db.execute("SELECT * FROM trips WHERE user_id=? AND open=0 AND mode='car' ORDER BY ended_at DESC LIMIT 1", (user_id,)).fetchone()
+        if not last or (utc_now() - parse_iso(last["ended_at"])).total_seconds() > self.RESUME_SECONDS: return
+        more = self.details(db, last["id"])
+        if more.get("by_hand") or more.get("phase") == "left" or json.loads(last["votes"]).get("foot", 0) >= 2 or since > utc_now(): return
+        if db.execute("SELECT COUNT(*) FROM place_visits WHERE user_id=? AND arrived_at>=?", (user_id, last["ended_at"])).fetchone()[0] > 1: return
+        db.execute("DELETE FROM place_visits WHERE user_id=? AND arrived_at>=?", (user_id, last["ended_at"]))
+        if trip: db.execute("UPDATE journey_points SET trip_id=? WHERE trip_id=?", (last["id"], trip["id"])); db.execute("DELETE FROM trips WHERE id=?", (trip["id"],))
+        db.execute("UPDATE trips SET open=1 WHERE id=?", (last["id"],))
+        self.keep(db, last["id"], more | {"phase": "moving", "lost": None, "arriving": None, "paused_at": None})
+
+    def repair(self):
+        """Speeds nobody can drive come from jumps, before 13.17.1. Where nobody went anywhere the ride disappears."""
+        with self.lock, self.app.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for trip in db.execute("SELECT * FROM trips WHERE max_speed>97 AND open=0").fetchall():
+                rows = db.execute("SELECT * FROM journey_points WHERE trip_id=? ORDER BY at", (trip["id"],)).fetchall()
+                reach = max((distance_m(trip["start_latitude"], trip["start_longitude"], r["latitude"], r["longitude"]) for r in rows), default=0)
+                if rows and reach < self.JUMP_REACH: self._drop(db, trip, utc_now()); continue
+                top = 0
+                for a, b in zip(rows, rows[1:]):
+                    seconds = (parse_iso(b["at"]) - parse_iso(a["at"])).total_seconds(); pace = distance_m(a["latitude"], a["longitude"], b["latitude"], b["longitude"]) / max(1, seconds)
+                    if b["speed"] and b["speed"] <= 97 and b["accuracy"] <= 100 and b["speed"] <= pace * 2 + 8: top = max(top, b["speed"])
+                db.execute("UPDATE trips SET max_speed=? WHERE id=?", (top, trip["id"]))
+            db.execute("COMMIT")
+        self.repaired = True
+
+    def _at_named_place(self, db, lat, lon):
+        for row in db.execute("SELECT payload FROM records WHERE kind='geofence' AND deleted_at IS NULL"):
+            with contextlib.suppress(KeyError, TypeError, ValueError):
+                p = json.loads(row[0])
+                if distance_m(lat, lon, p["latitude"], p["longitude"]) <= max(60, float(p.get("radius", 100))): return True
+        return False
+
     def add(self, user_id, raw_points, phase=None):
         points = sorted((p for p in map(self.clean_point, raw_points) if p), key=lambda p: p["at"])
-        phase = self.clean_phase(phase)
+        raw, phase = phase, self.clean_phase(phase)
         if not points and not phase or not self.settings(user_id)["enabled"]: return 0
         events, accepted = [], 0
         with self.lock, self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            self._resume(db, user_id, raw)
             # Getting out ends the drive before the walk is counted, everything else is judged afterwards.
             if phase and phase[0] == "left":
                 for point in [p for p in points if p["at"] <= phase[1]]: accepted += self._step(db, user_id, point, events)
@@ -2309,6 +2767,8 @@ class JourneyService:
         visit = db.execute("SELECT * FROM place_visits WHERE user_id=? AND open=1 ORDER BY arrived_at DESC LIMIT 1", (user_id,)).fetchone()
         trip = db.execute("SELECT * FROM trips WHERE user_id=? AND open=1 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
         trip_id = trip["id"] if trip else None
+        if trip and trip["mode"] == "car" and p["acc"] > 250 and last and (p["at"] - parse_iso(last["at"])).total_seconds() < self.SILENT_SECONDS:
+            return 0    # in a tunnel only a cell tower far away is known; that is no place to draw
         if trip is None and visit is None:
             self._open_visit(db, user_id, p["lat"], p["lon"], p["acc"], p["at"], p["at"])
         elif trip is None:
@@ -2440,7 +2900,7 @@ class JourneyService:
             db.execute("UPDATE trips SET announced=? WHERE id=?", (1 if fresh else 2, trip_id))
             if fresh: events.append(("start", trip_id))
 
-    def _maybe_arrive(self, db, user_id, trip_id, now, events, silent=False):
+    def _maybe_arrive(self, db, user_id, trip_id, now, events, lost=False):
         """Ends the trip once every position of the last minutes lies at one place."""
         rows = db.execute("SELECT * FROM journey_points WHERE trip_id=? ORDER BY at DESC LIMIT 200", (trip_id,)).fetchall()
         if not rows: return
@@ -2454,8 +2914,10 @@ class JourneyService:
         # An iPhone that says it still sits in the car is believed for longer; one that lost its signal while moving even more so.
         more = self.details(db, trip_id) if trip["mode"] == "car" and not parked else {}
         patience = self.PARKED_SECONDS if parked else {"waiting": self.WAIT_SECONDS, "moving": self.SILENT_SECONDS if len(rows) < 2 or first is end else self.WAIT_SECONDS}.get(more.get("phase"), self.STAY_SECONDS)
-        if (now - since).total_seconds() < patience: return
-        lost = more.get("phase") == "moving" and first is end
+        # At home or another place with a name nobody waits for a traffic light that long.
+        if trip["mode"] == "car" and more.get("phase") != "moving" and self._at_named_place(db, end["latitude"], end["longitude"]): patience = min(patience, 180)
+        if (now - since).total_seconds() < patience and not lost: return
+        lost = lost or more.get("phase") == "moving" and first is end
         near = [r for r in rows if r["at"] >= first["at"]]
         best = min(near, key=lambda r: r["accuracy"])
         for row in near: db.execute("UPDATE journey_points SET trip_id=NULL WHERE user_id=? AND at=? AND at>?", (user_id, row["at"], first["at"]))
@@ -2485,17 +2947,24 @@ class JourneyService:
                     if events: due.append((trip["user_id"], events))
                 for key, kind in (("checking", "begin"), ("arriving", "arrive")):
                     until = parse_iso(more.get(key))
+                    # A bus that may still turn out to be one is called "on the way" a little longer instead of a car.
+                    if until and kind == "begin" and until <= now and trip["open"] and self.app.transit.hopeful(trip["id"]) and (now - parse_iso(trip["started_at"])).total_seconds() < 420: continue
                     if until and until <= now: due.append((trip["user_id"], [(kind, trip["id"])]))
         for user_id, events in due: self._announce(user_id, events)
 
     def tick(self):
         """A phone that lies still sends nothing: close trips whose last position is old."""
         if time.monotonic() < self.rest_until: return
+        if not self.repaired: self.repair()
         now = utc_now(); found = []
         with self.lock, self.app.database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             for trip in db.execute("SELECT * FROM trips WHERE open=1").fetchall():
                 last = db.execute("SELECT MAX(at) FROM journey_points WHERE trip_id=?", (trip["id"],)).fetchone()[0]
+                more = self.details(db, trip["id"]); paused = parse_iso(more.get("paused_at"))
+                if last and paused:
+                    if (now - paused).total_seconds() >= self.PAUSE_SECONDS: events = []; self._maybe_arrive(db, trip["user_id"], trip["id"], now, events, lost=True); found.append((trip["user_id"], events))
+                    continue
                 if not last or (now - parse_iso(last)).total_seconds() < self.STAY_SECONDS + 60: continue
                 events = []; self._maybe_arrive(db, trip["user_id"], trip["id"], now, events); found.append((trip["user_id"], events))
             db.execute("COMMIT")
@@ -2520,7 +2989,22 @@ class JourneyService:
         with self.app.database.connect() as db:
             trip = db.execute("SELECT id FROM trips WHERE user_id=? AND open=1 AND mode='car' AND announced>0 ORDER BY started_at DESC LIMIT 1", (user_id,)).fetchone()
             if not trip or self.details(db, trip["id"]).get("source") in ("user", "car"): return
-        if self.settings(user_id)["transit"]: self.app.transit.follow(trip["id"])
+        if self.settings(user_id)["transit"]: self.app.transit.follow(trip["id"]); self.app.ways.follow(trip["id"])
+
+    def way_result(self, trip_id, vehicle, sure):
+        """What lies under the way: rails say train for certain, halts at bus stops only make it likely."""
+        events = []
+        with self.lock, self.app.database.connect() as db:
+            trip, more = db.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone(), self.details(db, trip_id)
+            if not trip or trip["mode"] != "car" or more.get("source") in ("user", "car", "vrr"): return
+            before = dict(more)
+            if sure:
+                more |= {"vehicle": vehicle, "source": "rail"}
+                if more.get("checking"): events.append(("begin", trip_id))
+            elif more.get("source") != "rail": more["hint"] = vehicle
+            if more != before: self.keep(db, trip_id, more)
+        if events: self._announce(trip["user_id"], events)
+        self.app.chat.wake()
 
     def _in_car(self, db, user_id):
         """CarPlay or the car's own Bluetooth: no timetable is needed."""
@@ -2559,7 +3043,8 @@ class JourneyService:
             stops = guess.get("stops") or []; index = int(guess.get("reached") or 0) + 1
             if index < len(stops): found["next_stop"] = stops[index]["name"]
             if stops: found["last_stop"] = stops[min(len(stops) - 1, round(guess.get("reached") or 0))]["name"]
-        elif guess and more.get("source") != "user" and guess["score"] >= TransitService.MAYBE: found["maybe"] = guess["vehicle"]
+        elif guess and more.get("source") not in ("user", "rail") and guess["score"] >= TransitService.MAYBE: found["maybe"] = guess["vehicle"]
+        elif more.get("hint") and more.get("source") not in ("user", "rail", "vrr", "car"): found["maybe"] = more["hint"]
         return found
 
     def _chain(self, db, trip):
@@ -2684,7 +3169,7 @@ class JourneyService:
         threading.Thread(target=work, daemon=True).start()
 
     @staticmethod
-    def activity_state(ride): return {k: ride[k] for k in ("vehicle", "line", "destination", "next_stop", "platform", "delay", "standing", "distance_m", "speed", "arrived") if ride.get(k) is not None}
+    def activity_state(ride): return {k: ride[k] for k in ("vehicle", "line", "destination", "next_stop", "platform", "delay", "standing", "distance_m", "speed", "arrived", "paused") if ride.get(k) is not None}
 
     def _start_activity(self, user_id, trip_id):
         """iOS lets an app begin a Live Activity only while it is open. In the pocket Apple has to start it."""
@@ -2729,12 +3214,14 @@ class JourneyService:
             if not trip: return None
             more = self.details(db, trip["id"]); chain = self._chain(db, trip)
             last = db.execute("SELECT speed,at FROM journey_points WHERE trip_id=? ORDER BY at DESC LIMIT 1", (trip["id"],)).fetchone()
-        quiet = (utc_now() - parse_iso(trip["ended_at"])).total_seconds(); phase = more.get("phase")
+        quiet = (utc_now() - parse_iso(trip["ended_at"])).total_seconds(); phase = more.get("phase"); paused = parse_iso(more.get("paused_at"))
+        if paused and (utc_now() - paused).total_seconds() > 600: return None
         # An iPhone that says where it stands is believed for longer than one that only went silent.
         if quiet > {"waiting": self.WAIT_SECONDS + 60, "moving": 900}.get(phase, 420) or phase == "left" or not self.settings(user_id)["enabled"]: return None
         standing = phase == "waiting"
         value = {"trip_id": trip["id"], "since": chain[0]["started_at"], "vehicle": "unknown" if more.get("checking") else more.get("vehicle", "car"), "standing": standing,
                  "distance_m": round(sum(t["distance_m"] for t in chain)), "speed": 0 if standing else round((last["speed"] or 0) if last else 0, 1)}
+        if paused: value |= {"paused": True, "standing": False, "speed": 0}
         return value | {k: v for k, v in self.described(more).items() if k != "vehicle"}
 
     def driving(self, user_id):
@@ -2793,6 +3280,7 @@ class JourneyService:
             db.execute("DELETE FROM trips WHERE user_id=? AND started_at>=? AND started_at<?", (user_id, a, b))
             db.execute("DELETE FROM place_visits WHERE user_id=? AND departed_at>=? AND arrived_at<?", (user_id, a, b))
             db.execute("DELETE FROM trip_details WHERE trip_id NOT IN (SELECT id FROM trips)")
+            db.execute("DELETE FROM chat_figures_state WHERE name='life'")   # the remembered kilometres go with the ways
 
 
 NOTE_KINDS = {"drawing", "photo", "signal"}
@@ -2979,6 +3467,9 @@ class RJLoveApplication:
         self.notification_hub = NotificationHub(self)
         self.cinema = CinemaService(self)
         self.transit = TransitService(self)
+        self.ways = WayMap(self)
+        self.power = BatteryService(self)
+        self.numbers = ChatNumbers(self)
         self.journeys = JourneyService(self)
         self.care = CareService(self)
         self.duet = DuetService(self)
@@ -4792,7 +5283,7 @@ class RJLoveApplication:
                 "audio_studio_enabled": True,
                 "radio_enabled": True,
                 "live_location_enabled": True,
-                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "sleep_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "ride_finish_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
+                "messenger_enabled": True, "calls_enabled": True, "guarded_enabled": True, "dictating_enabled": True, "hearing_enabled": True, "stickers_enabled": True, "duet_enabled": True, "watch_enabled": True, "watch_locate_enabled": True, "avatar_enabled": True, "sending_enabled": True, "tags_enabled": True, "quiet_enabled": True, "offline_enabled": True, "surroundings_enabled": True, "super_reactions_enabled": True, "message_color_enabled": True, "formats_enabled": True, "nap_enabled": True, "sleep_enabled": True, "nickname_enabled": True, "live_enabled": True, "silent_enabled": True, "scheduled_enabled": True, "surprises_enabled": True, "fart_status_enabled": True, "storage_enabled": True, "local_transcript_enabled": True, "chat_events_enabled": True, "search_enabled": True, "speech_enabled": True, "speech_ready": bool(self.speech.key()), "chunked_uploads": True, "journey_enabled": True, "ride_enabled": True, "ride_finish_enabled": True, "battery_history_enabled": True, "chat_numbers_enabled": True, "care_enabled": True, "places_enabled": True, "notice_enabled": True, "topics_editable": True, "effects_enabled": True, "love_notes_paged": True, "voice_heard_enabled": True, "love_notes_enabled": True, "profile_refresh_enabled": True,
                 "latest_app_version": self.latest_app_version(),
                 "widget_url": self.widget_path(user_id),
                 "radio_background_push_configured": self.apns.enabled,
@@ -4954,6 +5445,9 @@ class RJLoveApplication:
                 if hasattr(self, "happenings"): self.journeys.pulse()
             with contextlib.suppress(Exception):
                 if hasattr(self, "happenings"): self.care.pulse()
+            try:
+                if hasattr(self, "happenings"): self.numbers.work()
+            except Exception: self.logger.exception("Chat-Zahlen konnten nicht weitergezählt werden")
 
     def _cleanup_loop(self) -> None:
         rounds = 0
@@ -5066,7 +5560,36 @@ class NapService:
     def one(self, user_id, now=None):
         row, now = self.row(user_id), now or utc_now()
         if not row or row["ended_at"] or parse_iso(row["until"]) <= now: return None
-        return {"kind": row["kind"], "since": row["since"], "until": row["until"], "quiet": bool(row["quiet"]), "source": "hand" if row["source"] == "hand" else "watch", "asleep": bool(row["asleep"])} | ({"by": "phone"} if row["source"] == "phone" else {})
+        return {"kind": row["kind"], "since": row["since"], "until": row["until"], "quiet": bool(row["quiet"]), "source": "hand" if row["source"] == "hand" else "watch", "asleep": bool(row["asleep"])} | ({"by": "phone"} if row["source"] == "phone" else {}) | self.marks(user_id, row["since"])
+
+    # Who or what began and ended it: "hand" and "wrist" (by oneself on the iPhone or the watch), "watch" and "phone" (noticed),
+    # "app" (RJ Love was opened), "health" (Apple wrote the night down) and "time" (it ran out).
+
+    def marks(self, user_id, since):
+        with self.app.database.connect() as db: row = db.execute("SELECT * FROM nap_log WHERE user_id=? AND start_at=?", (user_id, since)).fetchone()
+        return {} if not row else {"started_by": row["started_by"]} | ({"asleep_at": row["asleep_at"], "asleep_by": row["asleep_by"]} if row["asleep_at"] else {})
+
+    def last(self, user_id, now=None):
+        """The newest sleep that is over, for a day."""
+        now = now or utc_now()
+        with self.app.database.connect() as db: row = db.execute("SELECT * FROM nap_log WHERE user_id=? AND end_at IS NOT NULL ORDER BY start_at DESC LIMIT 6", (user_id,)).fetchall()
+        # Only tried out for a minute: that does not hide the real one before.
+        real = [r for r in row if dt.timedelta(minutes=2) <= parse_iso(r["end_at"]) - parse_iso(r["start_at"])]
+        return self.told(real[0]) if real and now - parse_iso(real[0]["end_at"]) <= dt.timedelta(hours=24) else None
+
+    @staticmethod
+    def told(row): return {k: row[k] for k in ("kind", "start_at", "end_at", "started_by", "asleep_at", "asleep_by", "ended_by") if row[k]}
+
+    def log(self, user_id, since, kind, by, asleep_at=None):
+        with self.app.database.connect() as db: db.execute("INSERT OR REPLACE INTO nap_log VALUES(?,?,?,?,?,?,NULL,NULL)", (user_id, since, kind, by, asleep_at, by if asleep_at else None))
+
+    def close(self, user_id, since, at, by):
+        with self.app.database.connect() as db: db.execute("UPDATE nap_log SET end_at=?,ended_by=? WHERE user_id=? AND start_at=? AND end_at IS NULL", (iso(max(at, parse_iso(since))), by, user_id, since))
+
+    def expire(self, user_id, now):
+        """Nobody ended it, it simply ran out."""
+        row = self.row(user_id)
+        if row and not row["ended_at"] and parse_iso(row["until"]) <= now: self.close(user_id, row["since"], parse_iso(row["until"]), "time")
 
     def auto(self, user_id):
         """On for everybody since 13.17. Whoever switched it off stays off."""
@@ -5076,10 +5599,11 @@ class NapService:
     def answer(self, user_id):
         return {"mine": self.one(user_id), "theirs": self.one(next(iter(self.app.partner_ids(user_id)), None)), "auto": self.auto(user_id)}
 
-    def post(self, user_id, what, body):
-        if what == "start": self.start(user_id, body)
+    def post(self, user_id, what, body, device=None):
+        hand = "wrist" if device == "watch" else "hand"
+        if what == "start": self.start(user_id, body, hand)
         elif what == "move": self.move(user_id, body)
-        elif what == "end": self.end(user_id)
+        elif what == "end": self.end(user_id, by=hand)
         elif what == "auto":
             if type(body.get("on")) is not bool: raise APIError(400, "invalid_nap", "Bitte an oder aus wählen.")
             with self.app.database.connect() as db: db.execute("INSERT OR REPLACE INTO nap_choice VALUES(?,?)", (user_id, int(body["on"])))
@@ -5101,7 +5625,7 @@ class NapService:
         if until is None or not now < until <= (since or now) + self.LONGEST + dt.timedelta(seconds=30): raise APIError(400, "invalid_nap", "Ein Nickerchen dauert höchstens vier Stunden.")
         return until
 
-    def start(self, user_id, body):
+    def start(self, user_id, body, by="hand"):
         kind, quiet = body.get("kind", "nap"), body.get("quiet", True)
         if kind not in {"nap", "rest"} or type(quiet) is not bool: raise APIError(400, "invalid_nap", "Diese Auswahl ist ungültig.")
         until, old, note = self.deadline(body.get("until")), self.one(user_id), None
@@ -5112,9 +5636,13 @@ class NapService:
             if not standing:
                 self.app.notice.set(user_id, {"text": words, "repeats": True, "hold": 0, "until": iso(until)})
                 with self.app.database.connect() as db: note = self.app.notice.one(db, user_id)["id"]
+        now = iso_now()
+        if old: self.close(user_id, old["since"], utc_now(), by)
+        else: self.expire(user_id, utc_now())
+        self.log(user_id, now, kind, by)
         with self.app.database.connect() as db:
             before = db.execute("SELECT note_id FROM naps WHERE user_id=?", (user_id,)).fetchone()
-            db.execute("INSERT OR REPLACE INTO naps(user_id,kind,since,until,quiet,source,asleep,note_id,ended_at) VALUES(?,?,?,?,?,'hand',0,?,NULL)", (user_id, kind, iso_now(), iso(until), int(quiet), note or (before["note_id"] if before and old else None)))
+            db.execute("INSERT OR REPLACE INTO naps(user_id,kind,since,until,quiet,source,asleep,note_id,ended_at) VALUES(?,?,?,?,?,'hand',0,?,NULL)", (user_id, kind, now, iso(until), int(quiet), note or (before["note_id"] if before and old else None)))
         if not old or old["source"] == "watch":
             name = (self.app.user_by_id(user_id) or {"display_name": "Schatzi"})["display_name"]
             clock = until.astimezone(self.app.timezone).strftime("%H:%M")
@@ -5129,13 +5657,14 @@ class NapService:
             db.execute("UPDATE naps SET until=?,source='hand' WHERE user_id=?", (until, user_id))
             db.execute("UPDATE chat_notices SET until=? WHERE user_id=? AND id=(SELECT note_id FROM naps WHERE user_id=?)", (until, user_id, user_id))
 
-    def end(self, user_id, tell=True, at=None):
+    def end(self, user_id, tell=True, at=None, by="hand"):
         nap = self.one(user_id)
         if not nap: return
         with self.app.database.connect() as db:
             # Two devices may say it at the same moment: only the first one counts.
             if not db.execute("UPDATE naps SET ended_at=? WHERE user_id=? AND ended_at IS NULL", (iso_now(), user_id)).rowcount: return
             db.execute("DELETE FROM chat_notices WHERE user_id=? AND id=(SELECT note_id FROM naps WHERE user_id=?)", (user_id, user_id))
+        self.close(user_id, nap["since"], at or utc_now(), by)
         self.app.notice.follow_quiet(user_id)
         if nap["asleep"] or nap["source"] == "watch": self.app.sleep.woke(user_id, at)
         if nap["kind"] != "rest" or nap["asleep"]: self.app.sleep.nap(user_id, parse_iso(nap["since"]), at or utc_now(), nap["source"])
@@ -5156,7 +5685,7 @@ class NapService:
         if not body["asleep"]:
             # An iPhone in the hand only corrects its own guess: a nap by hand is asked about, and the watch knows better.
             if by == "phone" and nap and row["source"] != "phone": return False
-            if nap and at > parse_iso(nap["since"]) + dt.timedelta(minutes=3): self.end(user_id, at=at); return True
+            if nap and at > parse_iso(nap["since"]) + dt.timedelta(minutes=3): self.end(user_id, at=at, by=by); return True
             self.app.sleep.woke(user_id, at)
             return False
         # Whoever has RJ Love open right now does not sleep, whatever the pulse says.
@@ -5165,13 +5694,16 @@ class NapService:
         until = iso(now + (self.NIGHT if night else self.TRUST))
         if nap and nap["source"] == "hand":
             self.app.sleep.begin(user_id, max(at, parse_iso(nap["since"])), by)
+            with self.app.database.connect() as db: db.execute("UPDATE nap_log SET asleep_at=?,asleep_by=? WHERE user_id=? AND start_at=? AND asleep_at IS NULL", (iso(max(at, parse_iso(nap["since"]))), by, user_id, nap["since"]))
             with self.app.database.connect() as db: return bool(db.execute("UPDATE naps SET asleep=1 WHERE user_id=? AND asleep=0", (user_id,)).rowcount)
         if nap:
             with self.app.database.connect() as db: db.execute("UPDATE naps SET until=?,source=CASE WHEN ?='watch' THEN 'watch' ELSE source END WHERE user_id=?", (until, by, user_id))
             return True
         # Whoever just said "I am awake" is not put to sleep again by older values.
         if row and row["ended_at"] and not (at > parse_iso(row["ended_at"]) and now > parse_iso(row["ended_at"]) + self.AGAIN): return False
+        self.expire(user_id, now)
         since = self.app.sleep.begin(user_id, at, by)
+        self.log(user_id, iso(since), "sleep", by, iso(since))
         with self.app.database.connect() as db:
             db.execute("INSERT OR REPLACE INTO naps(user_id,kind,since,until,quiet,source,asleep,note_id,ended_at) VALUES(?,'sleep',?,?,0,?,1,NULL,NULL)", (user_id, iso(since), until, by))
         return True
@@ -5248,7 +5780,7 @@ class SleepService:
         """Somebody uses RJ Love. Then a sleep that was only noticed is over."""
         nap = self.app.naps.one(user_id)
         if nap and nap["source"] == "watch":
-            if utc_now() - parse_iso(nap["since"]) > dt.timedelta(minutes=3): self.app.naps.end(user_id); self.app.naps.changed()
+            if utc_now() - parse_iso(nap["since"]) > dt.timedelta(minutes=3): self.app.naps.end(user_id, by="app"); self.app.naps.changed()
         elif not nap: self.woke(user_id)
 
     def signs(self, user_id, body):
@@ -5310,7 +5842,7 @@ class SleepService:
         # Apple writes the phases after getting up: whoever was thought to be asleep is awake since then.
         nap = self.app.naps.one(user_id)
         if not summary.get("estimated") and nap and nap["source"] == "watch" and end > parse_iso(nap["since"]) + dt.timedelta(minutes=20) and utc_now() - end < self.RECENT:
-            self.app.naps.end(user_id, at=end); self.app.naps.changed()
+            self.app.naps.end(user_id, at=end, by="health"); self.app.naps.changed()
         if changed: self.app.happenings.refresh("sleep", changed); self.app.chat.wake()
         return bool(changed)
 
@@ -5365,7 +5897,7 @@ class SleepService:
         """Every minute: has somebody got up, and does the other one know how the night was?"""
         now = now or utc_now()
         for user in self.app.config["users"]:
-            try: self.morning(user["id"], now); self.look(user["id"], now)
+            try: self.app.naps.expire(user["id"], now); self.morning(user["id"], now); self.look(user["id"], now)
             except Exception: self.app.logger.exception("Schlafbericht konnte nicht erstellt werden")
 
     def look(self, user_id, now):
@@ -5439,6 +5971,8 @@ class SleepService:
         value = {"shared": self.choice(user_id, db)["share"]}
         if night and now - parse_iso(night["end_at"]) < dt.timedelta(hours=40): value["night"] = self.brief(night)
         if state["woke_at"] and now - parse_iso(state["woke_at"]) < dt.timedelta(hours=16): value["woke_at"] = state["woke_at"]
+        last = self.app.naps.last(user_id, now)
+        if last: value["last_nap"] = last
         return value
 
     def overview(self, db, user_id):
@@ -5463,7 +5997,7 @@ class SleepService:
                 first = (self.local(utc_now()).date() - dt.timedelta(days=days - 1)).isoformat()
                 rows = db.execute("SELECT * FROM sleep_nights WHERE user_id=? AND day>=? ORDER BY day DESC", (person, first)).fetchall()
                 naps = db.execute("SELECT start_at,end_at,minutes,source FROM sleep_naps WHERE user_id=? AND start_at>=? ORDER BY start_at DESC LIMIT 800", (person, iso(utc_now() - dt.timedelta(days=days)))).fetchall()
-                return {"nights": [self.brief(r) for r in rows], "naps": [dict(r) for r in naps], "first": db.execute("SELECT min(day) FROM sleep_nights WHERE user_id=?", (person,)).fetchone()[0]}
+                return {"nights": [self.brief(r) for r in rows], "naps": [dict(r) for r in naps], "log": [self.app.naps.told(r) for r in db.execute("SELECT * FROM nap_log WHERE user_id=? AND start_at>=? AND end_at IS NOT NULL ORDER BY start_at DESC LIMIT 30", (person, iso(utc_now() - dt.timedelta(days=days))))], "first": db.execute("SELECT min(day) FROM sleep_nights WHERE user_id=?", (person,)).fetchone()[0]}
             if parts[2:] == ["night"]:
                 row = db.execute("SELECT * FROM sleep_nights WHERE user_id=? AND id=?", (person, query.get("id", [""])[0].upper())).fetchone()
                 if not row: raise APIError(404, "night_missing", "Diese Nacht gibt es nicht mehr.")
@@ -7396,7 +7930,7 @@ class ChatService:
         if parts == ["v1", "chat", "stickers"]: return self.mark_stickers(user_id, body)
         if parts == ["v1", "chat", "theme"]: return self.set_theme(user_id, body)
         if len(parts) == 4 and parts[2] == "effects": return self.app.effects.post(user_id, parts[3], body)
-        if len(parts) == 4 and parts[2] == "nap": return self.app.naps.post(user_id, parts[3], body)
+        if len(parts) == 4 and parts[2] == "nap": return self.app.naps.post(user_id, parts[3], body, (getattr(handler, "headers", None) or {}).get("X-RJ-Device"))
         if len(parts) == 4 and parts[2] == "notice": return self.app.notice.post(user_id, parts[3], body)
         if parts == ["v1", "chat", "tags", "rename"]: return self.rename_tag(body)
         if parts == ["v1", "chat", "tags", "delete"]: return self.delete_tag(body)
@@ -9832,6 +10366,13 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/v1/care":
                 self.send_json(200,self.app.care.feed(self.current_user()));return
+            if path in ("/v1/battery","/v1/battery/log"):
+                user_id=self.current_user()
+                self.send_json(200,self.app.power.overview() if path=="/v1/battery" else self.app.power.lines(parse_iso(query.get("from",[None])[0]),parse_iso(query.get("to",[None])[0])));return
+            if path == "/v1/chat-numbers/life":
+                self.current_user();self.send_json(200,self.app.numbers.life());return
+            if path == "/v1/chat-numbers":
+                self.current_user();self.send_json(200,self.app.numbers.overview());return
             if path == "/v1/journey":
                 self._journey_get(self.current_user(),query);return
             if path == "/v1/love-notes":
@@ -10045,6 +10586,10 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200,self.app.journeys.save_settings(user_id,self.read_json()));return
             if path == "/v1/journey/correct":
                 body=self.read_json();self.send_json(200,self.app.journeys.correct(user_id,safe_text(body.get("trip_id",""),64,allow_empty=False),body.get("vehicle")));return
+            if path == "/v1/chat-numbers":
+                self.send_json(200,self.app.numbers.post(self.read_json()));return
+            if path == "/v1/battery/health":
+                self.send_json(200,self.app.power.health(user_id,self.read_json()));return
             if path == "/v1/journey/finish":
                 body=self.read_json();self.send_json(200,self.app.journeys.finish(user_id,safe_text(body.get("trip_id",""),64,allow_empty=False),body.get("keep")));return
             if path == "/v1/drive-activity":
@@ -10738,12 +11283,14 @@ class RJLoveRequestHandler(BaseHTTPRequestHandler):
             live=self.app.live_location_until(user_id,db)
         with self.app.presence_condition:self.app.presence_condition.notify_all()
         self._after_presence(user_id,before,merged,points+[update],body.get("ride"))
+        if isinstance(body.get("permissions"),dict) and body["permissions"].get("closed") is True:
+            with contextlib.suppress(Exception):self.app.journeys.interrupt(user_id)
         self.app.push_live_updates()
         self.send_json(200,{"updated_at":now,"live_until":live,"ride":self.app.journeys.own_ride(user_id)})
 
     def _after_presence(self,user_id,before,merged,points,ride=None):
         """Follow-ups that must never make the phone repeat its report."""
-        for step in (lambda:self.app.journeys.add(user_id,points,ride),lambda:self.app.care.from_phone(user_id,points),lambda:self.app.wake_for_run(user_id,before,merged),lambda:self.app.battery_changed(user_id,before,merged),lambda:self.app.app_updated(user_id,before,merged)):
+        for step in (lambda:self.app.journeys.add(user_id,points,ride),lambda:self.app.care.from_phone(user_id,points),lambda:self.app.wake_for_run(user_id,before,merged),lambda:self.app.battery_changed(user_id,before,merged),lambda:self.app.power.note(user_id,merged),lambda:self.app.app_updated(user_id,before,merged)):
             try:step()
             except Exception:self.app.logger.exception("Folgemeldung konnte nicht verarbeitet werden")
 
@@ -12036,7 +12583,7 @@ def main() -> int:
         app.configure_push_automatically(force=True)
         app.logger.info("Push: %s", app.push_setup_status)
         app.apns.live_checks = True
-        app.transit.live = True; app.journeys.rest_until = time.monotonic() + 240
+        app.transit.live = app.ways.live = True; app.journeys.rest_until = time.monotonic() + 240
         if app.apns.enabled: threading.Thread(target=app.apns.verify, daemon=True).start()
         app.safe_import_bundled_releases()
         server = build_server(app)

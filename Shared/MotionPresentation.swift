@@ -17,6 +17,7 @@ extension PresencePayload.Ride {
     /// Behind the name: "fährt gerade Auto".
     var words: String {
         switch vehicle {
+        case _ where paused == true: "ist unterwegs, gerade ohne Signal"
         case "bus": "sitzt im Bus" + number
         case "tram": "sitzt in der Bahn" + number
         case "train": "sitzt im Zug" + number
@@ -24,9 +25,12 @@ extension PresencePayload.Ride {
         default: standing == true ? "steht gerade im Auto" : "fährt gerade Auto"
         }
     }
+    /// "Du" needs its own verbs.
+    var ownWords: String { switch vehicle { case "bus": "sitzt im Bus" + number; case "tram": "sitzt in der Bahn" + number; case "train": "sitzt im Zug" + number; case "unknown": "bist unterwegs"; default: standing == true ? "stehst gerade im Auto" : "fährst gerade Auto" } }
     /// For the one who drives.
     var ownTitle: String {
         if arrived != nil { return "Gut angekommen" }
+        if paused == true { return "Fahrt macht Pause" }
         switch vehicle { case "bus": return "Bus" + number; case "tram": return "Bahn" + number; case "train": return "Zug" + number; case "unknown": return "Gute Fahrt"; default: return standing == true ? "Kurze Pause" : "Gute Fahrt" }
     }
     var kilometers: String? { distance.map { $0 < 950 ? "\(Int(($0 / 50).rounded()) * 50) m" : ($0 / 1000).formatted(.number.precision(.fractionLength($0 < 100_000 ? 1 : 0)).locale(Locale(identifier: "de_DE"))) + " km" } }

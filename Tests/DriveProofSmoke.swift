@@ -38,6 +38,18 @@ import Foundation
         check("Fahrrad", run(drive(7), .bike), never)
         check("einmal weit weg", run([fix(0, 0, 0, 0), fix(20, 0, 0, 0), fix(24, 400, 0, 30), fix(40, 0, 0, 0), fix(60, 0, 0, 0)], .car), never)
         for (v, e, a, ok) in [(298.0, 1.0, 30.0, false), (12, -1, 10, false), (12, 1, 10, true), (12, 9, 10, false), (12, 1, 90, false)] { let good = (DriveProof.trusted(speed: v, error: e, accuracy: a) != nil) == ok; if !good { failures += 1 }; print(good ? "ok  " : "FEHLER", "Tempo \(v) ±\(e)") }
+        // What the motion chip remembers after RJ Love was closed on the way.
+        let base = Date(timeIntervalSince1970: 1_800_000_000), t = { (m: Double) in base.addingTimeInterval(m * 60) }
+        func piece(_ m: Double, _ chip: DriveProof.Chip) -> RideStory.Piece { .init(start: t(m), chip: chip) }
+        func story(_ name: String, _ pieces: [RideStory.Piece], _ steps: [Int], _ end: Double, _ want: RideStory.Verdict) {
+            let got = RideStory.judge(pieces, steps: steps, from: t(0), until: t(end)), good = got == want; if !good { failures += 1 }; print(good ? "ok  " : "FEHLER", name, good ? "" : "\(got)")
+        }
+        story("geschlossen und weitergefahren", [piece(0, .car), piece(9, .still)], [], 10, .riding(since: t(0)))
+        story("ausgestiegen und gegangen", [piece(0, .car), piece(5, .foot), piece(9, .still)], [420], 10, .left(at: t(5)))
+        story("kurz zur Bahntür", [piece(0, .car), piece(5, .foot), piece(5.7, .car)], [], 10, .riding(since: t(0)))
+        story("Handy wackelt ohne Schritte", [piece(0, .car), piece(5, .foot), piece(8, .car)], [6], 10, .riding(since: t(0)))
+        story("lange nichts", [piece(0, .still)], [], 40, .unknown)
+        for (steps, lately, seconds, ok) in [(220, 100, 120.0, true), (40, 40, 30, false), (200, 0, 120, false), (60, 30, 200, false)] { let good = RideStory.walking(steps: steps, lately: lately, seconds: seconds) == ok; if !good { failures += 1 }; print(good ? "ok  " : "FEHLER", "\(steps) Schritte in \(Int(seconds)) s") }
         if failures > 0 { print(failures, "Fehler"); exit(1) }
         print("DriveProofSmoke bestanden")
     }

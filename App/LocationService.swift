@@ -167,7 +167,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     private func applyPace() {
         let active = UIApplication.shared.applicationState == .active
         if answering > .now { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = kCLDistanceFilterNone }
-        else if isLive { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 5 }
+        else if isLive { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = RideSense.shared.inside ? kCLDistanceFilterNone : 3 }
         else if pace == .driving { closeUp = RideSense.shared.inside; manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = closeUp ? 15 : 35 }
         // Somebody waits for this person: the way counts, also on foot and in the bus.
         else if CompanionGuide.shared.trip != nil { manager.desiredAccuracy = kCLLocationAccuracyBest; manager.distanceFilter = 20 }
@@ -200,8 +200,10 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         if location.speed > 2.5 { stillSince = nil; return }
         if stillSince == nil { stillSince = .now }
         let still = Date.now.timeIntervalSince(stillSince ?? .now)
-        if still > 240, motion == "Stationär" { setPace(.resting) } else if still > 420, motion != "Auto" { setPace(DeviceStatusService.shared.motionAuthorization == .authorized ? .resting : .unknown) }
+        // Where somebody lives or works nothing has to be watched closely for long.
+        if still > (atKnownPlace(location) ? 100 : 240), motion == "Stationär" { setPace(.resting) } else if still > 420, motion != "Auto" { setPace(DeviceStatusService.shared.motionAuthorization == .authorized ? .resting : .unknown) }
     }
+    private func atKnownPlace(_ location: CLLocation) -> Bool { manager.monitoredRegions.contains { $0.identifier.hasPrefix("rjlove.") && ($0 as? CLCircularRegion)?.contains(location.coordinate) == true } }
     private static let anchorID = "rjlove-anchor"
     /// A small circle around the current position. Leaving it lets iOS start RJ Love again after it was closed.
     private func anchor() {
@@ -216,7 +218,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     /// iOS is ending the app. A few seconds are left for the last position and the hint.
     func prepareForTermination() {
         guard sharingEnabled else { return }
-        anchor()
+        anchor(); RideSense.shared.interrupted()
+        manager.startMonitoringSignificantLocationChanges(); if backgroundSharingEnabled { manager.startMonitoringVisits() }
         guard let last = lastLocation ?? manager.location, let request = BackgroundLocationUploader.shared.finalRequest(last) else { return }
         let done = DispatchSemaphore(value: 0)
         URLSession(configuration: .ephemeral).dataTask(with: request) { _, _, _ in done.signal() }.resume()
@@ -227,6 +230,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     func resumeAfterLaunch() {
         guard sharingEnabled else { return }
         if UIApplication.shared.applicationState != .active { enterBackground() }
+        RideSense.shared.catchUp()
     }
     func start() {
         guard sharingEnabled else { return }
@@ -362,7 +366,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
     }
 
     func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
-        if region.identifier == Self.anchorID { answerRequest(until: nil); return }
+        if region.identifier == Self.anchorID { RideSense.shared.catchUp(); answerRequest(until: nil); return }
         guard sharingEnabled, region.identifier.hasPrefix("rjlove.") else { return }
         onGeofenceEvent?(String(region.identifier.dropFirst("rjlove.".count)), placeNames[region.identifier] ?? "Ort", "exit")
         answerRequest(until: nil)
@@ -396,7 +400,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         let moved = lastSent.map { location.distance(from: $0) } ?? .greatestFiniteMagnitude
         // While the car really moves everything goes out every few seconds, so the way can be followed live. At a red light 20 seconds are enough.
         let service = LocationService.shared
-        let pause: Double = service.isLive ? 5 : RideSense.shared.fresh ? 8 : service.isDriving ? (RideSense.shared.inside && location.speed > 1 ? 6 : 20) : CompanionGuide.shared.trip != nil ? 20 : 60
+        let pause: Double = service.isLive ? (location.speed > 1 || RideSense.shared.inside ? 2 : 5) : RideSense.shared.fresh ? 8 : service.isDriving ? (RideSense.shared.inside && location.speed > 1 ? 6 : 20) : CompanionGuide.shared.trip != nil ? 20 : 60
         guard force || Date.now.timeIntervalSince(lastUpload) >= pause || moved >= 150 && !service.isDriving else { return }
         guard let bytes = UserDefaults.standard.data(forKey: AppState.profileKey),
               let profile = try? JSONDecoder().decode(ServerProfile.self, from: bytes),

@@ -13,6 +13,11 @@ struct JourneyView: View {
     @State private var renaming: PlaceVisit?
     @State private var newName = ""
     @State private var picking = false
+    /// The day in the strip, and the moment somebody pulled it to.
+    @State private var stripDay: Date?
+    @State private var moment: Date?
+    @State private var power: [BatteryPoint] = []
+    @State private var story: DayStory?
 
     private var people: [(id: String, name: String)] {
         [app.partner.map { ($0.id, $0.displayName) }, app.me.map { ($0.id, "Du") }].compactMap { $0 }
@@ -31,12 +36,13 @@ struct JourneyView: View {
                 } else if model.days.isEmpty, model.journey != nil {
                     ContentUnavailableView("Noch keine Wege", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath", description: Text("Orte und Fahrten erscheinen hier von selbst, sobald der Standort geteilt wird."))
                 }
+                if let story, !story.stretches.isEmpty || !story.battery.isEmpty, model.journey?.shared != false { DayStrip(story: story, name: name) { date in moment = date; follow(date) } }
                 summary
                 ForEach(model.days, id: \.day) { day in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(Calendar.current.isDateInToday(day.day) ? "Heute" : Calendar.current.isDateInYesterday(day.day) ? "Gestern" : day.day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                             .font(.title3.weight(.bold)).padding(.bottom, 12)
-                        band(day.day, day.items).padding(.bottom, 16)
+                        Button { Haptics.selection(); stripDay = day.day; build() } label: { band(day.day, day.items).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diesen Tag in der Zeitleiste zeigen").padding(.bottom, 16)
                         ForEach(Array(day.items.enumerated()), id: \.element.id) { index, item in
                             row(item, first: index == 0, last: index == day.items.count - 1)
                         }
@@ -65,11 +71,32 @@ struct JourneyView: View {
             // A running trip keeps growing while you watch.
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(model.journey?.trips.last?.open == true ? 10 : 45)); if model.isToday, !Task.isCancelled { await model.load(api: app.api) } }
         }
-        .onChange(of: model.person) { _, _ in reload() }.onChange(of: model.span) { _, _ in reload() }.onChange(of: model.day) { _, _ in reload() }
+        .onChange(of: model.journey?.visits, initial: true) { _, _ in if model.journey != nil { build() } }.onChange(of: model.journey?.trips) { _, _ in build() }
+        .onChange(of: model.person) { _, _ in story = nil; reload() }.onChange(of: model.span) { _, _ in reload() }.onChange(of: model.day) { _, _ in reload() }
         .refreshable { await model.load(api: app.api); fit() }
         .accessibilityIdentifier("journey")
     }
-    private func reload() { selected = nil; Task { await model.load(api: app.api); fit() } }
+    /// The chosen day, or the newest one of the visible span.
+    private func build() {
+        let day = stripDay.flatMap { $0 >= model.start && $0 < model.end ? $0 : nil } ?? model.day
+        var items: [JourneyItem] = (model.journey?.visits ?? []).map(JourneyItem.visit) + (model.journey?.trips ?? []).filter { $0.open || $0.distance >= 150 }.map(JourneyItem.trip)
+        items.sort { $0.date < $1.date }
+        var next = DayStory(day: day, items: items); if story?.day == day { next.battery = power }
+        let fresh = story?.day != day; story = next
+        if fresh { power = []; moment = nil }
+        Task {
+            #if DEBUG
+            if SurroundingsService.preview { power = BatteryHistory.Samples.lines(hours: 24, until: min(.now, next.end))[model.person] ?? []; story?.battery = power; return }
+            #endif
+            guard app.features?.batteryHistoryEnabled == true, let lines = try? await app.api.batteryLines(from: day, to: next.end), story?.day == day else { return }
+            power = lines[model.person] ?? []; story?.battery = power
+        }
+    }
+    private func follow(_ date: Date?) {
+        guard let date, let spot = story?.spot(at: date) else { return }
+        position = .camera(MapCamera(centerCoordinate: spot, distance: 2600))
+    }
+    private func reload() { selected = nil; moment = nil; Task { await model.load(api: app.api); fit() } }
 
     private var controls: some View {
         VStack(spacing: 12) {
@@ -98,10 +125,11 @@ struct JourneyView: View {
             ForEach((model.journey?.trips ?? []).filter { $0.open || $0.distance >= 150 }) { trip in
                 MapPolyline(coordinates: trip.line).stroke(TripStyle.tint(trip).opacity(selected == nil || selected == trip.id ? 0.95 : 0.3), style: StrokeStyle(lineWidth: selected == trip.id ? 7 : model.span == .day ? 5 : 3.5, lineCap: .round, lineJoin: .round, dash: trip.mode == "walk" ? [1, 8] : []))
             }
+            if let moment, let spot = story?.spot(at: moment) { Annotation("", coordinate: spot) { PartnerAvatar(name: name, size: 40, mine: model.person == app.me?.id).overlay { Circle().strokeBorder(.white, lineWidth: 3) }.shadow(color: .black.opacity(0.3), radius: 4, y: 2) } }
         }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
-        .frame(height: 400).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
+        .frame(height: 340).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
         .overlay(alignment: .topTrailing) {
             Button { fit() } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass").frame(width: 40, height: 40) }.glassEffect(.regular.interactive(), in: Circle()).padding(12).accessibilityLabel("Alles zeigen")
         }
@@ -345,7 +373,7 @@ struct TripDetailView: View {
             } catch { problem = error.localizedDescription }
         }
     }
-    private var riding: String { var ride = PresencePayload.Ride(); ride.vehicle = trip.kind; ride.line = trip.line_; return ride.words }
+    private var riding: String { var ride = PresencePayload.Ride(); ride.vehicle = trip.kind; ride.line = trip.line_; return name == "Du" ? ride.ownWords : ride.words }
     /// What the timetable knew: line, direction, stop and platform.
     @ViewBuilder private var publicWay: some View {
         if trip.kind != "car", trip.line_ != nil || trip.stop != nil {

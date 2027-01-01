@@ -51,7 +51,7 @@ import UIKit
     static func journey(owner: String) -> Journey {
         func at(_ hours: Double) -> String { Date.now.addingTimeInterval(-hours*3600).rjISO8601 }
         func way(_ a: (Double,Double), _ b: (Double,Double), _ from: Double, _ to: Double, _ speed: Double) -> [TrackPoint] {
-            (0...24).map { step in let t=Double(step)/24; return TrackPoint(latitude:a.0+(b.0-a.0)*t+sin(t * .pi*2)*0.0024,longitude:a.1+(b.1-a.1)*t+sin(t * .pi)*0.004,accuracy:8,speed:speed*(0.35+sin(t * .pi)*0.8),at:at(from+(to-from)*t)) }
+            (0...24).map { step in let t=Double(step)/24; return TrackPoint(latitude:a.0+(b.0-a.0)*t+sin(t * .pi*2)*0.0024,longitude:a.1+(b.1-a.1)*t+sin(t * .pi)*0.004,accuracy:8,speed:speed>5&&(9...12).contains(step) ? 0.4:speed>5&&(7...15).contains(step) ? 3.5:speed*(0.35+sin(t * .pi)*0.8),at:at(from+(to-from)*t)) }
         }
         let home=(51.2277,6.7735),park=(51.2205,6.7990),lake=(51.2560,6.7420)
         let ride=ride(ProcessInfo.processInfo.arguments.first{$0.hasPrefix("--preview-ride=")}.map{String($0.dropFirst(15))})

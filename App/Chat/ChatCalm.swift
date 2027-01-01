@@ -143,6 +143,7 @@ struct CalmSheet: View {
                 }
                 Spacer(minLength: 0)
             }
+            if let nap = presence?.napping { NapTraceLines(nap: nap) }
             if let label = rest?.label, !label.isEmpty, label != "Ruhezeit", presence?.napping == nil, label != presence?.visibleStatus { Text("„\(label)“").font(.subheadline) }
             if rest != nil, focus { Label("Auch der iPhone-Fokus ist an", systemImage: "moon.fill").font(.subheadline.weight(.medium)).foregroundStyle(LovePalette.violet) }
             if rest != nil || focus {

@@ -17,6 +17,7 @@ struct WatchPartner: View {
                 if model.features?.careEnabled == true { WatchCareCard() }
                 source
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) { ForEach(facts) { cell($0) } }
+                if let trace = model.sleep?.theirs.lastNap, model.presence?.napping == nil { WatchTrace(trace: trace) }
                 if let night = model.sleep?.theirs.night { WatchNight(title: "Schlaf von \(model.name)", night: night) }
                 hearts
                 if let stamp = (model.presence?.updatedAt ?? model.presence?.reportedAt)?.rjDate { Text("Stand: \(stamp.formatted(.relative(presentation: .named)))").font(.caption2).foregroundStyle(.tertiary) }

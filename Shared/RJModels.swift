@@ -82,6 +82,9 @@ struct PresencePayload: Codable, Hashable, Sendable {
         var kind: String; var since: String; var until: String; var quiet: Bool?; var source: String?; var asleep: Bool?
         /// "phone" when only an iPhone that lies still says so. That is a guess.
         var by: String? = nil
+        /// Who or what began it, and noticed the sleep: hand, wrist, watch or phone. From server 13.18.0 on.
+        var startedBy: String? = nil, asleepAt: String? = nil, asleepBy: String? = nil
+        enum CodingKeys: String, CodingKey { case kind, since, until, quiet, source, asleep, by; case startedBy = "started_by", asleepAt = "asleep_at", asleepBy = "asleep_by" }
         var start: Date { since.rjDate ?? .now }
         var end: Date { until.rjDate ?? .distantPast }
         var byWatch: Bool { source == "watch" }
@@ -110,9 +113,11 @@ struct PresencePayload: Codable, Hashable, Sendable {
         var line: String?; var destination: String?; var stop: String?; var platform: String?; var delay: Int?; var nextStop: String?; var lastStop: String?
         /// Set once it is over, for the one who drove only.
         var arrived: String?
+        /// RJ Love was closed over there in the middle of the ride. From server 13.18.0 on.
+        var paused: Bool?
         /// Whether the own iPhone shall show it as a Live Activity.
         var activity: Bool?
-        enum CodingKeys: String, CodingKey { case since, vehicle, standing, speed, line, destination, stop, platform, delay, arrived, activity; case tripID = "trip_id", distance = "distance_m", nextStop = "next_stop", lastStop = "last_stop" }
+        enum CodingKeys: String, CodingKey { case since, vehicle, standing, speed, line, destination, stop, platform, delay, arrived, paused, activity; case tripID = "trip_id", distance = "distance_m", nextStop = "next_stop", lastStop = "last_stop" }
     }
     /// What to show: the newer words, or what a server from 13.5 knows.
     var onTheRoad: Ride? { ride ?? driving.map { Ride(tripID: $0.tripID, since: $0.since, vehicle: "car") } }
@@ -508,6 +513,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var placesEnabled: Bool? = nil
     /// From 13.6.0: bus and train, corrections, the ride as a Live Activity, and how far somebody listened.
     var rideFinishEnabled: Bool? = nil
+    /// From 13.18.0: the batteries over time, and figures about the conversation.
+    var batteryHistoryEnabled: Bool? = nil, chatNumbersEnabled: Bool? = nil
     var rideEnabled: Bool? = nil, voiceHeardEnabled: Bool? = nil
     /// From 13.7.0: place alerts, rules, birthdays and the company on the way.
     var careEnabled: Bool? = nil
@@ -531,7 +538,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case speechEnabled = "speech_enabled", speechReady = "speech_ready"
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
-        case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", placesEnabled = "places_enabled", rideEnabled = "ride_enabled", rideFinishEnabled = "ride_finish_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
+        case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", placesEnabled = "places_enabled", rideEnabled = "ride_enabled", rideFinishEnabled = "ride_finish_enabled", batteryHistoryEnabled = "battery_history_enabled", chatNumbersEnabled = "chat_numbers_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
         case noticeEnabled = "notice_enabled", topicsEditable = "topics_editable", loveNotesPaged = "love_notes_paged", effectsEnabled = "effects_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"

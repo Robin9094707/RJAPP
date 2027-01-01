@@ -18,6 +18,8 @@ struct SurroundingsPage: View {
                 if enabled {
                     ScreenCompareCard()
                     PhoneCompareCard()
+                    if app.features?.batteryHistoryEnabled == true || SurroundingsService.preview { BatteryCompareCard() }
+                    if app.features?.chatNumbersEnabled == true || SurroundingsService.preview { ChatNumbersTeaser() }
                     around
                     SurroundingsSwitches()
                 } else {

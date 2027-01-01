@@ -138,8 +138,7 @@ enum JourneyItem: Identifiable, Hashable {
         for visit in (journey?.visits ?? []).reversed().filter({ $0.name == nil && !named.contains($0.id) && $0.departed.timeIntervalSince($0.arrived) > 240 }).prefix(8) {
             guard turn == generation, !Task.isCancelled else { return }
             named.insert(visit.id)
-            guard let request = MKReverseGeocodingRequest(location: CLLocation(latitude: visit.latitude, longitude: visit.longitude)),
-                  let name = try? await request.mapItems.first?.name, !name.isEmpty else { continue }
+            guard let name = await CareCenter.placeName(visit.coordinate, accuracy: visit.accuracy), !name.isEmpty else { continue }
             if let index = journey?.visits.firstIndex(where: { $0.id == visit.id }) { journey?.visits[index].name = name }
             try? await api.nameVisit(visit.id, name: name, automatic: true)
         }

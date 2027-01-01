@@ -21,6 +21,10 @@ struct RootView:View {
                 else if ProcessInfo.processInfo.arguments.contains("--preview-radio") {NavigationStack{WalkieView()}.onAppear{RadioService.shared.preview(ProcessInfo.processInfo.arguments.contains("--talking") ? .talking:ProcessInfo.processInfo.arguments.contains("--listening") ? .listening:ProcessInfo.processInfo.arguments.contains("--off") ? .off:.ready)}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-tones") {RadioStyleView()}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-map") {NavigationStack{PartnerMapView()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-numbers") {NavigationStack{ChatNumbersPage()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-life") {NavigationStack{LifeBookPage()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-sleep") {NavigationStack{SleepPage()}}
+                else if ProcessInfo.processInfo.arguments.contains("--preview-battery") {NavigationStack{ScrollView{VStack(spacing:20){BatteryCompareCard();ChatNumbersTeaser()}.padding(20)}.background(LoveBackground())}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-care") {NavigationStack{CarePage()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-places") {NavigationStack{PlacesPage()}}
                 else if ProcessInfo.processInfo.arguments.contains("--preview-alert") {PlaceAlertSheet()}

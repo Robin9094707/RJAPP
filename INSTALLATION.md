@@ -1,6 +1,6 @@
 # RJ Love installieren und aktualisieren
 
-**Aktuell:** App **13.17.1 (Build 1471)** mit Python-Server **13.17.1** und Protokoll **5**. Das Serverupdate verhindert falsche Autofahrten und bringt die Schlaf-Erkennung und speichert eure Nächte. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.17.0.md](RELEASE-13.17.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
+**Aktuell:** App **13.18.0 (Build 1480)** mit Python-Server **13.18.0** und Protokoll **5**. Das Serverupdate bringt pausierende Fahrten, die Schienenkarte, Akkuverlauf und Chat-Zahlen. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.18.0.md](RELEASE-13.18.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
 
 ## Bestehende Installation aktualisieren
 

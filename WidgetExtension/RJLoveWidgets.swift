@@ -32,11 +32,16 @@ struct LoveTimelineProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<LoveTimelineEntry>) -> Void) {
-        let now=Date.now;let snapshot=WidgetSharedStore.loadSnapshot()
+        Task {
+        async let told: Void = LoveWidgetLink.tell()
+        let feed=await LoveWidgetLink.recent(); await told
+        let now=Date.now;let snapshot=WidgetSharedStore.loadSnapshot().taking(feed)
         var dates=(0...24).map{now.addingTimeInterval(Double($0)*3600)}
+        if let seen=snapshot.partnerLastSeen?.rjDate?.addingTimeInterval(WidgetStand.old+1),seen>now {dates.append(seen)}
         if let expiry=snapshot.distanceValidUntil?.rjDate,expiry>now {dates.append(expiry)}
         dates += (1...7).compactMap{Calendar.current.date(byAdding:.day,value:$0,to:Calendar.current.startOfDay(for:now))}
-        completion(Timeline(entries:dates.sorted().map{LoveTimelineEntry(date:$0,snapshot:snapshot)},policy:.after(now.addingTimeInterval(15*60))))
+        completion(Timeline(entries:dates.sorted().map{LoveTimelineEntry(date:$0,snapshot:snapshot)},policy:.after(now.addingTimeInterval(20*60))))
+        }
     }
 }
 
@@ -127,7 +132,7 @@ struct RJLoveStatusWidget: Widget {
         }
         .configurationDisplayName("Schatzi-Status")
         .description("Akku, Verbindung, Bewegung und letzter Stand auf einen Blick.")
-        .supportedFamilies([.systemMedium])
+        .supportedFamilies([.systemMedium]).pushHandler(LoveWidgetPushHandler.self)
     }
 }
 
@@ -155,11 +160,7 @@ private struct PartnerStatusWidgetView: View {
                 status(entry.snapshot.partnerNetwork == "wifi" ? "WLAN" : entry.snapshot.partnerNetwork == "cellular" ? "Mobilfunk" : "Offline", symbol: entry.snapshot.partnerNetwork == "wifi" ? "wifi" : "antenna.radiowaves.left.and.right")
                 status(MotionPresentation.title(entry.snapshot.partnerMotion ?? "Unbekannt"), symbol: motionSymbol)
             }
-            if let value = entry.snapshot.partnerLastSeen?.rjDate {
-                Text("Aktualisiert \(value, style: .relative)")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.78))
-            }
+            WidgetStand(date: entry.snapshot.partnerLastSeen?.rjDate, now: entry.date, tint: .white)
         }
     }
 

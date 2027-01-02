@@ -13,8 +13,7 @@ struct JourneyView: View {
     @State private var renaming: PlaceVisit?
     @State private var newName = ""
     @State private var picking = false
-    /// The day in the strip, and the moment somebody pulled it to.
-    @State private var stripDay: Date?
+    /// The moment somebody pulled the strip to.
     @State private var moment: Date?
     @State private var power: [BatteryPoint] = []
     @State private var story: DayStory?
@@ -26,28 +25,12 @@ struct JourneyView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
+                header
                 map
-                controls
                 now
                 if let error = model.error { Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange) }
-                if model.journey?.shared == false {
-                    ContentUnavailableView("Zeitachse pausiert", systemImage: "pause.circle", description: Text(model.person == app.me?.id ? "Du zeichnest deine Wege gerade nicht auf." : "\(name) zeichnet die eigenen Wege gerade nicht auf."))
-                } else if model.days.isEmpty, model.journey != nil {
-                    ContentUnavailableView("Noch keine Wege", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath", description: Text("Orte und Fahrten erscheinen hier von selbst, sobald der Standort geteilt wird."))
-                }
-                if let story, !story.stretches.isEmpty || !story.battery.isEmpty, model.journey?.shared != false { DayStrip(story: story, name: name) { date in moment = date; follow(date) } }
-                summary
-                ForEach(model.days, id: \.day) { day in
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(Calendar.current.isDateInToday(day.day) ? "Heute" : Calendar.current.isDateInYesterday(day.day) ? "Gestern" : day.day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                            .font(.title3.weight(.bold)).padding(.bottom, 12)
-                        Button { Haptics.selection(); stripDay = day.day; build() } label: { band(day.day, day.items).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Diesen Tag in der Zeitleiste zeigen").padding(.bottom, 16)
-                        ForEach(Array(day.items.enumerated()), id: \.element.id) { index, item in
-                            row(item, first: index == 0, last: index == day.items.count - 1)
-                        }
-                    }.loveCard()
-                }
+                VStack(alignment: .leading, spacing: 18) { content }.id(model.day).transition(.opacity)
             }
             .padding(.horizontal, LoveMetrics.screenPadding).padding(.bottom, 28).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
@@ -64,21 +47,26 @@ struct JourneyView: View {
         .task {
             if model.person.isEmpty { model.person = people.first?.id ?? "" }
             await model.load(api: app.api); fit()
+            Task { await loadMarks() }
             if let initialTrip {
-                if model.journey?.trips.contains(where: { $0.id == initialTrip }) != true, let me = app.me?.id { let other = model.person; model.person = me; await model.load(api: app.api); if model.journey?.trips.contains(where: { $0.id == initialTrip }) != true { model.person = other; await model.load(api: app.api) } }
-                opened = model.journey?.trips.first { $0.id == initialTrip }
+                await find(initialTrip)
             }
             // A running trip keeps growing while you watch.
-            while !Task.isCancelled { try? await Task.sleep(for: .seconds(model.journey?.trips.last?.open == true ? 10 : 45)); if model.isToday, !Task.isCancelled { await model.load(api: app.api) } }
+            while !Task.isCancelled {
+                let live = model.isToday
+                try? await Task.sleep(for: .seconds(model.journey?.trips.last?.open == true ? 10 : 45))
+                guard live, !Task.isCancelled else { continue }
+                // After midnight "today" is another day.
+                if !model.isToday { model.go(.now) } else { await model.load(api: app.api) }
+            }
         }
-        .onChange(of: model.journey?.visits, initial: true) { _, _ in if model.journey != nil { build() } }.onChange(of: model.journey?.trips) { _, _ in build() }
-        .onChange(of: model.person) { _, _ in story = nil; reload() }.onChange(of: model.span) { _, _ in reload() }.onChange(of: model.day) { _, _ in reload() }
+        .onChange(of: model.journey?.visits, initial: true) { _, _ in if model.journey != nil { build() } }.onChange(of: model.journey?.trips) { _, _ in if model.journey != nil { build() } }
+        .onChange(of: model.person) { _, _ in story = nil; reload() }.onChange(of: model.day) { _, _ in story = nil; reload() }
         .refreshable { await model.load(api: app.api); fit() }
         .accessibilityIdentifier("journey")
     }
-    /// The chosen day, or the newest one of the visible span.
     private func build() {
-        let day = stripDay.flatMap { $0 >= model.start && $0 < model.end ? $0 : nil } ?? model.day
+        let day = model.day
         var items: [JourneyItem] = (model.journey?.visits ?? []).map(JourneyItem.visit) + (model.journey?.trips ?? []).filter { $0.open || $0.distance >= 150 }.map(JourneyItem.trip)
         items.sort { $0.date < $1.date }
         var next = DayStory(day: day, items: items); if story?.day == day { next.battery = power }
@@ -96,23 +84,91 @@ struct JourneyView: View {
         guard let date, let spot = story?.spot(at: date) else { return }
         position = .camera(MapCamera(centerCoordinate: spot, distance: 2600))
     }
-    private func reload() { selected = nil; moment = nil; Task { await model.load(api: app.api); fit() } }
+    private func reload() {
+        selected = nil; moment = nil
+        if model.journey != nil { build(); fit() }
+        Task { await model.load(api: app.api); fit(); await loadMarks() }
+    }
+    private func loadMarks() async { await model.loadMarks(api: app.api, supported: app.features?.pulseEnabled == true) }
+    /// A notification leads to one way. It may be from another day, and from either person.
+    private func find(_ id: String) async {
+        for person in [model.person] + people.map(\.id).filter({ $0 != model.person }) {
+            var trip = person == model.person ? model.journey?.trips.first { $0.id == id } : nil
+            if trip == nil { trip = try? await app.api.journey(user: person, from: .now.addingTimeInterval(-30 * 86_400), to: .now.addingTimeInterval(60)).trips.first { $0.id == id } }
+            if let trip { model.look(at: person); model.go(trip.started); opened = trip; return }
+        }
+    }
 
-    private var controls: some View {
-        VStack(spacing: 12) {
-            Picker("Zeitraum", selection: $model.span) { ForEach(JourneyModel.Span.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
-            HStack {
-                Button { model.step(-1) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 36) }.accessibilityLabel("Früher")
-                Spacer()
-                Button { picking = true } label: { Text(model.title).font(.subheadline.weight(.semibold)).contentTransition(.numericText()) }
+    // MARK: The day
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.title).font(.loveDisplay(34, weight: .heavy)).contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(model.day.formatted(.dateTime.day().month(.wide).year())).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).contentTransition(.numericText())
+                }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                round("chevron.left", "Einen Tag zurück") { change { model.step(-1) } }
+                round("chevron.right", "Einen Tag vor") { change { model.step(1) } }.disabled(model.isToday).opacity(model.isToday ? 0.35 : 1)
+                round("calendar", "Kalender") { picking = true }.accessibilityIdentifier("journey-calendar")
                     .popover(isPresented: $picking) {
-                        DatePicker("Tag", selection: Binding(get: { model.day }, set: { model.day = Calendar.current.startOfDay(for: $0); model.span = .day; picking = false }), in: ...Date.now, displayedComponents: .date)
-                            .datePickerStyle(.graphical).labelsHidden().padding().frame(minWidth: 320, minHeight: 330).presentationCompactAdaptation(.popover)
+                        VStack(spacing: 4) {
+                            DatePicker("Tag", selection: Binding(get: { model.day }, set: { day in picking = false; change { model.go(day) } }), in: ...Date.now, displayedComponents: .date)
+                                .datePickerStyle(.graphical).labelsHidden().tint(LovePalette.pink)
+                            if !model.isToday { Button("Heute") { picking = false; change { model.go(.now) } }.buttonStyle(.glassProminent).tint(LovePalette.pink) }
+                        }.padding().frame(minWidth: 320, minHeight: 350).presentationCompactAdaptation(.popover)
                     }
-                Spacer()
-                Button { model.step(1) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 36) }.disabled(model.isToday).accessibilityLabel("Später")
-            }.buttonStyle(.borderless).tint(LovePalette.pink)
-        }.padding(.top, 6)
+            }
+            days
+        }.padding(.top, 4)
+    }
+    private func round(_ symbol: String, _ words: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 42, height: 42).contentShape(Circle()) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle()).accessibilityLabel(words)
+    }
+    private func change(_ step: () -> Void) { Haptics.selection(); withAnimation(.smooth(duration: 0.35)) { step() } }
+    /// The last weeks as small pillars: the higher, the further the way.
+    private var days: some View {
+        let row = model.row, most = max(5000, row.compactMap { model.marks[$0]?.meters }.max() ?? 0)
+        return ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) { ForEach(row, id: \.self) { date in pill(date, most: most).id(date) } }.padding(.horizontal, LoveMetrics.screenPadding)
+            }
+            .scrollIndicators(.hidden).padding(.horizontal, -LoveMetrics.screenPadding)
+            .onAppear { reader.scrollTo(model.day, anchor: .center) }
+            .onChange(of: model.day) { _, day in Task { @MainActor in withAnimation(.smooth(duration: 0.35)) { reader.scrollTo(day, anchor: .center) } } }
+        }
+    }
+    private func pill(_ date: Date, most: Double) -> some View {
+        let chosen = date == model.day, mark = model.marks[date], share = min(1, (mark?.meters ?? 0) / most)
+        let label = date.formatted(.dateTime.weekday(.wide).day().month(.wide)) + (mark.map { $0.meters > 0 ? ", " + JourneyText.distance($0.meters) : "" } ?? "")
+        return Button { change { model.go(date) } } label: {
+            VStack(spacing: 4) {
+                Text(date.formatted(.dateTime.weekday(.narrow))).font(.caption2.weight(.semibold)).opacity(0.7)
+                Text(date.formatted(.dateTime.day())).font(.system(.body, design: .rounded, weight: .bold)).monospacedDigit()
+                ZStack(alignment: .bottom) {
+                    Capsule().fill(.primary.opacity(0.07)).frame(width: 5, height: 22)
+                    if share > 0 { Capsule().fill(chosen ? AnyShapeStyle(.white) : AnyShapeStyle(LovePalette.heart)).frame(width: 5, height: max(5, 22 * share.squareRoot())) }
+                }
+            }
+            .foregroundStyle(chosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).frame(width: 42).padding(.vertical, 9)
+            .background { if chosen { RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LovePalette.heart) } else if Calendar.current.isDateInToday(date) { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(LovePalette.pink.opacity(0.5), lineWidth: 1.5) } }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).dynamicTypeSize(...DynamicTypeSize.xLarge).accessibilityLabel(label).accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+    @ViewBuilder private var content: some View {
+        if model.journey?.shared == false {
+            ContentUnavailableView("Zeitachse pausiert", systemImage: "pause.circle", description: Text(model.person == app.me?.id ? "Du zeichnest deine Wege gerade nicht auf." : "\(name) zeichnet die eigenen Wege gerade nicht auf."))
+        } else if model.items.isEmpty, model.journey != nil {
+            ContentUnavailableView("Nichts aufgezeichnet", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath", description: Text(model.isToday ? "Orte und Fahrten erscheinen hier von selbst, sobald der Standort geteilt wird." : "An diesem Tag gibt es keine Orte und Wege."))
+        } else if !model.items.isEmpty {
+            summary
+            if let story, story.day == model.day, !story.stretches.isEmpty || !story.battery.isEmpty { DayStrip(story: story, name: name) { date in moment = date; follow(date) } }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack { Text("Der Tag im Einzelnen").font(.title3.weight(.bold)); Spacer(minLength: 6) }.padding(.bottom, 12)
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in row(item, first: index == 0, last: index == model.items.count - 1) }
+            }.loveCard()
+        }
     }
 
     private var map: some View {
@@ -120,21 +176,24 @@ struct JourneyView: View {
             ForEach(model.places) { place in
                 MapCircle(center: place.coordinate, radius: max(35, min(place.accuracy, 600)))
                     .foregroundStyle(LovePalette.pink.opacity(0.14)).stroke(LovePalette.pink.opacity(0.65), lineWidth: 1.5)
-                Annotation(model.span == .day || place.current || place.count > 2 ? place.name ?? "" : "", coordinate: place.coordinate) { marker(place) }.tag(place.id)
+                Annotation(place.name ?? "", coordinate: place.coordinate) { marker(place) }.tag(place.id)
             }
             ForEach((model.journey?.trips ?? []).filter { $0.open || $0.distance >= 150 }) { trip in
-                MapPolyline(coordinates: trip.line).stroke(TripStyle.tint(trip).opacity(selected == nil || selected == trip.id ? 0.95 : 0.3), style: StrokeStyle(lineWidth: selected == trip.id ? 7 : model.span == .day ? 5 : 3.5, lineCap: .round, lineJoin: .round, dash: trip.mode == "walk" ? [1, 8] : []))
+                MapPolyline(coordinates: trip.line).stroke(TripStyle.tint(trip).opacity(selected == nil || selected == trip.id ? 0.95 : 0.3), style: StrokeStyle(lineWidth: selected == trip.id ? 7 : 5, lineCap: .round, lineJoin: .round, dash: trip.mode == "walk" ? [1, 8] : []))
             }
             if let moment, let spot = story?.spot(at: moment) { Annotation("", coordinate: spot) { PartnerAvatar(name: name, size: 40, mine: model.person == app.me?.id).overlay { Circle().strokeBorder(.white, lineWidth: 3) }.shadow(color: .black.opacity(0.3), radius: 4, y: 2) } }
         }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
-        .frame(height: 340).clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
+        .containerRelativeFrame(.vertical) { height, _ in max(330, height * 0.5) }.clipShape(RoundedRectangle(cornerRadius: LoveMetrics.cardRadius, style: .continuous))
         .overlay(alignment: .topTrailing) {
             Button { fit() } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass").frame(width: 40, height: 40) }.glassEffect(.regular.interactive(), in: Circle()).padding(12).accessibilityLabel("Alles zeigen")
         }
         .overlay(alignment: .bottom) { faces.padding(12) }
-        .overlay(alignment: .topLeading) { if model.loading { ProgressView().padding(12).glassEffect(.regular, in: Circle()).padding(12) } }
+        .overlay(alignment: .topLeading) {
+            if model.loading, model.journey == nil { ProgressView().padding(12).glassEffect(.regular, in: Circle()).padding(12) }
+            else if model.isToday, model.person != app.me?.id, app.partner?.presence?.locationTimestamp != nil { StandLine(part: .location) { await model.load(api: app.api) }.background(.regularMaterial, in: Capsule()).padding(12) }
+        }
     }
     private func marker(_ place: JourneyPlace) -> some View {
         let size: CGFloat = place.current ? 34 : min(32, 18 + CGFloat(place.count) * 2)
@@ -160,7 +219,7 @@ struct JourneyView: View {
         HStack(spacing: 4) {
             ForEach(people, id: \.id) { person in
                 let chosen = model.person == person.id
-                Button { Haptics.selection(); withAnimation(.smooth(duration: 0.3)) { model.person = person.id } } label: {
+                Button { Haptics.selection(); withAnimation(.smooth(duration: 0.3)) { model.look(at: person.id) } } label: {
                     HStack(spacing: 8) { PartnerAvatar(name: person.name, size: 28, mine: person.id == app.me?.id); Text(person.name).font(.subheadline.weight(.semibold)).lineLimit(1) }
                         .foregroundStyle(chosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary)).padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6).background { if chosen { Capsule().fill(LovePalette.heart) } }.contentShape(Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("journey-person-" + (person.id == app.me?.id ? "me" : "partner"))
@@ -202,21 +261,45 @@ struct JourneyView: View {
     }
     private static func tint(_ item: JourneyItem) -> Color { if case .trip(let trip) = item { return TripStyle.tint(trip) }; return LovePalette.pink.opacity(0.45) }
 
-    @ViewBuilder private var summary: some View {
-        if let journey = model.journey, !journey.trips.isEmpty {
-            HStack(spacing: 10) {
-                stat("Orte", "\(model.places.count)", "mappin.and.ellipse", LovePalette.pink)
-                stat(journey.trips.contains { $0.mode == "car" && $0.kind != "car" } ? "Gefahren" : "Auto", JourneyText.distance(journey.trips.filter { $0.mode == "car" }.reduce(0) { $0 + $1.distance }), "car.fill", LovePalette.blue)
-                stat("Zu Fuß", JourneyText.distance(journey.trips.filter { $0.mode != "car" }.reduce(0) { $0 + $1.distance }), "figure.walk", LovePalette.cyan)
+    private var summary: some View {
+        let trips = model.journey?.trips.filter { $0.open || $0.distance >= 150 } ?? []
+        let whole = trips.reduce(0.0) { $0 + $1.distance }, road = trips.reduce(0.0) { $0 + clipped($1.started, $1.open ? .now : $1.ended) }
+        let driven = trips.filter { $0.mode == "car" }, walked = trips.filter { $0.mode == "walk" || $0.mode == "run" }, cycled = trips.filter { $0.mode == "bike" }
+        let meters: ([Trip]) -> Double = { list in list.reduce(0.0) { $0 + $1.distance } }
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(JourneyText.distance(whole)).font(.system(size: 40, weight: .heavy, design: .rounded)).monospacedDigit().contentTransition(.numericText())
+                    Text(whole < 1 ? "Den ganzen Tag an einem Ort" : JourneyText.duration(road) + " unterwegs").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) { Text("\(model.places.count)").font(.system(.title, design: .rounded, weight: .heavy)).monospacedDigit(); Text(model.places.count == 1 ? "Ort" : "Orte").font(.subheadline).foregroundStyle(.secondary) }
             }
-        }
+            band(model.day, model.items)
+            if !trips.isEmpty {
+                HStack(spacing: 8) {
+                    if !driven.isEmpty { stat(driven.contains { $0.kind != "car" } ? "Gefahren" : "Auto", meters(driven), "car.fill", LovePalette.blue) }
+                    if !walked.isEmpty { stat("Zu Fuß", meters(walked), "figure.walk", LovePalette.cyan) }
+                    if !cycled.isEmpty { stat("Fahrrad", meters(cycled), "bicycle", LovePalette.violet) }
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).loveCard()
     }
-    private func stat(_ title: String, _ value: String, _ symbol: String, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// Only the part that belongs to this day.
+    private func clipped(_ from: Date, _ to: Date) -> TimeInterval { max(0, min(to, model.end).timeIntervalSince(max(from, model.day))) }
+    private func stat(_ title: String, _ value: Double, _ symbol: String, _ tint: Color) -> some View {
+        HStack(spacing: 9) {
             Image(systemName: symbol).foregroundStyle(.white).font(.footnote.weight(.bold)).frame(width: 30, height: 30).background(tint.gradient, in: Circle())
-            Text(value).font(.system(.title3, design: .rounded, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
-            Text(title).font(.caption2).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(13).background(LoveSurface.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityElement(children: .combine)
+            VStack(alignment: .leading, spacing: 0) { Text(JourneyText.distance(value)).font(.system(.subheadline, design: .rounded, weight: .bold)).monospacedDigit(); Text(title).font(.caption2).foregroundStyle(.secondary) }.lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+        }.padding(9).frame(maxWidth: .infinity).background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous)).accessibilityElement(children: .combine)
+    }
+    /// A stay from yesterday evening begins with this day, one until tomorrow ends with it.
+    private func hours(_ visit: PlaceVisit) -> String {
+        let from = visit.arrived < model.day ? "Seit Mitternacht" : JourneyText.time(visit.arrived), ongoing = visit.open && model.isToday
+        let to = ongoing ? "jetzt" : visit.departed >= model.end || visit.open ? "Mitternacht" : JourneyText.time(visit.departed)
+        if visit.arrived < model.day, to == "Mitternacht" { return "Den ganzen Tag" }
+        return (visit.arrived < model.day ? (ongoing ? from : "Bis " + to) : from + " – " + to) + " · " + JourneyText.duration(clipped(visit.arrived, visit.open ? .now : visit.departed))
     }
 
     private func row(_ item: JourneyItem, first: Bool, last: Bool) -> some View {
@@ -231,7 +314,7 @@ struct JourneyView: View {
                     switch item {
                     case .visit(let visit):
                         Text(visit.name ?? "Unbenannter Ort").font(.subheadline.weight(.semibold))
-                        Text(JourneyText.time(visit.arrived) + (visit.open ? " – jetzt" : " – " + JourneyText.time(visit.departed)) + " · " + JourneyText.duration(visit.departed.timeIntervalSince(visit.arrived))).font(.caption).foregroundStyle(.secondary)
+                        Text(hours(visit)).font(.caption).foregroundStyle(.secondary)
                         Text("Genau auf ca. \(Int(visit.accuracy)) m").font(.caption2).foregroundStyle(.tertiary)
                     case .trip(let trip):
                         HStack(spacing: 6) { Text(trip.title).font(.subheadline.weight(.semibold)); if trip.open { Text("LIVE").font(.caption2.weight(.heavy)).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 2).background(.green, in: Capsule()) } }

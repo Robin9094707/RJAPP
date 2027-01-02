@@ -35,6 +35,17 @@ struct SendSignalIntent: AppIntent {
     }
     enum SignalError: Error, CustomLocalizedStringResourceConvertible { case offline; var localizedStringResource: LocalizedStringResource { "Gerade keine Verbindung zu eurem Server." } }
 }
+/// The small button on the widgets: asks the other one for the newest state, without opening RJ Love.
+struct RefreshStatusIntent: AppIntent {
+    static var title: LocalizedStringResource = "Stand aktualisieren"
+    static var description = IntentDescription("Fragt deinen Lieblingsmenschen leise nach dem neuesten Stand und zeigt ihn im Widget.")
+    static var openAppWhenRun = false
+    func perform() async throws -> some IntentResult {
+        await LoveWidgetLink.askPartner()
+        for kind in ["RJLoveStatusWidget", "RJPartnerLocation", "RJPartnerPhoneWidget", "RJLoveHealthWidget"] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+        return .result()
+    }
+}
 /// The words for the chat. In "Kurzbefehle" it can get any name, for example "Schreib" plus the name of the other one: then that alone is enough for Siri.
 struct SendLoveMessageIntent: AppIntent {
     static var title: LocalizedStringResource = "Nachricht senden"

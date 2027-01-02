@@ -152,7 +152,8 @@ struct ProfileSettingsDetailView: View {
                     HStack(spacing: 5) { Image(systemName: appState.isUsingHTTPS ? "lock.fill" : "lock.open.fill").font(.footnote); Text(appState.isUsingHTTPS ? "HTTPS" : "HTTP") }
                         .foregroundStyle(appState.isUsingHTTPS ? .green : .orange)
                 }
-                LabeledContent("Status", value: appState.connectionMessage)
+                LabeledContent("Status", value: ConnectionState.shared.trouble == nil ? appState.connectionMessage : ConnectionState.shared.title)
+                ServerTimes()
                 Button {
                     Task { await appState.syncNow() }
                 } label: {

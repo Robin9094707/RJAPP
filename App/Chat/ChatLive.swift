@@ -21,12 +21,14 @@ struct ChatLiveParts: Decodable {
     var effects: EffectShelf?
     var sleep: SleepState?
     var homes: HomeShareState?
-    enum CodingKeys: String, CodingKey { case people, presence, mine, activity, storage, plans, surprises, farts, rest, care, duet, notice, effects, sleep, homes }
+    var server: ConnectionState.Server?
+    enum CodingKeys: String, CodingKey { case people, presence, mine, activity, storage, plans, surprises, farts, rest, care, duet, notice, effects, sleep, homes, server }
     /// One unexpected value must never stop the messages.
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         people = try? box.decodeIfPresent(People.self, forKey: .people); presence = try? box.decodeIfPresent(PresencePayload.self, forKey: .presence); mine = try? box.decodeIfPresent(PresencePayload.self, forKey: .mine)
         activity = try? box.decodeIfPresent(Activity.self, forKey: .activity); storage = try? box.decodeIfPresent([String: Int].self, forKey: .storage)
+        server = try? box.decodeIfPresent(ConnectionState.Server.self, forKey: .server)
         homes = try? box.decodeIfPresent(HomeShareState.self, forKey: .homes)
         sleep = try? box.decodeIfPresent(SleepState.self, forKey: .sleep)
         plans = try? box.decodeIfPresent([ChatPlan].self, forKey: .plans); surprises = try? box.decodeIfPresent(Surprises.self, forKey: .surprises)

@@ -1,6 +1,6 @@
 # RJ Love installieren und aktualisieren
 
-**Aktuell:** App **13.19.1 (Build 1491)** mit Python-Server **13.19.0** und Protokoll **5**. Das Serverupdate bringt die Freigaben für das gemeinsame Zuhause. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.19.0.md](RELEASE-13.19.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
+**Aktuell:** App **13.20.0 (Build 1500)** mit Python-Server **13.20.0** und Protokoll **5**. Das Serverupdate bringt leises Wecken, Nachreichen und die Abmeldung des Servers. Ab 10.0.0 dafür nur `rj_love_server.py` ersetzen: [RELEASE-13.19.0.md](RELEASE-13.19.0.md). Von älteren Ständen aus zuerst [RELEASE-10.0.0.md](RELEASE-10.0.0.md) lesen. Die folgenden Hinweise gelten für ältere Stände.
 
 ## Bestehende Installation aktualisieren
 

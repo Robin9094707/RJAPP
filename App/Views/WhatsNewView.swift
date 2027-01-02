@@ -14,8 +14,14 @@ struct WhatsNewView: View {
 
     /// Only what is really new in this version. The older things are in the release notes.
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "home13191", symbol: "house.fill", tint: .orange, title: "Apple Home geht jetzt auf",
-                        detail: "Die Meldung „kein Zugriff“ war unser Fehler und ist behoben. Gleich fragt RJ Love einmal, welches Zuhause deins ist.")
+        WhatsNewFeature(id: "pulse1320", symbol: "waveform.path.ecg", tint: LovePalette.pink, title: "Immer auf dem Stand",
+                        detail: "Meldet sich ein iPhone länger nicht, fragt euer Server leise nach. Auch nach einem Neustart läuft der Standort weiter."),
+        WhatsNewFeature(id: "offline1320", symbol: "tray.and.arrow.up.fill", tint: .orange, title: "Offline geht nichts verloren",
+                        detail: "Du siehst sofort, ob du offline bist oder der Server aus ist. Wege und Akku werden gesammelt und später nachgereicht."),
+        WhatsNewFeature(id: "stand1320", symbol: "arrow.clockwise", tint: LovePalette.cyan, title: "Stand aktualisieren",
+                        detail: "Akku, Standort und Gesundheit zeigen ihr Alter. Ein Tipp fragt nach, auch direkt im Widget."),
+        WhatsNewFeature(id: "days1320", symbol: "calendar", tint: LovePalette.violet, title: "Unsere Wege, Tag für Tag",
+                        detail: "Immer genau ein Tag, zuerst heute. Zurück geht es mit Pfeil, Tagesreihe oder Kalender.")
     ]
 
     var body: some View {
@@ -41,7 +47,7 @@ struct WhatsNewView: View {
     private var hero: some View {
         VStack(spacing: 16) {
             Image("LaunchMark").shadow(color: .black.opacity(0.18), radius: 16, y: 8).accessibilityHidden(true)
-            Text("Ganz nah,\nauch zu Hause.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
+            Text("Immer auf\ndem Stand.").font(.loveDisplay(38, weight: .heavy)).multilineTextAlignment(.center)
             Text("RJ Love \(RJVersion.app) bringt euch noch näher zusammen.").font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -73,7 +79,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Das gemeinsame Zuhause braucht Server 13.19.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Am besten zusammen mit Server 13.20.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

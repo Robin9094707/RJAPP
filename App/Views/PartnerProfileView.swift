@@ -16,12 +16,11 @@ struct PartnerFactsView: View {
                 VStack(spacing: 8) {
                     Text(name).font(.loveDisplay(34, weight: .heavy))
                     if let status = presence?.visibleStatus { Text(status).font(.title3).multilineTextAlignment(.center) }
-                    if let seen = (presence?.updatedAt ?? presence?.reportedAt)?.rjDate {
-                        TimelineView(.periodic(from: .now, by: 15)) { _ in Text("Stand " + seen.formatted(.relative(presentation: .named))).font(.footnote).foregroundStyle(.secondary) }
-                    }
+                    ViewThatFits { HStack(spacing: 8) { stands }; VStack(spacing: 6) { stands } }
                 }.frame(maxWidth: .infinity).padding(.top, 8)
                 PhonePair(mine: app.myStatus, partner: presence, partnerName: name)
                 live
+                OldDataCard()
                 if let audio = presence?.audio { AudioDeviceCard(audio: audio, music: presence?.music, name: name, updated: presence?.updatedAt?.rjDate) }
                 pauses
                 PartnerNotice()
@@ -46,6 +45,12 @@ struct PartnerFactsView: View {
         .accessibilityIdentifier("partner-profile")
     }
 
+    /// Every part has its own age and can be asked for on its own.
+    @ViewBuilder private var stands: some View {
+        ForEach(DataPart.allCases.filter { $0.date(presence) != nil && !$0.old(presence) }) { part in
+            HStack(spacing: 5) { Image(systemName: part.symbol).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true); StandLine(part: part) }
+        }
+    }
     private var live: some View {
         VStack(spacing: 9) {
             Button { refresh.start(app: app) } label: {

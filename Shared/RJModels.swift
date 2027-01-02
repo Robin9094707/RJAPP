@@ -526,6 +526,8 @@ struct ServerFeatures: Codable, Hashable, Sendable {
     var callsEnabled: Bool? = nil, guardedEnabled: Bool? = nil, dictatingEnabled: Bool? = nil, formatsEnabled: Bool? = nil, napEnabled: Bool? = nil, sleepEnabled: Bool? = nil, homeShareEnabled: Bool? = nil
     /// From 13.13.0: notes that open over the chat, topics that can be renamed and deleted, the album page by page.
     var noticeEnabled: Bool? = nil, topicsEditable: Bool? = nil, loveNotesPaged: Bool? = nil, effectsEnabled: Bool? = nil
+    /// From 13.20.0: late data, single refresh, goodbye of the server, days of the timeline.
+    var pulseEnabled: Bool? = nil
     var latestAppVersion: String? = nil
     var widgetURL: String? = nil
 
@@ -539,7 +541,7 @@ struct ServerFeatures: Codable, Hashable, Sendable {
         case chatEventsEnabled = "chat_events_enabled", searchEnabled = "search_enabled"
         case messengerEnabled = "messenger_enabled", journeyEnabled = "journey_enabled", loveNotesEnabled = "love_notes_enabled", profileRefreshEnabled = "profile_refresh_enabled"
         case watchEnabled = "watch_enabled", watchLocateEnabled = "watch_locate_enabled", placesEnabled = "places_enabled", rideEnabled = "ride_enabled", rideFinishEnabled = "ride_finish_enabled", batteryHistoryEnabled = "battery_history_enabled", chatNumbersEnabled = "chat_numbers_enabled", voiceHeardEnabled = "voice_heard_enabled", careEnabled = "care_enabled", duetEnabled = "duet_enabled", hearingEnabled = "hearing_enabled", callsEnabled = "calls_enabled", guardedEnabled = "guarded_enabled", dictatingEnabled = "dictating_enabled", stickersEnabled = "stickers_enabled"
-        case noticeEnabled = "notice_enabled", topicsEditable = "topics_editable", loveNotesPaged = "love_notes_paged", effectsEnabled = "effects_enabled"
+        case pulseEnabled = "pulse_enabled", noticeEnabled = "notice_enabled", topicsEditable = "topics_editable", loveNotesPaged = "love_notes_paged", effectsEnabled = "effects_enabled"
         case latestAppVersion = "latest_app_version", widgetURL = "widget_url"
         case audioStudioEnabled = "audio_studio_enabled"
         case apnsEnabled = "apns_enabled"

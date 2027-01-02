@@ -23,6 +23,7 @@ struct RJLoveApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                if SealedLaunch.recover() { appState = AppState() }
                 // Resume independently of a still-finishing health/server sync.
                 CinemaCoordinator.shared.setForeground(true)
                 ChatStore.shared.reconnect(); SurpriseStage.shared.look()

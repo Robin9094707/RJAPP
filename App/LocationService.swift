@@ -232,6 +232,16 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         if UIApplication.shared.applicationState != .active { enterBackground() }
         RideSense.shared.catchUp()
     }
+    /// iOS started the app before the first unlock, when the settings could not be read yet.
+    func readAgain() {
+        backgroundSharingEnabled = UserDefaults.standard.bool(forKey: "rjlove.background-location")
+        sharingEnabled = UserDefaults.standard.object(forKey: "rjlove.location-sharing") as? Bool ?? false
+    }
+    /// The app ends for a fresh start. Movement should be able to bring it back.
+    func armForRestart() {
+        guard UserDefaults.standard.bool(forKey: "rjlove.location-sharing"), UserDefaults.standard.bool(forKey: "rjlove.background-location"), manager.authorizationStatus == .authorizedAlways else { return }
+        manager.startMonitoringSignificantLocationChanges(); manager.startMonitoringVisits()
+    }
     func start() {
         guard sharingEnabled else { return }
         guard UIApplication.shared.applicationState == .active else {enterBackground();return}
@@ -418,6 +428,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         let api = APIClient(background: true)
         api.configure(baseURL: url, token: token)
         do {
+            // After a long time without a connection the oldest pieces go first.
+            await Pulse.shared.handIn(api)
             let batch = TrackLog.shared.batch()
             var parcel = body(location, points: batch)
             if let run = await RunSense.shared.report() { parcel["run"] = run }
@@ -426,7 +438,7 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
             LocationService.shared.setLive(until: answer.liveUntil?.rjDate)
             if answer.knowsRides { await DriveActivityService.shared.update(answer.ride) }
             lastUpload = .now; lastSent = location
-            TrackLog.shared.sent(batch)
+            TrackLog.shared.sent(batch); Pulse.shared.reported()
             UserDefaults.standard.set(Date.now.rjISO8601, forKey: "rjlove.last-background-location-at")
         } catch {
             DebugLogger.shared.log("Hintergrundstandort: " + error.localizedDescription, category: "Standort")
@@ -449,6 +461,8 @@ final class LocationService: NSObject, ObservableObject, @preconcurrency CLLocat
         status.start()
         if status.networkType != "offline" { body["network_type"] = status.networkType; body["network_detail"] = status.networkDetail; body["link_quality"] = status.reception?.rawValue }
         if !points.isEmpty { body["points"] = TrackLog.json(points) }
+        // More is waiting: the current position must not overtake it in the timeline.
+        if TrackLog.shared.points.count > points.count { body["backlog"] = true }
         if let focused = FocusService.shared.refresh() { body["focused"] = focused }
         body["app_version"] = RJVersion.app; body["ios_version"] = UIDevice.current.systemVersion; body["thermal"] = Warmth.now.rawValue
         if status.motion != "Unbekannt" { body["motion"] = status.motion }

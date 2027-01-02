@@ -99,7 +99,7 @@ struct WatchAPI: Sendable {
         if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }; parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B") }
         guard let url = parts.url else { throw ChatSendError.signedOut }
         var call = URLRequest(url: url); call.httpMethod = method; call.httpBody = body
-        call.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.19.1", forHTTPHeaderField: "X-RJ-App-Version")
+        call.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.20.0", forHTTPHeaderField: "X-RJ-App-Version")
         call.setValue("5", forHTTPHeaderField: "X-RJ-Protocol"); call.setValue("watch", forHTTPHeaderField: "X-RJ-Device")
         if let kind = WatchNet.shared.kind { call.setValue(kind, forHTTPHeaderField: "X-RJ-Network") }
         call.setValue("Bearer " + account.token, forHTTPHeaderField: "Authorization")

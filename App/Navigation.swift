@@ -111,7 +111,7 @@ struct ChatReturn: ViewModifier {
     @Environment(AppState.self) private var app
     @State private var chat = ChatStore.shared
     func body(content: Content) -> some View {
-        content.toolbar {
+        content.safeAreaInset(edge: .top, spacing: 0) { ConnectionBar() }.toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { app.openChat() } label: {
                     Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(LovePalette.pink)

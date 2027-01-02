@@ -39,9 +39,13 @@ struct ChatOfflineLine: View {
     private var name: String { app.partner?.displayName ?? "Schatzi" }
     private var watch: Bool { online && app.partner?.presence?.watchOnly == true }
     private var tint: Color { watch ? LovePalette.cyan : .red }
+    @State private var connection = ConnectionState.shared
+    /// This iPhone or the server, not the other one.
+    private var own: Bool { connection.trouble != nil || connection.back }
     var body: some View {
-        ZStack {
-            if !online || away != nil {
+        VStack(spacing: 0) {
+            ConnectionBar()
+            if !own, !online || away != nil {
                 Button { Haptics.impact(.soft); showing = true } label: {
                     HStack(spacing: 6) {
                         Image(systemName: watch ? "applewatch" : OfflineText.symbol).font(.system(size: 11, weight: .bold))
@@ -54,7 +58,7 @@ struct ChatOfflineLine: View {
         }
         .animation(.spring(duration: 0.45, bounce: 0.2), value: away).animation(.spring(duration: 0.45, bounce: 0.2), value: online).animation(.smooth(duration: 0.35), value: watch)
         .onChange(of: away) { _, _ in ChatStore.shared.partnerReachabilityChanged() }
-        .sheet(isPresented: $showing) { OfflineSheet(own: !online) }
+        .sheet(isPresented: $showing) { if online { OfflineSheet(own: false) } else { ConnectionSheet() } }
         #if DEBUG
         .task { if ProcessInfo.processInfo.arguments.contains("--chat-show=offline") { try? await Task.sleep(for: .seconds(1)); showing = true } }
         #endif
@@ -104,7 +108,7 @@ struct OfflineSheet: View {
 enum Heartbeat {
     static func answer(_ link: String?) async {
         guard let link, let url = URL(string: link), ["https", "http"].contains(url.scheme ?? "") else { return }
-        var request = URLRequest(url: url, timeoutInterval: 15); request.httpMethod = "POST"; request.httpBody = Data("{}".utf8)
+        var request = URLRequest(url: url, timeoutInterval: 15); request.httpMethod = "POST"; request.httpBody = await PowerNote.body()
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         _ = try? await URLSession.shared.data(for: request)
     }

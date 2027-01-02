@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // Restarted and not unlocked yet: calls and notifications work, everything else waits for a real start.
+        let sealed = SealedLaunch.check()
         SiriMessageHandler.post = { await ChatReplies.siri($0) }; SendLoveMessageIntent.post = { await ChatReplies.siri($0) }; SiriPeople.teach()
         UNUserNotificationCenter.current().delegate = self
         PhoneWatchLink.shared.start(); CallCenter.shared.begin()
@@ -44,10 +46,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Quiet delivery needs no question, so notifications can be looked at in the simulator.
         if ProcessInfo.processInfo.arguments.contains("--lab-quiet-push") { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .provisional]) { _, _ in } }
         #endif
+        if sealed { return true }
         PhoneReport.noteLaunch()
         // Ask for the next background refresh at every start, also when iOS started the app itself.
         BackgroundRefreshCoordinator.shared.schedule()
         Task { await NotificationCoordinator.shared.refreshStatus() }
+        ConnectionState.shared.start(); Pulse.shared.start(); DeviceStatusService.shared.start()
         LocationService.shared.resumeAfterLaunch()
         SleepCenter.shared.start()
         DriveActivityService.shared.start()
@@ -103,11 +107,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        if userInfo["rj_event_kind"] as? String == "server_state" {
+            ConnectionState.shared.stopping((userInfo["rj_stopped_at"] as? String)?.rjDate); completionHandler(.newData); return
+        }
         if userInfo["rj_event_kind"] as? String == "profile_refresh" {
+            let parts = userInfo["rj_parts"] as? [String] ?? ["all"]
             Task { @MainActor in
                 let completion = BackgroundPushCompletion(completionHandler)
                 let limit = Task { @MainActor in try? await Task.sleep(for: .seconds(24)); if !Task.isCancelled { completion.finish(.newData) } }
-                await ProfileRefresh.answer()
+                await ProfileRefresh.answer(Set(parts))
                 limit.cancel(); completion.finish(.newData)
             }
             return

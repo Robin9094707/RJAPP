@@ -210,10 +210,10 @@ class Server110Tests(unittest.TestCase):
             hub.tick(server.utc_now() + dt.timedelta(seconds=70)); self.assertEqual(send.call_count, 2)
 
     def test_profile_refresh_wakes_partner_at_most_every_few_seconds(self):
-        with patch.object(self.app.apns, 'background') as background:
+        with patch.object(self.app.pulse, 'ask') as background:
             self.assertTrue(self.call('/v1/presence/refresh', 0, 'POST', {})['asked'])
             self.assertFalse(self.call('/v1/presence/refresh', 0, 'POST', {})['asked'])
-        background.assert_called_once_with(self.other, {'rj_event_kind': 'profile_refresh'})
+        background.assert_called_once_with(self.other, ['all'])
 
     def test_unread_bodies_do_not_spoil_the_connection(self):
         import http.client

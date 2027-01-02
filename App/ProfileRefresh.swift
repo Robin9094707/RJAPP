@@ -3,8 +3,9 @@ import Observation
 
 struct ProfileRefreshAnswer: Decodable { let asked: Bool; let cursor: String?; let reachable: Bool }
 extension APIClient {
-    func refreshPartnerProfile() async throws -> ProfileRefreshAnswer {
-        try await execute(try request(path: "/v1/presence/refresh", method: "POST", body: Data("{}".utf8)), as: ProfileRefreshAnswer.self)
+    func refreshPartnerProfile(_ part: DataPart? = nil) async throws -> ProfileRefreshAnswer {
+        let body = try JSONSerialization.data(withJSONObject: part.map { ["parts": [$0.rawValue]] } ?? [:])
+        return try await execute(try request(path: "/v1/presence/refresh", method: "POST", body: body), as: ProfileRefreshAnswer.self)
     }
 }
 
@@ -42,11 +43,14 @@ extension APIClient {
     func stop() { task?.cancel(); task = nil; if state == .asking { state = .idle } }
 
     /// The other side of it: this iPhone was asked. Health, position, battery and permissions go out together.
-    static func answer() async {
+    static func answer(_ parts: Set<String> = ["all"]) async {
         PhoneReport.notePush()
-        LocationService.shared.answerRequest(until: nil)
+        let all = parts.isEmpty || parts.contains("all")
+        DeviceStatusService.shared.start()
+        if !all, parts == ["battery"] { await PresenceReporter.send(); return }
+        if all || parts.contains("location") { LocationService.shared.answerRequest(until: nil) }
         await NotificationCoordinator.shared.refreshStatus()
-        if HealthService.shared.sharingEnabled {
+        if all || parts.contains("health"), HealthService.shared.sharingEnabled {
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { await HealthService.shared.refresh(force: true) }
                 group.addTask { try? await Task.sleep(for: .seconds(6)) }
@@ -54,6 +58,7 @@ extension APIClient {
             }
         }
         await PresenceReporter.send()
+        guard all || parts.contains("location") else { return }
         // Stay awake until a precise position had its chance.
         try? await Task.sleep(for: .seconds(8))
     }

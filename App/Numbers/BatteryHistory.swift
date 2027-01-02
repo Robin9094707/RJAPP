@@ -107,6 +107,7 @@ struct BatteryCompareCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack { Label("Unser Akku", systemImage: "battery.75percent").font(.headline); Spacer(); if theirs?.ready == true || own?.ready == true { Text("30 Tage").font(.subheadline).foregroundStyle(.secondary) } }
+            HStack(spacing: 6) { Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1); StandLine(part: .battery) { await store.load(app) }; Spacer(minLength: 0) }
             HStack(spacing: 10) { person(name, theirs, false); person("Du", own, true) }
             if let verdict { Text(verdict).font(.footnote.weight(.medium)).foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center) }
             curve

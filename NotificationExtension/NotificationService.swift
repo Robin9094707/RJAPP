@@ -16,9 +16,14 @@ final class NotificationService: UNNotificationServiceExtension {
         self.content = content; handler = contentHandler
         // "Zugestellt" appears for the other person although RJ Love is closed here.
         if let link = content.userInfo["rj_delivered"] as? String, let url = URL(string: link), url.scheme == "https" {
-            var call = URLRequest(url: url, timeoutInterval: 12); call.httpMethod = "POST"; call.httpBody = Data("{}".utf8); call.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            var call = URLRequest(url: url, timeoutInterval: 12); call.httpMethod = "POST"; call.setValue("application/json", forHTTPHeaderField: "Content-Type")
             confirming = true
-            URLSession.shared.dataTask(with: call) { [weak self] _, _, _ in DispatchQueue.main.async { self?.confirmed() } }.resume()
+            let confirm = call
+            Task { @MainActor [weak self] in
+                // Messages still arrive after the app was closed. The battery comes along with them.
+                var call = confirm; call.httpBody = PowerNote.body()
+                URLSession.shared.dataTask(with: call) { [weak self] _, _, _ in DispatchQueue.main.async { self?.confirmed() } }.resume()
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.confirmed() }
         }
         if content.userInfo["rj_event_kind"] as? String == "record_chat" { content.categoryIdentifier = "RJ_CHAT"; number(content) }

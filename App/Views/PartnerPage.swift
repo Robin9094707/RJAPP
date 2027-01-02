@@ -14,6 +14,7 @@ struct PartnerPage: View {
                 PartnerQuick()
                 AttentionBanners(); PushNotice(); PartnerNotice()
                 PartnerShortcuts()
+                OldDataCard()
                 PartnerSleep()
                 PartnerPlace()
                 if built > 0 { PartnerCare(); PartnerPhone() }
@@ -113,6 +114,7 @@ private struct PartnerPlace: View {
             }
             VStack(spacing: 10) {
                 Button { app.open(.map) } label: { PartnerLine(title: ChatWhereabouts.shared.address ?? (presence?.locationSharing == true ? "Standort" : "Standort nicht geteilt"), symbol: "location.fill", tint: LovePalette.pink, detail: presence?.locationTimestamp?.rjDate.map { "Stand " + ChatWhereabouts.age($0) }) }
+                if !DataPart.location.old(presence) { StandLine(part: .location).frame(maxWidth: .infinity, alignment: .trailing) }
                 LoveRowDivider()
                 PartnerRow("Unsere Wege", "point.bottomleft.forward.to.point.topright.scurvepath.fill", LovePalette.cyan, .action(.timeline)); LoveRowDivider()
                 PartnerRow("Genau finden", "location.viewfinder", LovePalette.blue, .action(.nearby))
@@ -155,7 +157,7 @@ private struct PartnerPhone: View {
     }
     var body: some View {
         LoveGroup("Gerade eben") {
-            if let presence { PartnerPhoneFacts(presence: presence); Divider() }
+            if let presence { PartnerPhoneFacts(presence: presence); if !DataPart.battery.old(presence) { StandLine(part: .battery).frame(maxWidth: .infinity, alignment: .trailing) }; Divider() }
             PartnerRow("Genaue Angaben und Vergleich", "iphone.gen3", LovePalette.cyan, .facts)
             if app.features?.watchEnabled == true {
                 LoveRowDivider()

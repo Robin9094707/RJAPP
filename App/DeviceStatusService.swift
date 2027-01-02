@@ -145,6 +145,7 @@ final class DeviceStatusService: ObservableObject {
         case .unknown: batteryState = "unknown"
         @unknown default: batteryState = "unknown"
         }
+        BatteryLog.shared.add(level: batteryLevel, state: batteryState)
     }
 
     private func refreshWiFiName() {

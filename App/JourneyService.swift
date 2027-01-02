@@ -92,36 +92,57 @@ enum JourneyItem: Identifiable, Hashable {
 }
 
 @MainActor @Observable final class JourneyModel {
-    enum Span: String, CaseIterable, Identifiable { case day, week, month, quarter
-        var id: String { rawValue }
-        var title: String { switch self { case .day: "Tag"; case .week: "7 Tage"; case .month: "Monat"; case .quarter: "3 Monate" } }
-        var days: Int { switch self { case .day: 1; case .week: 7; case .month: 30; case .quarter: 90 } }
-    }
     private(set) var journey: Journey?
     private(set) var loading = false
     private(set) var error: String?
     var settings = JourneySettings()
     var person = ""
-    var span = Span.month
-    /// Last day of the visible span.
-    var day = Calendar.current.startOfDay(for: .now)
+    /// Always exactly one day, and today whenever the page opens.
+    private(set) var day = Calendar.current.startOfDay(for: .now)
+    /// What happened around it, for the row of days. Only from servers since 13.20.
+    private(set) var marks: [Date: DayMark] = [:]
+    struct DayMark: Decodable, Equatable { let trips: Int, meters: Double, places: Int }
+    @ObservationIgnored private var kept: [String: Journey] = [:]
+    @ObservationIgnored private var marked: (person: String, from: Date, at: Date)?
     private var generation = 0
     private var named = Set<String>()
 
     var end: Date { Calendar.current.date(byAdding: .day, value: 1, to: day)! }
-    var start: Date { Calendar.current.date(byAdding: .day, value: -(span.days - 1), to: day)! }
+    var start: Date { day }
+    static var today: Date { Calendar.current.startOfDay(for: .now) }
     var isToday: Bool { Calendar.current.isDateInToday(day) }
-    func step(_ direction: Int) {
-        let next = Calendar.current.date(byAdding: .day, value: direction * span.days, to: day)!
-        day = min(next, Calendar.current.startOfDay(for: .now))
+    private var key: String { person + "|\(day.timeIntervalSince1970)" }
+    func step(_ direction: Int) { if let next = Calendar.current.date(byAdding: .day, value: direction, to: day) { go(next) } }
+    /// Never shows one day under the name of another: a known day is there at once, an unknown one starts empty.
+    func go(_ date: Date) {
+        let next = min(Calendar.current.startOfDay(for: date), Self.today)
+        guard next != day else { return }
+        day = next; journey = kept[key]
     }
-    var title: String {
-        if span == .day { return isToday ? "Heute" : Calendar.current.isDateInYesterday(day) ? "Gestern" : day.formatted(.dateTime.weekday(.wide).day().month(.wide)) }
-        return start.formatted(.dateTime.day().month(.abbreviated)) + " – " + day.formatted(.dateTime.day().month(.abbreviated))
+    func look(at person: String) { guard person != self.person else { return }; self.person = person; marks = [:]; marked = nil; journey = kept[key] }
+    var title: String { isToday ? "Heute" : Calendar.current.isDateInYesterday(day) ? "Gestern" : day.formatted(.dateTime.weekday(.wide)) }
+    /// The days of the row: a few weeks back from the chosen one, up to today.
+    var row: [Date] {
+        let calendar = Calendar.current, today = Self.today
+        let last = min(today, calendar.date(byAdding: .day, value: 20, to: day) ?? today)
+        return (0..<45).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: last) }
+    }
+    private struct Marks: Decodable { let days: [String: DayMark] }
+    private static let format: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f }()
+    func loadMarks(api: APIClient, supported: Bool) async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview") { for (index, date) in row.reversed().enumerated() { marks[date] = .init(trips: (index * 7) % 5, meters: Double((index * 37) % 11) * 2600, places: 2) }; return }
+        #endif
+        guard supported, !person.isEmpty, let first = row.first, let last = row.last else { return }
+        if let marked, marked.person == person, marked.from == first, Date.now.timeIntervalSince(marked.at) < 120 { return }
+        let who = person, to = Calendar.current.date(byAdding: .day, value: 1, to: last) ?? last
+        guard let value = try? await api.fetch("/v1/journey/days", ["user": who, "from": first.rjISO8601, "to": to.rjISO8601], as: Marks.self), who == person else { return }
+        marked = (who, first, .now)
+        for (name, mark) in value.days { if let date = Self.format.date(from: name) { marks[date] = mark } }
     }
     func load(api: APIClient) async {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--preview") { journey = PreviewFixtures.journey(owner: person); return }
+        if ProcessInfo.processInfo.arguments.contains("--preview") { journey = PreviewFixtures.journey(owner: person, day: day); return }
         #endif
         guard !person.isEmpty else { return }
         generation += 1; let turn = generation
@@ -129,7 +150,8 @@ enum JourneyItem: Identifiable, Hashable {
         do {
             let value = try await api.journey(user: person, from: start, to: end)
             guard turn == generation else { return }
-            journey = value; settings = value.settings; error = nil
+            journey = value; kept[key] = value; if kept.count > 24 { kept = [key: value] }
+            settings = value.settings; error = nil
             await findNames(api: api, turn: turn)
         } catch { if turn == generation, !Task.isCancelled { self.error = error.localizedDescription } }
     }
@@ -148,14 +170,13 @@ enum JourneyItem: Identifiable, Hashable {
     }
     func save(api: APIClient) async { do { settings = try await api.saveJourney(settings) } catch { self.error = error.localizedDescription } }
 
-    /// Newest day first, inside a day in the order it happened.
-    var days: [(day: Date, items: [JourneyItem])] {
+    /// The day in the order it happened.
+    var items: [JourneyItem] {
         guard let journey else { return [] }
-        let calendar = Calendar.current
         // Short halts between two ways only clutter the list.
         var items = journey.visits.filter { $0.open || $0.departed.timeIntervalSince($0.arrived) >= 240 }.map(JourneyItem.visit)
         items += journey.trips.filter { $0.open || $0.distance >= 150 }.map(JourneyItem.trip)
-        return Dictionary(grouping: items) { calendar.startOfDay(for: max($0.date, start)) }.map { ($0.key, $0.value.sorted { $0.date < $1.date }) }.sorted { $0.0 > $1.0 }.map { (day: $0.0, items: $0.1) }
+        return items.sorted { $0.date < $1.date }
     }
     /// The same place visited several times is one marker.
     var places: [JourneyPlace] {

@@ -1,4 +1,12 @@
-# RJ Love – aktuelle Funktionen (App 13.19.1)
+# RJ Love – aktuelle Funktionen (App 13.20.0)
+
+## Stand 13.20.0
+
+- Der Server fragt still gewordene iPhones leise nach dem neuesten Stand, mit wachsenden Pausen.
+- Ohne Internet oder Server sammelt die App Wege und Akkustände und reicht sie später der Reihe nach, ohne Doppeltes.
+- Deutliche Anzeige, wenn du offline bist, der Server heruntergefahren ist oder nicht antwortet.
+- Alter und einzelnes Aktualisieren für Akku, Standort und Gesundheit, auch direkt im Widget.
+- „Unsere Wege“ zeigt immer genau einen Tag.
 
 ## Stand 13.19.0
 

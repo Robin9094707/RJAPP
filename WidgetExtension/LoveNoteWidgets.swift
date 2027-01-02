@@ -16,11 +16,14 @@ struct LoveNoteProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (LoveNoteEntry) -> Void) { completion(context.isPreview ? placeholder(in: context) : entry(LoveWidgetLink.load(), at: .now)) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<LoveNoteEntry>) -> Void) {
         Task {
-            let feed = await LoveWidgetLink.refresh(), now = Date.now
+            async let told: Void = LoveWidgetLink.tell()
+            let feed = await LoveWidgetLink.recent(), now = Date.now
+            await told
             var entries = [entry(feed, at: now)]
             // The little "sent" sign disappears by itself.
             if entries[0].sent != nil { entries.append(entry(feed, at: now.addingTimeInterval(61))) }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(1500))))
+            if let old = feed?.updatedAt?.rjDate?.addingTimeInterval(WidgetStand.old + 1), old > now { entries.append(entry(feed, at: old)) }
+            completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .after(now.addingTimeInterval(1500))))
         }
     }
     private func entry(_ feed: LoveWidgetFeed?, at date: Date) -> LoveNoteEntry {
@@ -131,10 +134,10 @@ private struct PhoneFeedView: View {
             VStack(alignment: .leading, spacing: 7) {
                 HStack { Text(feed?.partnerName ?? "Schatzi").font(.system(.headline, design: .rounded, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7); Spacer(minLength: 2); Image(systemName: feed?.network == "wifi" ? "wifi" : "antenna.radiowaves.left.and.right").font(.caption) }
                 Spacer(minLength: 0)
-                Text(level.map { "\($0) %" } ?? "–").font(.system(size: 34, weight: .heavy, design: .rounded)).contentTransition(.numericText())
+                Text(level.map { "\($0) %" } ?? "–").font(.system(size: 34, weight: .heavy, design: .rounded)).contentTransition(.numericText()).invalidatableContent()
                 GeometryReader { size in ZStack(alignment: .leading) { Capsule().fill(.primary.opacity(0.12)); Capsule().fill(tint).widgetAccentable().frame(width: max(6, size.size.width * Double(level ?? 0) / 100)) } }.frame(height: 8)
                 Text(state).font(.caption2.weight(.semibold)).widgetNote().lineLimit(1)
-                if let date = feed?.updatedAt?.rjDate { Text(date, style: .relative).font(.caption2).widgetNote().lineLimit(1) }
+                WidgetStand(date: feed?.updatedAt?.rjDate, now: entry.date)
             }
         }
     }

@@ -1,4 +1,6 @@
-# RJ Love – Datenschutz und Datenflüsse (App 13.19.1)
+# RJ Love – Datenschutz und Datenflüsse (App 13.20.0)
+
+**Neu in 13.20.0:** Ohne Verbindung bleiben Wegpunkte und Akkustände geschützt auf dem eigenen iPhone und gehen später nur an euren Server. Widgets und Mitteilungen melden zusätzlich Akku und Stromsparmodus. Das Widget bekommt nur die Entfernung, nie einen Ort. Antwortet euer Server nicht, ruft die App eine kleine Testseite von Apple ab, um fehlendes Internet zu erkennen; dabei gehen keine Angaben über euch mit.
 
 **Neu in 13.11.0:** Wer seinen Standort teilt, teilt auch Höhe, Stockwerk und ob er in einem Gebäude ist. Berechnet wird das auf dem iPhone aus Luftdruck, GPS und gezählten Treppen; gesendet und gespeichert wird nur das letzte Ergebnis. Ohne Standortfreigabe wird nichts davon gemessen. Für gemeinsame Orte merkt sich der Server, wer seit wann dort ist, bis die Person geht oder die Freigabe endet.
 

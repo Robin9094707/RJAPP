@@ -18,8 +18,8 @@ struct RJPartnerLocationWidget:Widget {
                 else if let distance=entry.snapshot.distanceMeters,let until=entry.snapshot.distanceValidUntil?.rjDate,entry.date<until {
                     Text(distance<1000 ? "\(distance) m":String(format:"%.1f km",Double(distance)/1000)).font(.title.bold().monospacedDigit())
                 }else{Text("Keine aktuelle Entfernung").font(.caption)}
-                if let updated=entry.snapshot.locationUpdatedAt?.rjDate {Text("Stand \(updated,style:.relative)").font(.caption2).widgetNote()}
+                WidgetStand(date:entry.snapshot.locationUpdatedAt?.rjDate,now:entry.date)
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).modifier(WidgetConnectionStatus()).containerBackground(.fill.tertiary,for:.widget).widgetURL(URL(string:"rjlove://map"))
-        }.configurationDisplayName("Schatzi finden").description("Freigegebene Entfernung mit Zeitstempel. Antippen öffnet die Partnerkarte.").supportedFamilies([.systemSmall,.systemMedium])
+        }.configurationDisplayName("Schatzi finden").description("Freigegebene Entfernung mit Zeitstempel. Antippen öffnet die Partnerkarte.").supportedFamilies([.systemSmall,.systemMedium]).pushHandler(LoveWidgetPushHandler.self)
     }
 }

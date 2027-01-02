@@ -17,7 +17,7 @@ struct RJLoveHealthWidget: Widget {
                         Text(entry.snapshot.partnerSleepMinutes.map { "\($0 / 60) h \($0 % 60)" } ?? "–").font(.title2.bold().monospacedDigit())
                     }
                 }
-                if let date = entry.snapshot.lastSync?.rjDate { Text("App-Abgleich \(date, style: .relative)").font(.caption2).widgetNote() }
+                WidgetStand(date: entry.snapshot.lastSync?.rjDate, now: entry.date)
             }.modifier(WidgetConnectionStatus()).containerBackground(.fill.tertiary, for: .widget).widgetURL(URL(string: "rjlove://health"))
         }.configurationDisplayName("Euer Wohlgefühl").description("Bewusst geteilte Schritte und Schlafdauer. Zeigt den letzten App-Abgleich.").supportedFamilies([.systemMedium])
     }

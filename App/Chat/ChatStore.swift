@@ -18,13 +18,15 @@ struct ChatPage: Decodable {
     var unread: Int?
     var hearing: ChatHearing?
     var call: CallHint?
+    /// The server is shutting down right now.
+    var stoppingAt: String?
     var offline: PresencePayload.Offline?
     var supers: [ChatSuper]?
     var live: ChatLiveParts?
     var liveMarks: [String: String]?
     enum CodingKeys: String, CodingKey {
         case messages, events, replies, seq, more, reset, typing, theme, pinned, state, unread, offline, supers, live, hearing, call
-        case liveMarks = "live_marks"
+        case liveMarks = "live_marks", stoppingAt = "stopping_at"
         case hasOlder = "has_older", hasNewer = "has_newer", serverTime = "server_time"
     }
 }
@@ -190,6 +192,7 @@ final class ChatRow: Identifiable, Equatable {
     /// The waiting request stands and brings everything that changes. The general comparison may then rest longer.
     var lineStands: Bool { online && loop != nil && !marks.isEmpty && Date.now.timeIntervalSince(lastAnswer) < 40 }
     @ObservationIgnored private var lastAnswer = Date.distantPast
+    @ObservationIgnored private var goodbye = false
     @ObservationIgnored private var hurry = false
     /// Planned messages and prepared surprises of this person.
     private(set) var plans: [ChatPlan] = []
@@ -289,17 +292,19 @@ final class ChatRow: Identifiable, Equatable {
         var failures = 0
         while !Task.isCancelled {
             do {
-                loading = messages.isEmpty
+                loading = messages.isEmpty && seq == 0   // an empty chat is no longer loading once the server has answered
                 let quick = failures > 0 || seq == 0 || hurry; hurry = false
                 try await pull(wait: quick ? 0 : 25)
                 guard !Task.isCancelled else { return }
                 if !online { ChatSender.shared.kick() }
                 online = true; loading = false; failures = 0
+                // It answers a few more times while it goes down. Asking at once again would only hold it up.
+                if goodbye { try? await Task.sleep(for: .seconds(4)) }
             } catch {
                 if Task.isCancelled { return }
                 failures += 1
                 // The first failure is often only an old connection that iOS closed meanwhile. The next try follows at once.
-                if failures > 1 { online = false; app?.lineBroke() }
+                if failures > 1 { online = false; app?.lineBroke(); ConnectionState.shared.failed(error) }
                 loading = false; typing = nil; if failures > 2 { hearing = nil }
                 try? await Task.sleep(for: .seconds(failures == 1 ? 0.2 : min(12, 1.5 * Double(failures - 1))))
             }
@@ -325,7 +330,9 @@ final class ChatRow: Identifiable, Equatable {
         let previousStatus = undeliveredStatus
         let changed = position && page.seq != seq || !page.messages.isEmpty || page.events?.isEmpty == false || page.replies?.isEmpty == false || page.pinned.map { $0 != pinned } ?? false
         if let date = ChatClock.date(page.serverTime) { clockOffset = date.timeIntervalSinceNow }
-        lastAnswer = .now
+        lastAnswer = .now; goodbye = page.stoppingAt != nil
+        if !goodbye { ConnectionState.shared.good(certain: true) }
+        if let date = page.stoppingAt?.rjDate { ConnectionState.shared.stopping(date) }
         if hearing != page.hearing { withAnimation(.smooth(duration: 0.35)) { hearing = page.hearing } }
         if let live = page.live, let fresh = page.liveMarks { adopt(live, fresh) }
         for message in page.replies ?? [] { quoted[message.id] = message }

@@ -376,6 +376,7 @@ final class AppState {
         if let value = live.storage { keep(\.storageByUser, value) }
         if let value = live.care { CareCenter.shared.adopt(value) }
         if let value = live.sleep { SleepCenter.shared.app = self; SleepCenter.shared.adopt(value) }
+        if let value = live.server { ConnectionState.shared.adopt(value) }
         if let value = live.homes { HomeShareCenter.shared.app = self; HomeShareCenter.shared.adopt(value) }
         if let value = live.duet { DuetCenter.shared.adopt(value) }
         if let value = live.effects { EffectCenter.shared.app = self; EffectCenter.shared.adopt(value) }
@@ -423,7 +424,7 @@ final class AppState {
             guard revision == sessionRevision else { return false }
             keep(\.me, snapshot.me)
             // First of all: the settings backup must know what this server can keep.
-            keep(\.features, snapshot.features)
+            keep(\.features, snapshot.features); Pulse.supported = snapshot.features.pulseEnabled == true; ConnectionState.shared.good()
             acceptQuickCaptureRequest()
             CinemaCoordinator.shared.configure(app:self)
             await SettingsBackup.shared.sync(app:self)
@@ -495,11 +496,13 @@ final class AppState {
                 return false
             }
             connectionMessage = "Offline · Daten bleiben erhalten"
+            ConnectionState.shared.failed(error)
             if showErrors { alert = AppAlert(title: "Synchronisierung fehlgeschlagen", message: error.localizedDescription) }
             DebugLogger.shared.log("Sync: \(error.localizedDescription)", category: "Server")
             return false
         } catch {
             connectionMessage = "Offline · Daten bleiben erhalten"
+            ConnectionState.shared.failed(error)
             if showErrors { alert = AppAlert(title: "Synchronisierung fehlgeschlagen", message: error.localizedDescription) }
             return false
         }
@@ -728,6 +731,7 @@ final class AppState {
             let answer = try await api.postPresence(payload)
             location.setLive(until: answer.liveUntil?.rjDate)
             lastPresenceUpload = .now
+            Pulse.shared.reported(); await Pulse.shared.handIn(api)
         } catch {
             DebugLogger.shared.log("Status-Upload: \(error.localizedDescription)", category: "Server")
         }
@@ -1477,6 +1481,9 @@ extension AppState {
         presence.updatedAt = Date.now.rjISO8601; presence.healthUpdatedAt = Date.now.rjISO8601
         presence.healthMetrics = ["distance_km": 4.6, "active_kcal": 318, "heart_rate": 72, "resting_heart_rate": 61, "hrv_ms": 48, "exercise_minutes": 24, "flights": 7, "oxygen_percent": 98, "respiratory_rate": 15]
         if ProcessInfo.processInfo.arguments.contains("--preview-rich") { PreviewFixtures.enrich(&presence); var mine=presence; mine.batteryLevel=64;mine.networkType="wifi";mine.networkDetail=nil;mine.lowPowerMode=false;mine.focused=false;mine.radioPauseUntil=nil;mine.motion="Stationär"; myStatus=mine }
+        // --stale: everything of the other one is several hours old.
+        if ProcessInfo.processInfo.arguments.contains("--stale") { presence.updatedAt = Date.now.addingTimeInterval(-9000).rjISO8601; presence.healthUpdatedAt = Date.now.addingTimeInterval(-30_000).rjISO8601; presence.locationTimestamp = Date.now.addingTimeInterval(-15_600).rjISO8601 }
+        if let value = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--preview-connection=") })?.dropFirst(21) { ConnectionState.shared.pretend(value == "offline" ? .offline : value == "stopped" ? .stopped : .silent) }
         if ProcessInfo.processInfo.arguments.contains("--focus") { presence.focused = true }
         if ProcessInfo.processInfo.arguments.contains("--lab-floor") { presence.ride = nil; presence.speed = 0; presence.motion = "Stationär"; presence.altitude = 46; presence.verticalAccuracy = 3; presence.building = .init(level: 3, height: 9, inside: true, sure: true, source: "sensors") }
         if ProcessInfo.processInfo.arguments.contains("--lab-places") { presence.place = .init(id: "00000000-0000-0000-0000-000000000001", name: "Zuhause", kind: "home", since: Date.now.addingTimeInterval(-5400).rjISO8601) }

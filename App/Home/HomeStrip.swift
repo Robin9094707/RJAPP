@@ -74,7 +74,14 @@ private struct HomePanel: View {
     @State private var cameraID = ""
     private var all: [HomeDevice] { center.shown(center.theirs) }
     private var cameras: [HomeDevice] { all.filter(\.camera) }
-    private var devices: [HomeDevice] { Array(all.filter { !$0.controls.isEmpty && !$0.camera }.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element).prefix(6)) }
+    /// The order of Apple Home stays within the same rank.
+    private var devices: [HomeDevice] {
+        let list: [HomeDevice] = all.filter { !$0.controls.isEmpty && !$0.camera }
+        var order: [(rank: Int, place: Int, device: HomeDevice)] = []
+        for (place, device) in list.enumerated() { order.append((rank: device.rank, place: place, device: device)) }
+        order.sort { a, b in a.rank == b.rank ? a.place < b.place : a.rank < b.rank }
+        return order.prefix(6).map { $0.device }
+    }
     var body: some View {
         GeometryReader { room in
             VStack(spacing: 0) {

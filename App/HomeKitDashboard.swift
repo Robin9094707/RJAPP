@@ -404,7 +404,13 @@ struct HomeKitView:View {
             }}
         }
     }
-    private func rooms(_ devices:[HomeDevice])->[String] {Set(devices.map(\.room)).sorted {$0.isEmpty ? false:$1.isEmpty ? true:$0.localizedStandardCompare($1) == .orderedAscending}}
+    private func rooms(_ devices:[HomeDevice])->[String] {
+        let names:Set<String>=Set(devices.map(\.room))
+        return names.sorted { (a:String,b:String)->Bool in
+            if a.isEmpty {return false};if b.isEmpty {return true}
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+    }
     @ViewBuilder private func scenes(_ selected:HMHome,_ house:House)->some View {
         let allowed=selected.actionSets.filter {center.may($0,in:house)}
         if !allowed.isEmpty {

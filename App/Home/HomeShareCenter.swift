@@ -57,12 +57,12 @@ import SwiftUI
     func house(_ id: String) -> House? { id.isEmpty ? nil : houses.first { $0.id == id } }
     func device(_ id: String) -> HomeDevice? { for house in houses { if let found = house.devices.first(where: { $0.id == id }) { return found } }; return nil }
     private func resolve() {
-        let all = houses.map { (id: $0.id, prints: $0.devices.map(\.print)) }
+        let all: [(id: String, prints: [HomePrint])] = houses.map { (id: $0.id, prints: $0.devices.map(\.print)) }
         // A new iPhone knows nothing yet, but the own devices are on the server.
         if mine == nil, state.mine.ready, let found = HomeRules.match(all, devices: state.mine.devices) { mineID = found; UserDefaults.standard.set(found, forKey: Self.mineKey) }
         let others = houses.filter { $0.id != mineID }
         if others.contains(where: { $0.id == chosenTheirs }) { theirsID = chosenTheirs }
-        else if let match = HomeRules.match(others.map { (id: $0.id, prints: $0.devices.map(\.print)) }, devices: state.theirs?.devices ?? []) { theirsID = match }
+        else if let match = HomeRules.match(all.filter { $0.id != mineID }, devices: state.theirs?.devices ?? []) { theirsID = match }
         else { theirsID = others.count == 1 && !mineID.isEmpty ? others[0].id : "" }
     }
     /// The home somebody most likely calls their own.

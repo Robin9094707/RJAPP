@@ -196,6 +196,7 @@ struct MessengerView: View {
         case "home-float": HomeShareCenter.shared.pretend(app); if let camera = HomeShareCenter.shared.shown(HomeShareCenter.shared.theirs).first(where: \.camera) { HomeShareCenter.shared.float(camera) }
         case "home-held": HomeShareCenter.shared.pretend(app); HomeShareCenter.shared.hideByHolding()
         case "home-intro": HomeShareCenter.shared.pretend(app); app.showingHomeIntro = true
+        case "home-real": HomeShareCenter.shared.app = app; HomeKitDashboard.shared.activate(); app.showingHomeIntro = true
         case "home-settings": HomeShareCenter.shared.pretend(app); app.open(.setting(.home))
         case "home-page": HomeShareCenter.shared.pretend(app); app.open(.homeKit)
         case "home-away": HomeShareCenter.shared.pretend(app, present: false); HomeKitDashboard.shared.selectedID = "theirs"; app.open(.homeKit)

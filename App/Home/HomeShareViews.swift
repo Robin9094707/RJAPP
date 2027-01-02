@@ -82,7 +82,7 @@ struct HomeIntroSheet: View {
         VStack(spacing: 8) { Text("Kurz zuordnen").font(.loveDisplay(28, weight: .bold)); Text("Nur einmal. Du kannst es später ändern.").font(.body).foregroundStyle(.secondary) }
         if !center.houses.isEmpty { HomeChoice(house: $house, place: $place) { center.answered(); dismiss() } }
         else if let message = home.message {
-            VStack(spacing: 12) { Text(message).multilineTextAlignment(.center); Button("iOS-Einstellungen öffnen") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }.buttonStyle(.glass) }.font(.subheadline).loveCard()
+            VStack(spacing: 12) { Text(message).multilineTextAlignment(.center); if home.denied { Button("iOS-Einstellungen öffnen") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }.buttonStyle(.glass) } }.font(.subheadline).loveCard()
         }
         else if waited { Text("In Apple Home ist noch kein Zuhause zu sehen. Du kannst es später zuordnen.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
         else { ProgressView("Apple Home wird geladen …") }

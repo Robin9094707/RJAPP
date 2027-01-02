@@ -14,14 +14,8 @@ struct WhatsNewView: View {
 
     /// Only what is really new in this version. The older things are in the release notes.
     static let features: [WhatsNewFeature] = [
-        WhatsNewFeature(id: "icon1319", symbol: "app.fill", tint: LovePalette.pink, title: "Euer App-Symbol",
-                        detail: "17 neue Bilder von Glasherz bis iMessage Premium. Jeder wählt für sich, in Mein Profil unter App-Symbol."),
-        WhatsNewFeature(id: "strip1319", symbol: "sidebar.right", tint: .orange, title: "Ein kleiner Strich am Rand",
-                        detail: "Ist der andere zu Hause, öffnet er Kamera und Geräte. Langes Drücken blendet ihn aus."),
-        WhatsNewFeature(id: "camera1319", symbol: "web.camera.fill", tint: LovePalette.blue, title: "Kurz vorbeischauen",
-                        detail: "Livebild ansehen, zuhören, sprechen oder die Kamera als kleines Fenster in der App behalten."),
-        WhatsNewFeature(id: "share1319", symbol: "hand.raised.fill", tint: LovePalette.violet, title: "Jeder bestimmt selbst",
-                        detail: "Für jedes Gerät: unsichtbar, nur ansehen oder steuern. Schlösser, Tore und Alarmanlagen sind zuerst aus.")
+        WhatsNewFeature(id: "home13191", symbol: "house.fill", tint: .orange, title: "Apple Home geht jetzt auf",
+                        detail: "Die Meldung „kein Zugriff“ war unser Fehler und ist behoben. Gleich fragt RJ Love einmal, welches Zuhause deins ist.")
     ]
 
     var body: some View {
@@ -79,7 +73,7 @@ struct WhatsNewView: View {
             }
             .buttonStyle(.glassProminent).tint(LovePalette.pink).controlSize(.large)
             .accessibilityIdentifier("whats-new-continue")
-            Text("Einiges davon braucht Server 13.19.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Das gemeinsame Zuhause braucht Server 13.19.0").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, LoveMetrics.screenPadding).padding(.top, 12).padding(.bottom, 8)
         .frame(maxWidth: 620).frame(maxWidth: .infinity)

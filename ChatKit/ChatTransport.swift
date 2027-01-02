@@ -68,7 +68,7 @@ struct ChatTransport: Sendable {
         if !query.isEmpty { parts.queryItems = query }
         guard let url = parts.url else { throw ChatSendError.signedOut }
         var request = URLRequest(url: url); request.httpMethod = method; request.httpBody = json
-        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.19.0", forHTTPHeaderField: "X-RJ-App-Version")
+        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "13.19.1", forHTTPHeaderField: "X-RJ-App-Version")
         request.setValue("5", forHTTPHeaderField: "X-RJ-Protocol")
         #if os(watchOS)
         request.setValue("watch", forHTTPHeaderField: "X-RJ-Device")

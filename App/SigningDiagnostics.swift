@@ -9,7 +9,9 @@ struct SigningProfile {
     let development: Bool?
     let expires: Date?
     let found: Bool
-    var homeKit: Bool = false
+    /// TestFlight and the simulator take the profile out of the app. Nothing to read there is no proof against the right:
+    /// only a profile that is there and lacks it says no. Otherwise iOS itself answers.
+    var homeKit: Bool = true
     static let current = inspect()
     static func inspect() -> SigningProfile {
         let id = Bundle.main.bundleIdentifier ?? "de.rj.love"

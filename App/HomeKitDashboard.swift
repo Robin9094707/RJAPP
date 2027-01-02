@@ -14,6 +14,10 @@ import SwiftUI
         didSet { UserDefaults.standard.set(cameraID,forKey:"rjlove.homekit.camera") }
     }
     var message: String?
+    /// iOS said no; only the settings can change that.
+    private(set) var denied=false
+    /// Apple Home hands out its list a moment after the permission. Until then an empty list means nothing.
+    @ObservationIgnored private var loaded=false
     private var manager: HMHomeManager?
     @ObservationIgnored private var settling:Task<Void,Never>?
     var selected: HMHome? { homes.first { $0.uniqueIdentifier.uuidString == selectedID } }
@@ -35,9 +39,9 @@ import SwiftUI
     func disable() {
         HomeShareCenter.shared.unfloat();HomeCameraSessions.shared.stopAll()
         enabled=false;UserDefaults.standard.set(false,forKey:"rjlove.homekit.enabled")
-        manager?.delegate=nil;manager=nil;homes=[];message=nil;HomeShareCenter.shared.homesChanged([])
+        manager?.delegate=nil;manager=nil;loaded=false;denied=false;homes=[];message=nil;HomeShareCenter.shared.homesChanged([])
     }
-    nonisolated func homeManagerDidUpdateHomes(_ manager:HMHomeManager) { Task {@MainActor in self.reload()} }
+    nonisolated func homeManagerDidUpdateHomes(_ manager:HMHomeManager) { Task {@MainActor in self.loaded=true;self.reload()} }
     nonisolated func homeManagerDidUpdateAuthorization(_ manager:HMHomeManager) { Task {@MainActor in self.reload()} }
     nonisolated func homeManager(_ manager:HMHomeManager,didAdd home:HMHome) { Task {@MainActor in self.reload()} }
     nonisolated func homeManager(_ manager:HMHomeManager,didRemove home:HMHome) { Task {@MainActor in self.reload()} }
@@ -54,9 +58,11 @@ import SwiftUI
         guard manager.authorizationStatus.contains(.authorized) else {
             HomeCameraSessions.shared.stopAll();homes=[];HomeShareCenter.shared.homesChanged([])
             guard manager.authorizationStatus.contains(.determined) else {message=nil;return}
+            denied=true
             message="Erlaube RJ Love den Zugriff auf Home in den iOS-Einstellungen unter Apps, RJ Love.";return
         }
-        homes=manager.homes;message=nil
+        homes=manager.homes;message=nil;denied=false
+        if homes.isEmpty,loaded {message="Apple Home zeigt hier noch kein Zuhause. Lege eines in der Home-App an oder nimm die Einladung dort an."}
         for home in homes {home.delegate=self}
         HomeShareCenter.shared.homesChanged(homes)
         if selected == nil,let first=homes.first { selectedID=first.uniqueIdentifier.uuidString }
@@ -381,7 +387,7 @@ struct HomeKitView:View {
                 if home.enabled {Text("Livebild und Ton laufen direkt über Apple Home, nie über euren Server. Aufzeichnungen bleiben in Apple Home.").font(.footnote).foregroundStyle(.secondary)}
             }.padding(20).frame(maxWidth:640).frame(maxWidth:.infinity)
         }.background(LoveBackground()).chatReturn().navigationTitle("Unser Zuhause").navigationBarTitleDisplayMode(.inline)
-        .toolbar {if home.enabled {ToolbarItem(placement:.topBarTrailing) {HomeKitMenu()}}}
+        .toolbar {if home.enabled,!center.houses.isEmpty {ToolbarItem(placement:.topBarTrailing) {HomeKitMenu()}}}
         .task {if home.enabled {home.activate()};await center.refresh()}
         .onAppear {if center.house(home.selectedID) == nil {previewID=center.houses.first?.id ?? ""}}
     }

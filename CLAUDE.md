@@ -125,3 +125,4 @@ Private App für zwei Personen, verteilt nur über internes TestFlight. **Dieses
 - Schlösser, Tore und Alarmanlagen öffnet im Server nur `mode`, nie die Geräteliste (`devices`). Eine leere Geräteliste nie senden, Apple Home lädt dann noch.
 - HomeKit-Kameras geben keine Einzelbilder heraus, deshalb kein System-Bild-in-Bild, sondern `HomeFloat` in der App. Ansehen mit `--preview --chat-show=home-panel` (auch `home-strip`, `home-float`, `home-settings`, `home-page`, `home-intro`, `icons`).
 - App-Symbole zeichnet `Scripts/draw_app_icons.swift`. Neue an drei Stellen eintragen: dort, in `AppIcon.groups` und in `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` (`project.yml`).
+- TestFlight und Simulator enthalten kein `embedded.mobileprovision`. Fehlt es, sagt das nichts über Rechte aus: `SigningProfile` darf deshalb nie etwas sperren, nur weil es kein Profil findet.
